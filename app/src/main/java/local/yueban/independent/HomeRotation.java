@@ -1,0 +1,209 @@
+package local.yueban.independent;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Point;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Display;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Some mirrored displays ignore Activity orientation. Temporarily borrow their user rotation lock and restore the previous value. */
+final class HomeRotation {
+    private static final ExecutorService queue = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Context home;
+    private final boolean holdLandscape;
+    private volatile int generation;
+    private int requested = -1;
+    private Display target;
+    private int pending=-1;
+    private boolean corrected;
+
+    static boolean checkInner(int requested,int mode,int id,int state,boolean matched,boolean pending,boolean corrected) {
+        return (mode==1 || mode==2) && mode==requested && id==Display.DEFAULT_DISPLAY
+                && state==Display.STATE_ON && !matched && !pending && !corrected;
+    }
+
+    // A matching request is not proof that the physical display is still rotated.
+    // Reuse the foreground lease. Release on pause invalidates queued work.
+    void recheckInner(Display inner,int mode) {
+        if(inner==null || !inner.isValid() || target==null || target.getDisplayId()!=Display.DEFAULT_DISPLAY
+                || requested!=mode || mode==0 || inner.getState()!=Display.STATE_ON)return;
+        boolean matched=matches(inner,mode);
+        if(matched)corrected=false;
+        if(checkInner(requested,mode,inner.getDisplayId(),inner.getState(),matched,pending==generation,corrected)){
+            corrected=true;
+            schedule(inner,mode,250,true);
+        }
+    }
+
+    HomeRotation(HomeActivity home) { this(home, false); }
+
+    HomeRotation(Context home, boolean holdLandscape) {
+        this.home=home;
+        this.holdLandscape=holdLandscape;
+    }
+
+    static boolean matches(Display display, int mode) {
+        Point size=new Point();
+        display.getRealSize(size);
+        return display.isValid() && size.x>0 && size.y>0 && (mode==1 ? size.x>size.y : size.y>size.x);
+    }
+
+    void update(Display display, int mode) {
+        if (target!=null && target.getDisplayId()==display.getDisplayId() && requested==mode) return;
+        release();
+        target=display;
+        requested=mode;
+        if (mode==0) {
+            queue.execute(()->restoreQuietly(display));
+            return;
+        }
+        // Give the Activity request time to rotate natively before using the paired display controller.
+        schedule(display,mode,650,false);
+    }
+
+    private void schedule(Display display,int mode,int delay,boolean correction) {
+        int ticket=generation;
+        pending=ticket;
+        main.postDelayed(()->{
+            if(ticket!=generation)return;
+            queue.execute(()->{
+                try {
+                    if(ticket!=generation)return;
+                    if(correction){
+                        if(!display.isValid() || display.getState()!=Display.STATE_ON || matches(display,mode)
+                                || (CoverExtension.panel(home)!=null && !(holdLandscape && CoverSession.active()))
+                                || CoverExtension.locked(home))return;
+                        android.util.Log.i("YuebanCover","Rechecking inner rotation after display change");
+                    }
+                    apply(display,mode,ticket);
+                } finally {
+                    main.post(()->{if(pending==ticket)pending=-1;});
+                }
+            });
+        },delay);
+    }
+
+    // Main-thread handoff only between Home and its mirrored mapping editor.
+    // Keep the original restore record while the next window takes ownership.
+    private static HomeRotation pendingMapping;
+    private final Runnable expireMapping = this::release;
+
+    void passToMapping() {
+        if (target == null || requested != 1 || target.getDisplayId() != Display.DEFAULT_DISPLAY) {
+            release();
+            return;
+        }
+        if (pendingMapping != null && pendingMapping != this) pendingMapping.release();
+        pendingMapping = this;
+        main.removeCallbacks(expireMapping);
+        main.postDelayed(expireMapping, 2000);
+    }
+
+    void acceptMapping(Display display) {
+        HomeRotation old = pendingMapping;
+        if (old != null && display.getDisplayId() == Display.DEFAULT_DISPLAY) {
+            old.main.removeCallbacks(old.expireMapping);
+            pendingMapping = null;
+            if (old != this) {
+                old.generation++;
+                old.target = null;
+                old.requested = -1;
+            }
+        }
+        update(display, 1);
+    }
+
+    void release() {
+        if (pendingMapping == this) {
+            main.removeCallbacks(expireMapping);
+            pendingMapping = null;
+        }
+        ++generation;
+        corrected=false;
+        Display previous=target;
+        target=null;
+        requested=-1;
+        if(previous!=null)queue.execute(()->restoreQuietly(previous));
+    }
+
+    private String key(Display d){return d.getDisplayId()+":"+d.getName();}
+    private SharedPreferences records(){return home.getSharedPreferences(holdLandscape?"home_wired_rotation":"home_display_rotation",0);}
+
+    private String lock(Display display, int action) throws Exception {
+        Context app=home.getApplicationContext();
+        return MirrorSettings.execute(app,(context,client,port)->{
+            String[] answer=new String[1];
+            if(port==null){
+                DisplayHelper.call(context,helper->{
+                    answer[0]=helper.userRotation(display.getDisplayId(),action);
+                    return valid(answer[0]) ? "" : "系统未确认旋转状态";
+                });
+            }else client.runDisplayOperation(port,shell->answer[0]=command(display,action,shell));
+            return answer[0];
+        });
+    }
+
+    private static boolean valid(String result){return result!=null && result.matches("free|lock [0-3]");}
+
+    static String command(Display display, int action, WirelessAdbClient.DisplayCommand shell) throws Exception {
+        if(display==null || !display.isValid() || (display.getDisplayId()!=0 && !DeviceCapabilities.isPresentation(display) && !DeviceCapabilities.wiredMirror(display)))
+            throw new IOException("屏幕已断开");
+        String base="wm user-rotation -d "+display.getDisplayId();
+        if(action < -2 || action > 3)throw new IOException("无效旋转值");
+        String expected=action==-1?"free":"lock "+action;
+        if(action!=-2)shell.run(base+" "+expected);
+        String actual=shell.run(base).trim();
+        if(!valid(actual) || (action!=-2 && !expected.equals(actual)))throw new IOException("系统未确认旋转锁");
+        return actual;
+    }
+
+    private void apply(Display d,int mode,int ticket) {
+        try {
+            if(ticket!=generation || !d.isValid())return;
+            if(!holdLandscape && matches(d,mode))return;
+            if(!DisplayHelper.ready() && !WirelessAdbClient.hasSavedIdentity(home))
+                throw new IOException("系统未采用界面方向，请先连接无线调试或显示助手");
+            String before=lock(d,-2);
+            if(ticket!=generation || (!holdLandscape && matches(d,mode)))return;
+            int rotation=d.getRotation();
+            Point size=new Point();d.getRealSize(size);
+            boolean naturalLandscape=((rotation&1)==0)==(size.x>size.y);
+            int desired=holdLandscape && matches(d,mode) ? rotation : (mode==1)==naturalLandscape ? 0 : 1;
+            String key=key(d), old=records().getString(key,null);
+            String original=old!=null && old.endsWith("|"+before) ? old.split("[|]")[0] : before;
+            if(!records().edit().putString(key,original+"|lock "+desired).commit())throw new IOException("无法保存原旋转状态");
+            lock(d,desired);
+            for(int retry=0;retry<24 && ticket==generation && d.isValid() && !matches(d,mode);retry++) Thread.sleep(100);
+            if(ticket==generation && !matches(d,mode))throw new IOException("主机实际画面未转动，请检查显示模式");
+        }catch(Exception | LinkageError failure){
+            restoreQuietly(d);
+            main.post(()->{
+                if(ticket==generation && d.isValid())
+                    MirrorSettings.reportFailure(home,"屏幕方向调整未完成",failure,true);
+            });
+        }
+    }
+
+    void restoreAfterRestart(Display display) {
+        if (target == null && records().contains(key(display))) {
+            queue.execute(() -> restoreQuietly(display));
+        }
+    }
+
+    private void restoreQuietly(Display display) {
+        String key=key(display), record=records().getString(key,null);
+        if(record==null)return;
+        if(!display.isValid()){records().edit().remove(key).apply();return;}
+        try {
+            String[] states=record.split("[|]");
+            if(states.length==2 && valid(states[0]) && states[1].equals(lock(display,-2)))
+                lock(display,states[0].equals("free")?-1:states[0].charAt(5)-'0');
+            records().edit().remove(key).commit();
+        }catch(Exception | LinkageError unavailable){android.util.Log.w("YuebanRotation","原旋转状态待连接后恢复");}
+    }
+}

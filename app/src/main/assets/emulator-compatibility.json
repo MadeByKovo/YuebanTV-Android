@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "platforms": {
+    "Switch": ["xci", "nsp"],
+    "PSP": ["iso", "cso", "chd", "pbp", "zso"],
+    "PS1": ["cue", "chd", "pbp", "m3u", "iso"],
+    "FC": ["nes", "fds"],
+    "SFC": ["sfc", "smc"],
+    "MD": ["md", "gen", "smd", "bin"]
+  },
+  "emulators": [
+    {"package":"dev.eden.eden_emulator","name":"Eden","platforms":["Switch"],"launch":"eden"},
+    {"package":"org.ppsspp.ppsspp","name":"PPSSPP","platforms":["PSP"],"launch":"ppsspp","directFrom":"1.15"},
+    {"package":"org.ppsspp.ppssppgold","name":"PPSSPP Gold","platforms":["PSP"],"launch":"ppsspp","directFrom":"1.15"},
+    {"package":"com.github.stenzek.duckstation","name":"DuckStation","platforms":["PS1"],"launch":"library"},
+    {"package":"com.swordfish.lemuroid","name":"Lemuroid","platforms":["PS1","FC","SFC","MD"],"launch":"library"},
+    {"package":"local.flipbox.lemuroidcn","name":"经典游戏伴侣","platforms":["FC","SFC","MD"],"launch":"companion"},
+    {"package":"com.retroarch.aarch64","name":"RetroArch（64 位）","platforms":["PS1","FC","SFC","MD"],"launch":"library"},
+    {"package":"com.retroarch","name":"RetroArch","platforms":["PS1","FC","SFC","MD"],"launch":"library"},
+    {"package":"com.retroarch.ra32","name":"RetroArch（32 位）","platforms":["PS1","FC","SFC","MD"],"launch":"library"}
+  ]
+}

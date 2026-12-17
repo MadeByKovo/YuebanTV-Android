@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for a new published Yueban stable release
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=yueban-update.service
+[Install]
+WantedBy=timers.target

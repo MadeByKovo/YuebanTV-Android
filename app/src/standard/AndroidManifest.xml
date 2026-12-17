@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <permission android:name="local.yueban.android.permission.COVER" android:protectionLevel="signature"/>
+    <uses-permission android:name="local.yueban.android.permission.COVER"/>
+    <queries><package android:name="local.yueban.coverextension"/></queries>
+    <application>
+        <activity android:name="local.yueban.independent.CoverRemoteActivity" android:exported="false"
+            android:taskAffinity="local.yueban.android.coverremote" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"
+            android:resizeableActivity="true" />
+        <service android:name="local.yueban.independent.CoverBridge" android:exported="true"
+            android:permission="local.yueban.android.permission.COVER"/>
+        <receiver android:name="local.yueban.independent.SharedHdmiRecovery$Receiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service android:name="local.yueban.independent.SharedHdmiRecovery"
+            android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity android:name="local.yueban.independent.UpdateActivity" android:exported="false" />
+        <provider android:name="local.yueban.independent.AdvancedApkProvider"
+            android:authorities="${applicationId}.advanced.apk"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

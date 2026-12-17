@@ -1,0 +1,23 @@
+pluginManagement {
+    repositories {
+        def localRepository = providers.environmentVariable('YUEBAN_LOCAL_MAVEN').orNull
+        if (localRepository) {
+            maven { url = uri(localRepository) }
+        }
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        def localRepository = providers.environmentVariable('YUEBAN_LOCAL_MAVEN').orNull
+        if (localRepository) {
+            maven { url = uri(localRepository) }
+        }
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'YuebanPhone'
+include ':app'

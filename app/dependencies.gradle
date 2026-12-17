@@ -1,0 +1,26 @@
+android.sourceSets.main.java.srcDir 'libs/libadb-src'
+def rebuildSpake2 = providers.gradleProperty('rebuildSpake2').map { it.toBoolean() }.orElse(false).get()
+if (rebuildSpake2) {
+    android.sourceSets.main.java.srcDir rootProject.file('third_party/spake2/android/src/main/java')
+    android.externalNativeBuild.cmake.path = rootProject.file('third_party/spake2/android/src/main/cpp/CMakeLists.txt')
+} else {
+    def spake2Aar = file('libs/spake2-android-2.2.1.aar')
+    def digest = java.security.MessageDigest.getInstance('SHA-256').digest(spake2Aar.bytes).encodeHex().toString()
+    if (digest != '8798fb6c04b5d53a6307ed9481e9afe563227abd4e8b9e917c8514fa850071bb') {
+        throw new GradleException('SPAKE2 2.2.1 AAR checksum mismatch')
+    }
+    dependencies.add('implementation', files(spake2Aar))
+}
+android.sourceSets.main.assets.srcDir rootProject.file('third_party/notices')
+
+dependencies {
+    implementation 'androidx.annotation:annotation-jvm:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-ui:1.8.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'org.bouncycastle:bcprov-jdk15to18:1.81'
+    implementation 'org.conscrypt:conscrypt-android:2.5.3'
+}

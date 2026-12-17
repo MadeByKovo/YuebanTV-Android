@@ -1,0 +1,132 @@
+"""Local controlled inputs and product evidence. The public-release approval gate remains separate."""
+import hashlib,json,re,struct,sys,zipfile
+from pathlib import Path
+from check_resources import ROOT,read_inventory,inspect
+from check_apk import inspect_eden,inspect_staged_public
+from check_acquisition import findings
+
+def sha(data):return hashlib.sha256(data).hexdigest()
+def inputs(stage='publicCandidate'):
+    inv=read_inventory(ROOT/'distribution/resources.tsv')
+    pins=json.loads((ROOT/'distribution/local-only.json').read_text())
+    policy=json.loads((ROOT/'distribution/profiles.json').read_text())
+    allowed=set(policy['officialArt'])|set(policy['localResearchInputs'])|{'app/src/main/assets/remote-guide-images.json'}
+    issues=[]
+    if not set(pins)<=allowed or not set(policy['localResearchInputs'])<=set(pins):issues.append('Invalid QA input set')
+    issues+=inspect(ROOT,inv,True)
+    for k,h in pins.items():
+        if k not in inv or inv[k]['sha256']!=h or inv[k]['class']!='pending':issues.append('Bad local input '+k);continue
+        if k in policy['localResearchInputs'] and h!=policy['localResearchInputs'][k]:issues.append('Wrong reference dataset '+k)
+        if 'pending '+k in issues:issues.remove('pending '+k)
+    return issues+inspect_staged_public(ROOT/'build'/stage/'approved', public=False)
+
+def frozen_native(path):
+    # NDK r27, rebuilt twice for flexible page sizes. Historical pins stay with 146.
+    expected = {
+        "lib/arm64-v8a/libspake2.so": "a72049fe3a63688dfd31315a87b7c299c4c26423bc67404f6f3c0de4fc612450",
+        "lib/armeabi-v7a/libspake2.so": "4cdaecf0a990b20824a9062a825bd8858ea9ddf3c6f5ce6f9234708d00c1ae91",
+        "lib/x86/libspake2.so": "8cfd45ced03d281cfee10e78ba827a545b02c1c12ec0bc49d5689854ce42a7af",
+        "lib/x86_64/libspake2.so": "badeeb8475391ff357ea51f5678e25bf537f4f1e18e0e69e9105179f5013aae3"
+    }
+    with zipfile.ZipFile(path) as archive:
+        actual = {name: sha(archive.read(name)) for name in archive.namelist()
+                  if name.endswith('/libspake2.so')}
+    return [] if actual == expected else ['Rebuilt SPAKE2 libraries differ from the verified 16 KiB build']
+
+def class_descriptors(data):
+    if not data.startswith(b'dex\n') or data[7:8] != b'\0':
+        raise ValueError('Invalid DEX header')
+    def word(pos):
+        return struct.unpack_from('<I', data, pos)[0]
+    string_table = word(60)
+    type_table = word(68)
+    class_count = word(96)
+    class_table = word(100)
+    found = set()
+    for index in range(class_count):
+        type_index = word(class_table + 32 * index)
+        string_index = word(type_table + 4 * type_index)
+        start = word(string_table + 4 * string_index)
+        while data[start] & 128:
+            start += 1
+        start += 1
+        end = data.index(b'\0', start)
+        found.add(data[start:end])
+    return found
+
+def inspect_internal_dex(z, names, baseline, lost):
+    # D8 merges the frozen debug shards in release. Check every compiled app class.
+    def is_dex(name):
+        return re.fullmatch(r'classes(?:[2-9]|[1-9][0-9]+)?\.dex', name) is not None
+    dex = {name for name in names if is_dex(name)}
+    expected = {'classes.dex'} | {f'classes{i}.dex' for i in range(2, len(dex) + 1)}
+    if dex != expected or not dex <= baseline:
+        return ['Unexpected release DEX layout']
+    merged = set()
+    trust = json.loads((ROOT/'distribution/stable-update.json').read_text())
+    required_strings = {x.encode() for x in (trust['apkCertificate'], trust['manifestKey'],
+                        'https://cnb.cool/', 'madebykovo/yueban-anzhuo', 'local.yueban.android')}
+    for name in sorted(dex):
+        data = z.read(name)
+        descriptors = class_descriptors(data)
+        if merged & descriptors:
+            return ['Duplicate class across DEX shards']
+        merged.update(descriptors)
+        required_strings = {x for x in required_strings if x not in data}
+        if b'https://localhost:18443/' in data:
+            return ['Test update endpoint in internal release DEX']
+    if required_strings:
+        return ['Missing formal update identity in internal release DEX']
+    classes = ROOT/'build/controlledInternal/app/intermediates/javac/publicCandidateRelease/compilePublicCandidateReleaseJavaWithJavac/classes'
+    compiled = {('L' + p.relative_to(classes).with_suffix('').as_posix() + ';').encode()
+                for p in classes.rglob('*.class')}
+    if not compiled:
+        return ['No compiled release classes to verify']
+    missing = compiled - merged
+    if missing:
+        return ['Missing release class ' + item.decode() for item in sorted(missing)]
+    lost.difference_update(name for name in baseline - dex if is_dex(name))
+    return []
+
+def apk(path, update_qa=False, internal_release=False):
+    issues=findings(path)
+    with zipfile.ZipFile(path) as z:
+        issues+=inspect_eden(z,exclude_driver=True)
+        names=z.namelist();baseline=set((ROOT/'distribution/baseline-entry-names.txt').read_text().splitlines())
+        if len(set(names))!=len(names):issues.append('Duplicate archive path')
+        new=set(names)-baseline;lost=baseline-set(names)
+        if internal_release:
+            issues += inspect_internal_dex(z, names, baseline, lost)
+        # Additional notices are sourced directly from the supplied editable distribution.
+        notices=ROOT/'third_party/notices'
+        permitted={'assets/'+p.relative_to(notices).as_posix() for p in notices.rglob('*') if p.is_file()}
+        if internal_release:
+            # Exact paths from Media3 UI 1.8.0, transitive AndroidX AARs and generated profiles.
+            media_entries=ROOT/'distribution/ambient-media-ui-entries.txt'
+            permitted.update(media_entries.read_text().splitlines())
+        if update_qa:
+            permitted.update({'res/raw/test_ca.pem', 'res/xml/local_test_tls.xml'})
+        cfg=json.loads(z.read('assets/support/config.json'))
+        if not cfg['wechat']:lost.discard('assets/support/wechat.png')
+        issues+=['Unexpected APK entry '+n for n in sorted(new-permitted)]
+        issues+=['Missing APK entry '+n for n in sorted(lost)]
+        for p in notices.rglob('*'):
+            if p.is_file():
+                k='assets/'+p.relative_to(notices).as_posix()
+                if k not in names or z.read(k)!=p.read_bytes():issues.append('Notice differs '+k)
+        for rel in ('game-title-index.json','classic-initials.txt','remote-guide-images.json','hdmi-cutout.jar','hdmi-physical-panel.jar','hdmi-display-wrapper.jar','classic-crt.webp'):
+            if z.read('assets/'+rel)!=(ROOT/'app/src/main/assets'/rel).read_bytes():issues.append('Asset differs '+rel)
+        if cfg['wechat'] and z.read('assets/support/wechat.png')!=(ROOT/'app/src/main/assets/support/wechat.png').read_bytes():issues.append('Wrong recipient image')
+    return issues
+if __name__=='__main__':
+    if sys.argv[1:] == ['--internal-inputs']:
+        errors=inputs('controlledInternal')
+    elif len(sys.argv) == 3 and sys.argv[2] == '--frozen-native':
+        errors=frozen_native(Path(sys.argv[1]))
+    elif len(sys.argv)==1:
+        errors=inputs()
+    else:
+        errors=apk(Path(sys.argv[1]), sys.argv[2:] == ["--update-qa"], sys.argv[2:] == ["--internal-apk"])
+    for e in errors:print(e)
+    print('Local QA findings:',len(errors))
+    sys.exit(bool(errors))

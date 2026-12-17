@@ -1,0 +1,140 @@
+path	sha256	class	scope_and_evidence
+app/src/main/assets/advanced-components.json	86a55010dcb3bd65ee666ce042e59dea643af2d701c8b9a9b347fb9729262e83	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/classic-crt.webp	d585e1df583ae5c1316d9ecc11171b44827adf8c37da9a47062de2cd86c253be	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/assets/classic-initials.txt	051e2a332640bbf05a2eb31af87ac67ff665d0b4b01235de8d7f39f787ad2aea	pending	待独立源码交付或可重建性核签；缺失时禁止制品装配。
+app/src/main/assets/game-title-index-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/assets/game-title-index-source.txt	41476aa84acd8bc8e0f09f56af0c77c703c2938ca766d5aecf1add7975074a55	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/assets/game-title-index.json	1cf38dd9d01dbfbfbbcd8e4052b0e191fb11f2fc5a3c623b3c5078e6cd78a68a	pending	待独立源码交付或可重建性核签；缺失时禁止制品装配。
+app/src/main/assets/hdmi-cutout.jar	731dc1e8edbc4a5142d97df7d0d7f040c8a5c25b994611401e92c319b83521a3	licensed	Source-built helper. Exact frozen SHA-256 required.
+app/src/main/assets/hdmi-display-wrapper.jar	764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536	licensed	Source-built helper. Exact frozen SHA-256 required.
+app/src/main/assets/hdmi-physical-panel.jar	3c6d5cb07ae5941ff72cfe3d46770eb3ed607c546064d84748d4ba95a18d4ce6	licensed	Source-built helper. Exact frozen SHA-256 required.
+app/src/main/assets/hdmi_density.sh	db7e47972a124225d4a3e47ca6c5c1285b8ec2b939c483d6d367c13dbb6a9dc5	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/hdmi_density_watch.sh	60d4a784a6fa11ca609c4be7f6c83ca29c1bac7ccd1f3ddf2ff15e2a21f5c736	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/hdmi_panel.sh	c572ff0448605a9c9cbe9b451c2de611b44b821a038605e22d1656a724bc96e7	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/hongguo_display.sh	22daeef8f2a163a94adad1c9a34f8e48950e5594c64148456841fd01efd10378	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/licenses/NotoSansSC-OFL.txt	6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/assets/licenses/TitleDB-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/assets/licenses/yueban_wordmark.txt	14a2df62fda5d2bc5c18998799274f1efef67b45fcf0d45f756102cf96d54704	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/assets/phone-remote.html	a0d575365b1a0fe701788c6a4cb5bf0dd387c7559656f412d13d19c2be78640a	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/phone-setup.html	e5b9f3449164287c306dbdfb09a3a7682940aa52a122ccb49b2153f3ec534628	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/remote-guide-images.json	e7360729b2b2c921397feb0cdacba6f6817a654489d65e5122e260fe2540425a	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/assets/remote-guide.json	11acedd072d01ab19b8b5ce16931a6e19464dc6aaa964a28841efd4be5e6d7c3	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/support/config.json	fd948409af8a4f79c0b3aa924e40edddd44f4bf9fc5e253a00289a54cdf3baa9	first-party	与冻结 APK 的公开策略配置逐字节一致。
+app/src/main/assets/wallpaper-upload.html	a2c2d50608f824dd6574099bbce8987d32f18a3b8eb9bf2e42e2d3ae53e4681b	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/anim/control_enter.xml	171ee5ad4af74165ffbb966d470e6e62c53686f427cf038a360966b3a15ca69c	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/anim/control_exit.xml	a874db5a4e66ebd3f4dbc9fba83378b53a3ddd676dae49de30ecc75b0e603515	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/anim/quick_enter.xml	3bcb12c8ea655b37343af9a6f87caeba4af49e34e5e794cebaf433b945c9d71c	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/anim/quick_exit.xml	10cda3a0605d54ec36f3901699f1eb3df68cba9988f4fda7d8d8f03a002c9a28	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/anim/support_dialog_enter.xml	17f114f62177ac6ba166d22354a533039ac14f5d734405ea8f4e295771c901b9	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/banner.xml	5f40f95f7256395e88c67156834275b5f98413ae6968ee877e60c861ab843e5a	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable/cabinet_back.xml	f9b5ec1e7812921acd8aa7f6d9e0cb1f8aef3fbd0a56d0715bd13be9929a8eee	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/cabinet_next.xml	0d2c0fcd619bc9d38c057151dbe21602a68b8879a31496db712d5dc258ccfd0c	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/cabinet_play.xml	136feb2edc4da87e54bc385bb40f3834107d708d6a24a5855388c5642b5a8d9e	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/cabinet_prev.xml	77d4e250ac05e5df252f70911244ae57ef943dea892e754775c0e5fe738fd626	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/central_platform.xml	f48bdbf1877034de6976823e6472bd077dbd4269853a0cfb747148c10e6a95ec	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/central_stripes.xml	f4fadca09a18331cbbb2227f723da4e789a82d22d6dee9b48b1192fe07cb8ec1	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/classic_side_collection.xml	54983deedf6e4f1f2a3bebb745fa8f94f2dacb8a0d8f4669bbd6a354248d2572	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/classic_side_favorite.xml	e5af48dfc2e637861642ff7677808627144fb638e9935efdfa25c45c7b68479b	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/classic_side_fc.xml	272f4341ecc465820071a073e5f81991a9320f371ab4ebe995be201058ae67cd	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/classic_side_md.xml	7056ede0d6308e4df0fb57e79d4af5ef8a7f856c0a215ecbc2d8b5c3832aded6	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/classic_side_recent.xml	1a67cb521ddec2280744614db5eccf164d0ee2da73ed2acba6f1b6ae68f61793	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/classic_side_sfc.xml	e6ff09561c58df32f770e3c55864ff3bbb72bb1e3249326196d13d62465e45c6	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/control_bt.xml	45a1b9101389d0043b65adb3286113d022a9e6860fc9b45bfd70e548e301f13a	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/control_settings.xml	c0951c0e28a5020d94fc92292eb514061b774a53d5ed4ee63a3b42efc9237030	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/control_speaker.xml	38232370ccdf2175b338a9f9be9467261d26c4e299f9e4268e1b19a3161328a8	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/control_wifi.xml	0890429a07ae50f42d591479d70736fb9bd9fa0495d57e9deb723312b40772c7	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/deck_clock.xml	8f0e5175033202f94a5691f7878a43b4db20773930521b6ccd566ee370495c49	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/deck_controller.xml	ede17f2c1897ccb042469e8fe886f2f3fba958795f86b7dae1d2dd59a6a44304	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/deck_grid.xml	720df5de51edbed49adf55ceb93266d06e8d1b3f953717bb194663389770530b	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/deck_heart.xml	b0985744e28dd583f3aace4834d5ce0503f9be7904c43941cee3dce7f47b354b	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/mark.xml	01e70e51e0e1614904827d89ca3ee91847430a6164061c8a851d1992408dfeb1	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable/support_coffee.xml	7d74db853c8a39baa5228a450a11c186a28b269fc5941e4ab263934b9f76ef56	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/support_heart.xml	b92a0ed87dfc41b2c8d2826f29ffdd1a3739bbf0a74fb17aee625c1ed8de57d2	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/support_scan.xml	fddd388099f62e77b4a7759299a4902f1a9eb6058c8af39d1fbe1aa50e444a70	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable/support_steam.xml	defefca43cebed7bdab3df17de2f9ef404cef453095dce85bf923cb0c5caab19	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/drawable-nodpi/cab_focus_reflection.png	c43d732dafbb13b73dc7f41544d8f252a45465b34c19d49c1dccea2aa633144e	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_rows_0.webp	c02e3eff87756dd5631df0fe21b95f639ff75e83e13c0c843999e30d185ede7d	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_rows_1.webp	cfc81a56b2c7fc67691274667c0a7e7de2c2d3f9c17c8ff9e3ad0217da4365b1	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_rows_2.webp	d7e99114a461c57755f57722098e47513693167ecda8d869e647a0687f4fdc39	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_rows_3.webp	b95bdf0a5d35cc5e953199c06ca5d9c2b30f8ec80e2ff54ee49b4181b3268020	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_shell_0.webp	e54f6fa9d3df20b48aea6bd061f6b6238c8f90f728dce6ca584fb7f0886e4bca	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_shell_1.webp	ec9d6f0e179fbaa3127c6be3569b1d8533204d41684e5a1cba59d908339bddf4	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_shell_2.webp	1952f1fd992a85c0b91d45279e3eba3d398c7adbe943abd801dcc70a2c55907c	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_shell_3.webp	ce40b181fd9c17c3c633d299777e1a7959f68ca22a1fb3ad9d51d4d29b83789d	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_shell_4.webp	2d0c52851ff511b155b81e09177554b455d18afff74545384c78820fe1a74524	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cab_shell_5.webp	9d0102bb7e87a8d1cd461f6d591aa68b7493e4d9c2f48162802c994dabe3f866	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cabinet_all.webp	b95bdf0a5d35cc5e953199c06ca5d9c2b30f8ec80e2ff54ee49b4181b3268020	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_black.webp	a3c5b763bd9c3e007cf882c14f0a8a666b0eff2e4ed915ce29fa3d1509a0fe4b	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_blue.webp	327168b164d2e8bf5a4d14fd1b439a24a5aaa52057d41c8ed760da7c8c3253f3	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_button.webp	50e471abf7e0fe5d5ed751d5cafc919e1751ee69452133c171fe9ea08a10aa05	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_cream.webp	b6f5df6de82c64d922dc542e1a4af14e32452ce1154c993f0573f7a49fbe4295	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_divider.webp	ec05b8ed369a4fb617a52a586991ec68d06f7f689f20bee669d531114b02e1d0	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_gold.webp	ba089a1f4c1731ceb4612095a4072764824b6e9c104dfcf7a60ba2d0c02f6fa8	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_green.webp	bb8e52acfac73af2caa2a5ef9c73d228682ec8b988d995527a921efca7d4588c	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_lip.webp	800a8afef68cf01eee652ba9ab58948da9c94caa414c05a39703a91e535a6408	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_logo.webp	e5ac05f8cd090267391696f192ea4db640192d97758798260681d3c3a8f0cd3b	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_panel.webp	c02e3eff87756dd5631df0fe21b95f639ff75e83e13c0c843999e30d185ede7d	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_paper.webp	79c3ce2acf6a41c48e81f4a9007648e75e41b1dc192040079b14371574df3595	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_red.webp	bc08d4ac80167de0c2cf128c4a34bbad5bf3b59850faeebbba9ff38bbec38e12	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_shadow.webp	7b92a97f7362063e6d71b4b336d8f9f68451ad1294fbe591d79bdaf0e6653cfb	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/cartridge_violet.webp	bc4e6169a2a59fa6a469781efd736474362df67a536b1e3cca4dea541b369428	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/classic_start_texture.png	8c2f17c0c25ea8f99889ab9cf469e8b01f64b0d6f64fde7eb377bdddcc3aba20	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/coast_dawn.png	a4b4bc155a90cf56398de38f33b3de9b51119ab7fc2cc27050547c31e6f88c40	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/deck_cavity.webp	74f8ac01dde395e3016a30b9147277149848e5e8b78eb959c03a965583371c71	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/deck_paper.png	b5a112c6874173ca8c0d5a2e97b139946d91a296d108d6c97f15708ac2737ba7	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/deck_reflection.png	f08b354fdf6fcb7b5fa142cb1cc5367dbea6abdfc3c938428fca4f059ea12593	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/flippet_fawn_atlas.png	cfab9c452e68fc816ccb1809f0226de7f21b5eb9a971c4d964c646c0af0304cd	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/flippet_motion_atlas.png	9b5cd22ac3c1af587e37096936a3966015dcc3727448ded0955a053e0787e438	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/font/cartridge_title.otf	c6cb5a93abaa9edc8ee7463b7ebb7f42d618d40e6ed2f7a5371c97b0b64767c0	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/res/font/yueban_wordmark.otf	13644e8ef8a46e9fd41d63ba3af0a268f18a898238579798074e537c7e42341a	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+app/src/main/res/values/about_product.xml	00417ef439493cd997a851876500bfb9d259e3d9b63856a3370eeefe5bd41109	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/control_motion.xml	1dd99f980a283738534384ca7ab5b99312a18132747209a28af87f553d001b6d	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/diagnosis.xml	68eb2f4d2dca6c7db6fdce3e18169907c289e0921053879c7cffcbcac0f4f543	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/flippet.xml	99cf35bade355da1b76abe9bb787f69ed2f6ee4bbf8c18df4f8db47de25e613e	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/pair_view_ids.xml	2e8c312a2084084dc3ae2d6659339e5901a67529b6402d3e6f3a201d447db4af	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/player_panel.xml	650f6e117c336d9c2b993a12e5c33a3bf6ce5bdf5a2def60ce189506afd9368f	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/project_homepage.xml	5dc53b8385337c4e4fc791086f6acd5422904c00390b15f5ffc645486a46c0c3	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/quick_motion.xml	eb8a105bac0ba444991a01c49295afedffd0107b14beef7d636ab66860b6a4e0	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/strings.xml	b14beb47a7392e05b8993a99f1cd055cd100516f13eedfe7a77654fd47d5db4b	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values/styles.xml	78c4429cb78f6e5e516dc6181e060ad7e0b3299cc864160e4b0f183516a25431	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/values-en/about_product.xml	e169fe04319e6c56de854d8212b3b106e42a5e6bb1896f557bea70ec880eacf2	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/xml/extraction.xml	d51d4d8820af7ca046ad180067d7a5407723921db31a1d686e57196f81a6f656	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/xml/home_rescue.xml	f227e5f18392331146f5110f21fdbafa782bc20e5a750999b3ee2546be05b955	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/xml/phone_remote_accessibility.xml	d983af2ef9174c65dfb6769871f5d50222cbc26ff4cb5fdf427396f8ed33e315	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/xml/split_control.xml	b8306a8dae167f3e06a91bb9f4313cf7f2eebdc9931c09868811be44ad248b90	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/res/xml/wireless_pairing.xml	ade1ea3fe6510709a39860c84969484dc047047721826402c69faa3691b8734e	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/resources/flippet/fawn-v4.properties	341fa5be8e82b629144191002cc48f037c21301935f5df0333070c2332739f1f	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/standard/res/values/release_identity.xml	84bea9173b99db36166f9921b72e494758e997af31743267b6d7a83892da720f	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/standard/res/values-en/release_identity.xml	c58b7374a285f0ad499a46e69726bb611be8fea83682b8dc2b6c1af769e52121	first-party	公开候选逐项核验记录；第一方工程输入。
+third_party/notices/NOTICE.txt	dc9888d411d3080a59a264f0fafd362fe5de2dd9cb5248142ff73cdfe73de0bb	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/Apache-2.0.txt	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/BouncyCastle.html	edbbb10380b1271998b867a2e36b1cbee226e03d438726e1a91f80c5dde11849	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/GPL-3.0.txt	3743f7a4ab5132f7dbeb88e68097657ab8374e74b46b6402efbe80ccfb1b6488	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/LGPL-2.1.txt	20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/LGPL-3.0.txt	a5681bf9b05db14d86776930017c647ad9e6e56ff6bbcfdf21e5848288dfaf1b	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/MPL-2.0.txt	fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/Shizuku-API-MIT.txt	64870037f294b6f2b75c8ebe77cc0702acb3b64f86b4b0e58bf8558525303686	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/BoringSSL-LICENSE	60bd7c54856bf9387221bde5ab55d516d7cea15870d0fed69406bcd1c8ec7c9d	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/BoringSSL-source-notices.txt	a11b415399937b8ddaef0039cecff7ed0c557d10221c5db0d4f7c748b379c7cd	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/Fiat-LICENSE	0c125a4dab5ab869473e6491db22f6c0a7f8a4de58588d03bb2b16c0c8ebd7de	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/LICENSE	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/NOTICE	378a858f72823759ec0cff19b32e70b7d355dbf8f5810df484dc5e3d60ea8dbd	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/libcxx-NOTICE	539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/libcxxabi-LICENSE	e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/libcxxabi-NOTICE	10072aa5e7cde74c6b19f554552a6e78f3c0404a966f83041b2cbcf746622b4f	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/licenses/LICENSE.harmony.txt	58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/conscrypt/licenses/LICENSE.netty.txt	58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/libadb/Apache-2.0	4557de501c3a82094c239a4d74e2e29993c188f6ebb28b668fedf942938e44f1	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/libadb/BSD-3-Clause	8a094def3661adcb92d2e9f462052fe2bd6365ecf659f229ae9703bd4c412024	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/libadb/GPL-3.0-or-later	4cf69a0c7c6f0eea4f323a85554a11cd2e16fa2a92c97a2d5de1d2c696d8e597	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/libadb/MIT	57a5669100695db12465be9fb3995322e87da6aa64d06cccdbccbb53b1839821	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/publicsuffix/NOTICE	8a9c58fbded5ea3474315e4a9824ca8b1486098a1a03e897e0b19419d5e1876a	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/spake2/curve25519_32.h.notice	64e21b1b394c596bbfbd8893aae47c56eac0ca9ac1382778b55b95ff614f29c6	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/spake2/ed25519.h.notice	f514ea8f9a5a5b293d4bdce7152710eb942b423ddf49eb268936906675053385	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/spake2/sha512.c.notice	fff9dc93751bdef9efbd8df1c4a84f96c8b57135dbb87377831bbabb8f8f13c7	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/spake2/spake2.c.notice	5bcd125bbdc5eedd301fc327243336de41d77380c943e749ade6c7b15b1a03da	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
+third_party/notices/licenses/display-helpers/Apache-2.0.txt	01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0	licensed	既有公开源码候选的显示助手 Apache-2.0 许可或 AOSP 接口版权头；随包保留原声明。
+third_party/notices/licenses/display-helpers/IDisplayWindowListener-header.txt	d5b00608533cab7379d16aef535da63dec1bf98d481864c24a6d72f2917e9a40	licensed	既有公开源码候选的显示助手 Apache-2.0 许可或 AOSP 接口版权头；随包保留原声明。
+third_party/notices/licenses/display-helpers/IOnPrimaryClipChangedListener-header.txt	84c1cf0222d52f7db18d8c81e6f405ea419ef79b5b53376d0d8f61589e8505ce	licensed	既有公开源码候选的显示助手 Apache-2.0 许可或 AOSP 接口版权头；随包保留原声明。
+third_party/notices/licenses/SourceHanSans-guide-OFL.txt	f55c2d43dd905011515f5e46ba78d180027e314ef8ccaaf53a9e88fe316767cd	licensed	Source Han Sans guide lettering. Original OFL notice.
+app/src/main/assets/emulator-compatibility.json	493163912e50fbd7a2d88c25cb8c5c3d972205424bc5c9aa942415e69af5893d	first-party	模拟器公开入口与文件格式规则。

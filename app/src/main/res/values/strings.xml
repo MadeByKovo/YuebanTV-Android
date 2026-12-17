@@ -1,0 +1,2 @@
+<resources><string name="rescue_description">悦伴独立返回与救援：主页键返回悦伴，长按返回打开救援。</string><string name="split_description">在悦伴和红果左右分屏时，使用指定遥控键切换窗口，并通过系统分隔条调整比例。</string><string name="wireless_pairing_description">仅在你点击首次配对后，在系统设置旁显示数字键盘，供你手动输入六位配对码。不读取屏幕内容、不读取配对码、不执行点击手势。三分钟后结束，配对成功后自动关闭此辅助服务；日后连接无需开启。</string>
+</resources>

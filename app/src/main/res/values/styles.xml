@@ -1,0 +1,13 @@
+<resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#A4E2D5</item><item name="android:windowLightStatusBar">false</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">#101E30</item></style><style name="PhonePairPopupTheme" parent="android:style/Theme.Material.Dialog.NoActionBar">
+<item name="android:windowIsTranslucent">true</item>
+<item name="android:windowIsFloating">false</item>
+<item name="android:windowBackground">@android:color/transparent</item>
+<item name="android:backgroundDimEnabled">true</item>
+<item name="android:backgroundDimAmount">0.18</item>
+<item name="android:windowNoTitle">true</item>
+<item name="android:windowActionModeOverlay">true</item>
+</style>
+<style name="SupportDialogAnimation">
+    <item name="android:windowEnterAnimation">@anim/support_dialog_enter</item>
+    <item name="android:windowExitAnimation">@android:anim/fade_out</item>
+</style></resources>

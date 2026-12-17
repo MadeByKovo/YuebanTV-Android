@@ -1,0 +1,19 @@
+[Unit]
+Description=Promote the public Yueban stable release
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=yueban-publisher
+UMask=0077
+WorkingDirectory=/opt/yueban-publisher
+LoadCredential=manifest-key:/etc/yueban-publisher/manifest-key.pem
+LoadCredential=cnb-release-read:/etc/yueban-publisher/cnb-release-read
+Environment=YUEBAN_METADATA_KEY_FILE=%d/manifest-key
+Environment=YUEBAN_RELEASE_READ_TOKEN_FILE=%d/cnb-release-read
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/usr/bin/python3 /opt/yueban-publisher/tools/stable-update/publish.py --build-tools /opt/android-sdk/build-tools/35.0.0
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only

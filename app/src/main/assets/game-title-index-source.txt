@@ -1,0 +1,6 @@
+Name matching source: https://github.com/blawar/titledb
+Regional source files: US.en.json and HK.zh.json. Original retrieval: 2026-10-31.
+Internal name matching only. Fields: base-game title ID, display title, aliases and genre.
+No image URLs, description offsets, game files or keys are included.
+Entries are used to recognize user-imported files. Ambiguous names are left unmatched.
+Source license: game-title-index-LICENSE.txt

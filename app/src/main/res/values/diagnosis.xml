@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string name="diagnosis_row">%1$s     %2$s   ›\n%3$s\n来源：%4$s · %5$s</string>
+<string name="diagnosis_state">%1$s · %2$s</string>
+<string name="diagnosis_evidence">已通过的检查\n%1$s\n\n失败或未验证\n%2$s\n\n可能影响\n%3$s\n\n状态来源\n%4$s\n取证时间：%5$s\n授权和绑定不代表实际事件成功。修复操作不会自动授予权限。</string>
+</resources>

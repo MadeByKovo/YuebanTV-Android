@@ -1,0 +1,9 @@
+Name matching source: https://github.com/blawar/titledb
+Regional source files: US.en.json and HK.zh.json. Original retrieval: 2026-10-31.
+Offline lookup only. This table contains base-game title IDs, display names, aliases and genres.
+No catalog images, descriptions, resource URLs, game files or encryption keys are included.
+Entries are used to recognize user-imported files. Ambiguous names are left unmatched.
+Source license: game-title-index-LICENSE.txt
+TitleDB copyright (c) 2019 Blake Warner. MIT License.
+Verified build 190 input revision: d424690446eec6f4484209b9a1c067c7f7511398
+Provenance and checksums: game-title-index.md

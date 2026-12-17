@@ -1,0 +1,306 @@
+{
+  "products": {
+    "app/src/main/assets/classic-crt.webp": [
+      612,
+      363,
+      "RGB"
+    ],
+    "app/src/main/assets/support/wechat.png": [
+      516,
+      516,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_focus_reflection.png": [
+      210,
+      20,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_rows_0.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_rows_1.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_rows_2.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_rows_3.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_shell_0.webp": [
+      520,
+      460,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_shell_1.webp": [
+      520,
+      460,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_shell_2.webp": [
+      520,
+      460,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_shell_3.webp": [
+      520,
+      460,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_shell_4.webp": [
+      520,
+      460,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cab_shell_5.webp": [
+      520,
+      460,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cabinet_all.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_black.webp": [
+      144,
+      448,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_blue.webp": [
+      166,
+      449,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_button.webp": [
+      479,
+      97,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_cream.webp": [
+      157,
+      446,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_divider.webp": [
+      52,
+      476,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_gold.webp": [
+      193,
+      450,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_green.webp": [
+      194,
+      448,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_lip.webp": [
+      1672,
+      109,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_logo.webp": [
+      319,
+      44,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_panel.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_paper.webp": [
+      16,
+      48,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_red.webp": [
+      557,
+      532,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_shadow.webp": [
+      606,
+      577,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/cartridge_violet.webp": [
+      129,
+      448,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/classic_start_texture.png": [
+      421,
+      68,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/coast_dawn.png": [
+      1536,
+      1024,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/deck_cavity.webp": [
+      1672,
+      941,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/deck_paper.png": [
+      480,
+      365,
+      "RGB"
+    ],
+    "app/src/main/res/drawable-nodpi/deck_reflection.png": [
+      557,
+      532,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/flippet_fawn_atlas.png": [
+      1254,
+      1254,
+      "RGBA"
+    ],
+    "app/src/main/res/drawable-nodpi/flippet_motion_atlas.png": [
+      1254,
+      1254,
+      "RGBA"
+    ]
+  },
+  "guide": {
+    "samsung/access": [
+      279,
+      50,
+      "RGBA"
+    ],
+    "samsung/launcher": [
+      109,
+      48,
+      "RGBA"
+    ],
+    "samsung/source": [
+      150,
+      50,
+      "RGB"
+    ],
+    "samsung/folder": [
+      680,
+      35,
+      "RGB"
+    ],
+    "samsung/restricted-title": [
+      228,
+      59,
+      "RGB"
+    ],
+    "android/access": [
+      455,
+      80,
+      "RGB"
+    ],
+    "android/launcher": [
+      265,
+      74,
+      "RGB"
+    ],
+    "android/source": [
+      720,
+      1280,
+      "RGB"
+    ],
+    "android/access-1": [
+      651,
+      80,
+      "RGB"
+    ],
+    "android/access-2": [
+      938,
+      154,
+      "RGB"
+    ],
+    "android/folder": [
+      720,
+      1280,
+      "RGB"
+    ],
+    "android/folder-Documents": [
+      200,
+      53,
+      "RGB"
+    ],
+    "android/folder-confirm": [
+      186,
+      132,
+      "RGB"
+    ],
+    "android/wireless-toggle": [
+      720,
+      1280,
+      "RGB"
+    ],
+    "guide/folder": [
+      1080,
+      608,
+      "RGB"
+    ],
+    "guide/folder-confirm": [
+      1080,
+      608,
+      "RGB"
+    ],
+    "guide/access": [
+      1080,
+      608,
+      "RGB"
+    ],
+    "guide/launcher": [
+      1080,
+      608,
+      "RGB"
+    ],
+    "guide/pair-dialog": [
+      835,
+      452,
+      "RGB"
+    ],
+    "guide/start-1": [
+      475,
+      840,
+      "RGB"
+    ],
+    "guide/personal-1": [
+      475,
+      840,
+      "RGB"
+    ],
+    "guide/developer": [
+      980,
+      635,
+      "RGB"
+    ],
+    "guide/wireless-toggle": [
+      1200,
+      397,
+      "RGB"
+    ],
+    "guide/pair-dialog-open": [
+      703,
+      301,
+      "RGB"
+    ],
+    "guide/access-1": [
+      1200,
+      370,
+      "RGB"
+    ]
+  }
+}

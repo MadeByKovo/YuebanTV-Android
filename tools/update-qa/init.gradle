@@ -1,0 +1,6 @@
+// This opt-in host test runs in a separate Gradle worker. Its HTTPS fixture never enters the APK.
+allprojects { project ->
+    project.plugins.withId('com.android.application') {
+        project.android.sourceSets.test.java.srcDir(new File(project.rootDir, 'tools/update-qa'))
+    }
+}

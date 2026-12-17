@@ -1,0 +1,91 @@
+plugins { id 'com.android.application' }
+
+def updateRepo = 'madebykovo/yueban-anzhuo'
+def qaDirectory = providers.gradleProperty('updateQaDirectory').orNull
+def qa = qaDirectory != null
+if (qa && providers.gradleProperty('localReceiverQa').orNull != 'true') {
+    throw new GradleException('Update fixtures require the local receiver QA profile')
+}
+def identity = qa ? new File(qaDirectory, 'identity.json') : rootProject.file('distribution/stable-update.json')
+def trust = new groovy.json.JsonSlurper().parse(identity)
+if (!(trust.apkCertificate ==~ /[a-f0-9]{64}/) || !(trust.manifestKey ==~ /[A-Za-z0-9+\/=]{80,1024}/)) {
+    throw new GradleException('Approved public update identities are required')
+}
+android {
+    namespace 'local.yueban.independent'
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+    ndkVersion '27.0.12077973'
+    defaultConfig {
+        applicationId 'local.yueban.android'
+        buildConfigField 'String', 'UPDATE_CERT', '"' + trust.apkCertificate + '"'
+        buildConfigField 'String', 'UPDATE_KEY', '"' + trust.manifestKey + '"'
+        buildConfigField 'String', 'UPDATE_ORIGIN', qa ? '"https://localhost:18443/"' : '"https://cnb.cool/"'
+        minSdk 26
+        targetSdk 34
+        versionCode providers.gradleProperty('ordinaryVersionCode').getOrElse('12').toInteger()
+        versionName providers.gradleProperty('ordinaryVersionName').getOrElse('1.0.4')
+        buildConfigField 'String', 'CNB_UPDATE_REPO', '""'
+    }
+    if (qa) {
+        sourceSets.debug.manifest.srcFile(new File(qaDirectory, 'AndroidManifest.xml'))
+        sourceSets.debug.res.srcDir(new File(qaDirectory, 'res'))
+        signingConfigs.debug {
+            storeFile new File(qaDirectory, 'qa.p12')
+            storePassword new File(qaDirectory, 'store-password').text.trim()
+            keyAlias 'isolated'
+            keyPassword new File(qaDirectory, 'store-password').text.trim()
+        }
+    }
+    buildFeatures { buildConfig true; aidl true }
+    flavorDimensions 'distribution'
+    productFlavors {
+        standard {
+            dimension 'distribution'
+            buildConfigField 'String', 'CNB_UPDATE_REPO', '"' + updateRepo + '"'
+            resValue 'string', 'remote_service_name', '悦伴 · 手机遥控'
+            buildConfigField 'boolean', 'COEXIST_TEST', 'false'
+            buildConfigField 'int', 'REMOTE_PORT', '37964'
+        }
+        coexist {
+            dimension 'distribution'
+            applicationId 'local.yueban.android.backlightpreview'
+            versionCode 306
+            versionName '0.58.10-phone.71'
+            resValue 'string', 'launcher_name', '悦伴 · 背光候选'
+            resValue 'string', 'remote_service_name', '悦伴 · 背光候选 手机遥控'
+            buildConfigField 'boolean', 'COEXIST_TEST', 'true'
+            buildConfigField 'int', 'REMOTE_PORT', '37963'
+        }
+    }
+    buildTypes { release { debuggable false; minifyEnabled false; signingConfig null } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    testOptions { unitTests.includeAndroidResources = true }
+}
+apply from: 'dependencies.gradle'
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+tasks.withType(Test).configureEach {
+    maxHeapSize = '2g'
+    maxParallelForks = 1
+    if (System.getenv('ROBOLECTRIC_RUNTIME_DIR')) systemProperty 'robolectric.dependency.dir', System.getenv('ROBOLECTRIC_RUNTIME_DIR')
+}
+
+// Robolectric brings its own desktop Conscrypt. Inspect the AAR selected by the app.
+android.applicationVariants.all { variant ->
+    def androidTls = variant.runtimeConfiguration.incoming.artifactView {
+        componentFilter { id ->
+            id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+                    id.group == 'org.conscrypt' && id.module == 'conscrypt-android'
+        }
+        attributes.attribute(Attribute.of('artifactType', String), 'aar')
+    }.files
+    tasks.withType(Test).matching { it.name == "test${variant.name.capitalize()}UnitTest" }.configureEach {
+        inputs.files(androidTls)
+        doFirst { systemProperty 'yueban.test.conscryptAar', androidTls.singleFile.absolutePath }
+    }
+}
+
+apply from: rootProject.file('distribution/stage-a.gradle')

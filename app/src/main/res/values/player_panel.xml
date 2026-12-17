@@ -1,0 +1,11 @@
+<resources>
+    <style name="PlayerPanelTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#A4E2D5</item>
+        <item name="android:textColorPrimary">#F1F4FA</item>
+        <item name="android:textColorSecondary">#AAB6C8</item>
+        <item name="android:colorBackground">#18202D</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

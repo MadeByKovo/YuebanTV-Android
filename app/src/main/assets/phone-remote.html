@@ -1,0 +1,1894 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#10151F">
+<title>悦伴遥控</title>
+<style>
+:root{
+  --bg:#10151F;
+  --dial:#1D2735;
+  --button:#202B3A;
+  --card:#1B2533;
+  --segment:#1B2330;
+  --selected:#344258;
+  --confirm:#3B506C;
+  --border:#303D50;
+  --highlight:#8CAFFF;
+  --text:#F1F4FA;
+  --secondary:#BAC7D8;
+  --muted:#929EAF;
+  --icon:#B4C7E2;
+  --line:#2C384A;
+  --online:#65D5A0;
+  --error:#FFB5AE;
+font-family:system-ui,sans-serif;line-height:1.5;color:var(--text);background:var(--bg);accent-color:var(--highlight);color-scheme:dark}
+*{box-sizing:border-box}
+body{max-width:540px;margin:0 auto;min-height:100vh;min-height:100svh;min-height:100dvh;display:flex;flex-direction:column;
+  padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+h1{margin:0;font-size:1.3rem;letter-spacing:.03em}p{margin:8px 0}
+header,.row,.mode-switch,.controls{display:flex;align-items:center;gap:8px}
+header{justify-content:space-between;min-height:54px}.row{flex-wrap:wrap}
+#connection,.hint{color:var(--secondary)}#connection{font-size:.8rem}
+#connection::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--muted)}
+#connection.online::before{background:var(--online)}.error{color:var(--error)}
+button,input,select{font:inherit;border-radius:12px;color:inherit;padding:10px 14px;min-height:46px}
+input,select{max-width:100%;background:var(--segment);border:1px solid var(--border)}.row>input,.row>select{flex:1;min-width:0}
+button{background:var(--button);border:0;cursor:pointer;touch-action:manipulation}
+button:active,.save{background:var(--selected);color:var(--text)}button:disabled{opacity:.5}
+button:focus-visible,[tabindex="0"]:focus-visible{outline:3px solid var(--highlight);outline-offset:2px}
+#showRemote{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex-shrink:0;
+  background:var(--selected);color:var(--text);font-size:1rem;font-weight:700}
+#showRemote:active{background:var(--selected)}
+#showRemote svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.mode-switch{gap:0;background:var(--segment);border:1px solid var(--border);padding:3px;border-radius:28px}
+.mode-switch button{padding:7px 13px;min-height:44px;font-size:.9rem;border-radius:22px;background:transparent;color:var(--secondary)}
+.mode-switch button[aria-pressed=true]{background:var(--selected);color:var(--text);font-weight:650}
+#main,#remote{display:flex;flex:1;flex-direction:column}
+.console{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:clamp(8px,2vh,20px) 0}
+.surface{width:min(100%,320px,47vh);width:min(100%,320px,42svh);aspect-ratio:1;position:relative}
+.dial,.gesture{position:absolute;inset:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.dial{overflow:hidden;border:1px solid var(--border);border-radius:50%;background:var(--dial)}
+.dial button{position:absolute;display:grid;place-items:center;background:transparent;border-radius:0;color:var(--text);padding:0;touch-action:none}
+.dial button:active,.dial button.pressing,.dial button:focus-visible{background:var(--selected)}
+.dial [data-action=up],.dial [data-action=down]{left:0;width:100%;height:50%}
+.dial [data-action=left],.dial [data-action=right]{top:0;height:100%;width:50%}
+.dial [data-action=up]{top:0;clip-path:polygon(0 0,100% 0,50% 100%)}
+.dial [data-action=down]{bottom:0;clip-path:polygon(0 100%,100% 100%,50% 0)}
+.dial [data-action=left]{left:0;clip-path:polygon(0 0,100% 50%,0 100%)}
+.dial [data-action=right]{right:0;clip-path:polygon(100% 0,100% 100%,0 50%)}
+.dial .arrow::before{content:"";height:12px;width:12px;border:solid currentColor;border-width:0 2.5px 2.5px 0}
+.dial [data-action=up]::before{transform:translateY(-4px) rotate(225deg)}
+.dial [data-action=down]::before{transform:translateY(4px) rotate(45deg)}
+.dial [data-action=left]::before{transform:translateX(-4px) rotate(135deg)}
+.dial [data-action=right]::before{transform:translateX(4px) rotate(-45deg)}
+.dial [data-action=ok]{inset:32%;border-radius:50%;border:1px solid var(--border);background:var(--confirm);color:var(--text);font-size:1.25rem;font-weight:650}
+.gesture{background:var(--dial);border:1px solid var(--border);border-radius:27px}
+#swipeNav{width:100%;height:100%;padding:0;border-radius:27px;color:var(--icon);background:radial-gradient(var(--line) 1px,transparent 1.4px) center / 14px 14px,var(--dial)}
+#swipeNav::before{content:"";display:block;width:37px;height:37px;border:1px solid var(--icon);border-radius:50%;background:var(--confirm);margin:auto}
+#swipeNav:active{filter:brightness(1.1)}
+.console .hint{min-height:1.5em;margin:0;text-align:center;font-size:.86rem}
+.tools{margin:0 auto 4px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.quiet{background:transparent;color:var(--secondary);font-size:.88rem}
+.controls{margin:16px auto 12px;width:min(100%,360px);gap:10px}
+.controls button{display:flex;flex:1;flex-direction:column;align-items:center;gap:3px;padding:10px 4px;border:1px solid var(--line);border-radius:18px;font-size:.85rem}
+.controls svg,.quiet svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.quiet svg{width:17px;height:17px;vertical-align:-3px;margin-right:5px}
+#textPanel{width:min(100%,360px);margin:0 auto 8px}#textPanel .hint{font-size:.84rem}
+@media(max-height:650px){.console{padding-top:12px;gap:6px}.controls{margin:10px auto 4px}}
+
+.remote-auth h2{font-size:1rem;margin:0 0 10px}
+.remote-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.remote-actions button{min-width:0;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:650}label{display:block;margin:12px 0 4px}label+select{width:100%}
+.item{display:flex;align-items:center;gap:5px;margin:6px 0}.item span{flex:1;overflow-wrap:anywhere}.item button{min-width:40px;padding:5px}
+.save{width:100%;margin-top:14px}.choices{display:grid;gap:6px;margin-top:8px}#message:empty{margin:0}[hidden]{display:none!important}
+
+.dial::before,.dial::after{content:"";position:absolute;left:0;top:50%;width:100%;height:1px;background:var(--line);transform:rotate(45deg);pointer-events:none}
+.dial::after{transform:rotate(-45deg)}
+.dial button{z-index:1;color:var(--icon)}
+.dial [data-action=ok]{z-index:2}
+button{transition:transform 100ms,background-color 100ms,color 100ms;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button:active{transform:scale(.98)}
+.dial .arrow:active,.dial .arrow.pressing{transform:none;background:var(--selected);color:var(--highlight)}
+.dial [data-action=ok]:active{filter:brightness(1.22)}
+.mode-switch button{transition:background-color 120ms,color 120ms}
+.controls button{border:0;gap:5px}.controls svg,.quiet svg,.back svg,.entry svg,.device svg{color:var(--icon)}
+#remote>.remote-actions{width:min(100%,360px);margin:0 auto 6px}
+#remote>.remote-actions button{background:var(--card);color:var(--secondary)}
+.hint,.tools .quiet{color:var(--muted)}
+#message{overflow-wrap:anywhere}
+#showRemote{background:var(--button);padding:0;width:46px;color:var(--text)}
+header.settings-head{justify-content:flex-start;gap:12px}
+.group-title{color:var(--secondary);font-size:.88rem;font-weight:600;margin:23px 4px 7px}
+.group,.device,.detail{background:var(--card);border-radius:18px;overflow:hidden}
+.entry{width:100%;min-height:55px;border-radius:0;background:transparent;display:flex;align-items:center;gap:12px;text-align:start}
+.entry+.entry{border-top:1px solid var(--line)}
+.entry small{margin-inline-start:auto;color:var(--secondary)}
+.entry::after{content:"";width:7px;height:7px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-right:3px}
+.entry svg,.device svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.device{display:flex;align-items:center;gap:13px;padding:18px;margin-top:12px}
+.device span{margin-left:auto;color:var(--secondary);font-size:.88rem}
+.device span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--online);margin-right:6px}
+.detail{margin-top:14px;padding:16px}.detail p{color:var(--secondary);overflow-wrap:anywhere}
+.detail>label:first-child{margin-top:0}
+.detail input:not([type=checkbox]),.detail select{max-width:100%;min-width:0}
+#wirelessForm label input{display:block;width:100%;margin:4px 0 12px}
+.item{padding:7px 0;border-bottom:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){button,.mode-switch button{transition:none}button:active{transform:none}}
+#guide ol{padding-left:1.5rem;color:var(--secondary)}
+#guide li{margin:.65rem 0}
+@media(max-width:360px){header{gap:4px}}
+dialog{max-width:min(85vw,24rem);background:var(--bg,#222);color:inherit;border:1px solid #888;border-radius:16px;padding:20px}dialog::backdrop{background:#0009}dialog button{margin:4px}
+#guide .next-task{border:1px solid var(--selected);margin:.8rem 0;padding:1rem}
+#guide .guide-nav{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}
+#guide figure{margin:1rem 0} .guide-shot{padding:10px;border:2px solid #ff963f;border-radius:10px;background:#172427;color:white}.guide-shot strong{color:#ff963f;margin-right:.6em}.guide-shot img{vertical-align:middle;max-width:82%}
+#guide button,#guide summary{min-height:44px}#guide figcaption{font-size:1rem;line-height:1.55}#guideZoom{max-width:94vw;background:var(--button);color:var(--text)}#guideZoom img{width:min(78vw,620px);display:block;margin:1rem 0}
+/* Configuration surfaces use their own palette. */
+#guide{--surface:#1d2937;--muted:#9cafc2;--accent:#aec9df;color:#edf2f8;background:#111722;padding:16px 14px max(22px,env(safe-area-inset-bottom));border-radius:20px;font:15px/1.5 system-ui}
+#guide h2{font-size:21px;line-height:1.25;margin:12px 0}
+#guide small,#guide figcaption{font-size:12px;color:var(--muted)}
+#guide section,#guide details,#guide label.entry,#guide figure{background:var(--surface);border:0;border-radius:18px;padding:14px;margin:10px 0}
+#guide summary{cursor:pointer;align-content:center;font-weight:600}
+#guide .entry{border:0;border-radius:14px;min-height:48px;font-size:15px}
+#guide .primary,#guide .next-task button,#guide form button{background:var(--accent);color:#111722;border-radius:16px;font-weight:650;width:100%;justify-content:center}
+#guide .primary::after,#guide .next-task button::after{display:none}
+#guide .guide-shot{border:0;width:100%;background:#15202e;border-radius:14px;min-height:100px}
+#guide .guide-shot strong{display:block;text-align:left;color:#e5ba79}
+#guide .guide-shot img{max-width:94%;max-height:36vh;object-fit:contain}
+#guide progress{display:block;width:100%;height:5px;accent-color:var(--accent);margin:10px 0}
+#guide .feedback{border-radius:14px;padding:12px;background:var(--surface);color:var(--muted)}
+#guide .feedback[data-tone=ok]{color:#80c8ad}#guide .feedback[data-tone=error]{color:#e5ba79}
+#guide form label{display:block;margin:.6em 0}#guide form input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px}
+#guide .step-foot{position:sticky;bottom:0;background:#111722;padding:8px 0 max(8px,env(safe-area-inset-bottom))}
+/* Compact configuration list */
+#guide{background:transparent;padding:0 0 18px;border-radius:0}
+#guide .section-title{margin:18px 0 6px;font-size:13px;font-weight:650;color:var(--secondary);letter-spacing:.06em}
+#guide .list-row{height:51px;min-height:51px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;display:flex;align-items:center;text-align:left;padding:0 3px;gap:12px;font-size:15px}
+.list-row svg{width:20px;height:20px;fill:none;stroke:var(--icon);stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+.list-row i{width:7px;height:7px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin:0 3px}
+#guide .result{margin-left:auto;color:var(--secondary);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#guide .ok{color:var(--online)}
+#guide .metrics{background:var(--segment);border-radius:6px;display:grid;grid-template-columns:1.4fr .85fr 1fr;padding:12px 10px;margin:5px 0 0}
+.metrics div{padding:0 7px}.metrics div+div{border-left:1px solid var(--line)}
+.metrics b{display:block;font-size:15px;font-weight:600}
+#guide .feedback:empty{display:none}
+#guide .guide-shot,#guide figure,#guide details,#guide .primary,#guide .entry{border-radius:6px}
+#guide .guide-nav button,#guide .step-foot button{min-height:44px}
+header.settings-head{justify-content:flex-start}
+#guide .preview-note{font-size:12px;color:var(--muted);margin:0}
+#guide .feedback{border-radius:5px}
+#settingsIndex [hidden]{display:none}
+
+#hostPanel{padding:0;background:transparent;overflow:visible}
+#hostPanel .panel-list,#hostPanel .volume-box{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+#hostPanel .panel-title{font-size:.86rem;font-weight:600;color:var(--secondary);margin:16px 4px 6px}
+#hostPanel .panel-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;text-align:start;background:transparent;border-radius:0;padding:11px 15px;overflow-wrap:anywhere}
+#hostPanel .panel-choice+.panel-choice{border-top:1px solid var(--line)}
+#hostPanel .panel-choice[aria-pressed=true]{background:var(--selected);color:#d9ebff;opacity:1}
+#hostPanel .panel-choice[aria-pressed]::after{content:"";flex:none;width:14px;height:14px;border:1px solid var(--muted);border-radius:50%}
+#hostPanel .panel-choice[aria-pressed=true]::after{content:"✓";width:18px;height:18px;border:0;background:#acd3ff;color:#111722;text-align:center;font:bold 13px/18px system-ui}
+#hostPanel .panel-choice:focus-visible{outline-offset:-3px}
+#hostPanel .panel-status{white-space:pre-line;border-inline-start:3px solid #acd3ff;padding:6px 12px;margin:12px 0;color:var(--text)}
+#hostPanel .volume-box{padding:16px}
+#hostPanel .volume-box label{display:flex;justify-content:space-between;align-items:center;margin:0}
+#hostPanel .volume-box strong{font-size:1.3rem;font-variant-numeric:tabular-nums;color:#acd3ff}
+#hostPanel .volume-box input{width:100%;padding:0;display:block;margin:5px 0 0}
+#hostPanel .panel-refresh{display:block;margin:12px 0 0 auto;color:var(--secondary);background:transparent;font-size:.9rem}
+
+.quick-field{padding:12px 14px;border-top:1px solid var(--line)}
+.quick-label{display:flex;align-items:center;gap:10px;font-weight:600}
+.quick-label svg{width:20px;height:20px;fill:none;stroke:var(--icon);stroke-width:1.6}
+.quick-options{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:8px}
+.quick-options button{flex:1;min-width:0;background:var(--segment);padding:8px;border-radius:9px}
+.quick-options button[aria-pressed=true],#quickSheet button[aria-pressed=true]{background:var(--confirm);box-shadow:inset 0 0 0 1px var(--highlight)}
+.quick-field small{color:var(--secondary)}.quick-field summary{padding:12px 0;cursor:pointer}
+.quick-options input[type=range]{padding:0;min-width:70px;flex:5;width:0}
+.quick-gallery{display:grid;grid-auto-flow:column;grid-auto-columns:112px;overflow-x:auto;padding:4px 2px}
+.quick-gallery img{width:100%;height:58px;object-fit:cover;border-radius:5px;display:block}
+.quick-gallery button{overflow-wrap:anywhere;font-size:.85rem}
+.quick-switch[role=switch]{display:inline-flex;align-items:center;gap:9px}
+.quick-switch::before{content:"";background:var(--segment);width:36px;height:22px;border-radius:20px;box-shadow:inset 0 0 0 1px var(--border);background-image:radial-gradient(circle at 11px 11px,var(--secondary) 7px,transparent 8px)}
+.quick-switch[aria-checked=true]::before{background-color:var(--confirm);background-image:radial-gradient(circle at 25px 11px,var(--text) 7px,transparent 8px)}
+#quickSheet{position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,540px);max-width:100%;border:1px solid var(--border);border-radius:18px 18px 0 0;background:var(--card);padding:16px 16px max(18px,env(safe-area-inset-bottom))}
+#quickSheet button{width:100%;margin:3px 0;text-align:start}
+.quick-feedback:empty{display:none}.quick-feedback{display:block;color:var(--secondary);margin-top:4px}
+
+#settingsIndex{font-size:15px;--item-pad:13px}
+#settingsIndex .device{padding:11px var(--item-pad);margin-top:4px}
+#settingsIndex .group-title{font-size:13px;font-weight:600;margin:13px 4px 5px}
+#settingsIndex .group{border-radius:14px}
+#settingsIndex .entry,.quick-label{font-size:15px;font-weight:500;gap:9px}
+#settingsIndex .entry{min-height:46px;padding:8px var(--item-pad)}
+#settingsIndex .entry svg,.quick-label svg{width:19px;height:19px;flex:none}
+.quick-field{padding:8px var(--item-pad);position:relative}
+.quick-field:first-child{border-top:0}
+.quick-metric{margin-inline-start:auto;font-size:13px;font-weight:400;font-variant-numeric:tabular-nums}
+.quick-options{margin-top:5px}.quick-options button{min-height:44px;font-size:14px}
+.quick-field[data-kind=style],.quick-field[data-kind=audio-picker]{display:flex;min-height:46px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.quick-field .quick-feedback{width:100%}
+.quick-opener{display:flex;align-items:center;gap:9px;padding:0;background:transparent;color:var(--secondary);font-size:13px;min-height:30px}
+.quick-opener::before{content:"";position:absolute;inset:0}
+.quick-opener::after,.quick-field summary::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:1.4px 1.4px 0 0;transform:rotate(45deg)}
+.quick-field[data-kind=home-orientation] .quick-options{padding:2px;border-radius:11px;background:var(--segment);gap:1px;flex-wrap:nowrap}
+.quick-field[data-kind=home-orientation] button{display:flex;align-items:center;justify-content:center;gap:5px;background:transparent;padding:4px}
+.quick-field[data-kind=home-orientation] button[aria-pressed=true]{background:#50647d;box-shadow:none;color:#fff}
+.quick-options svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.quick-field summary{display:flex;align-items:center;gap:7px;min-height:44px;padding:0;color:var(--secondary);font-size:12px;font-weight:400;list-style:none}
+.quick-field summary::-webkit-details-marker{display:none}.quick-field details[open]>summary::after{transform:rotate(135deg)}
+.quick-gallery{display:grid;grid-auto-flow:row;grid-template-columns:1fr;grid-auto-columns:auto;gap:0;padding:0;overflow:visible}
+.quick-gallery button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border-radius:0;padding:6px 0;min-height:48px}
+.quick-gallery button[aria-pressed=true]{background:transparent;box-shadow:none}
+.quick-gallery img{width:60px;height:35px;flex:none;border-radius:6px}
+.quick-gallery button small{margin-inline-start:auto;white-space:nowrap;color:var(--icon)}
+.quick-switch[role=switch]{justify-content:space-between;flex-direction:row-reverse;background:transparent;border-radius:0;border-top:1px solid var(--line);padding:5px 0}
+.quick-switch::before{flex:none}
+.quick-field[data-kind=media-volume] .quick-options{flex-wrap:nowrap}
+.quick-field[data-kind=media-volume] button{flex:none;min-width:44px;padding:5px 9px;background:var(--segment);border-radius:9px}
+.quick-options input[type=range]{-webkit-appearance:none;appearance:none;height:44px;border:0;background:transparent;outline-offset:1px;margin:0 3px}
+.quick-options input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:4px;background:linear-gradient(to right,var(--icon) var(--filled),var(--border) var(--filled))}
+.quick-options input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:19px;height:19px;border-radius:50%;background:var(--text);margin-top:-7px}
+.quick-options input[type=range]::-moz-range-track{height:5px;border-radius:4px;background:var(--border)}
+.quick-options input[type=range]::-moz-range-progress{height:5px;background:var(--icon)}
+.quick-options input[type=range]::-moz-range-thumb{width:19px;height:19px;border:0;border-radius:50%;background:var(--text)}
+#refreshHost{margin-left:auto;display:grid;place-items:center;min-width:46px;min-height:46px;padding:0}
+#refreshHost svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#refreshHost[hidden]{display:none}
+#settingsIndex .entry,.quick-label{font-weight:400}
+.quick-field:is([data-kind=mirror-picture],[data-kind=home-orientation]) .quick-options button[aria-pressed=true]{background:#50647d;color:#fff;box-shadow:none}
+.quick-field[data-kind=media-volume] button svg{width:19px;height:19px;vertical-align:middle}
+
+#remote #modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,360px);margin:12px auto 0;border:0;border-radius:14px}
+#modes button{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;border-radius:11px;padding:6px 2px}
+#modes button[aria-pressed=true]{background:#50647d}
+#modes svg,.remote-actions svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#remote .console{max-height:490px}
+#remote>.remote-actions{gap:10px;margin:0 auto}
+#remote>.remote-actions button{display:flex;align-items:center;text-align:left;gap:10px;padding:12px;min-height:65px;border-radius:14px;color:var(--text);font-size:15px;font-weight:500}
+
+.remote-actions svg{width:21px;height:21px;color:var(--icon)}
+.remote-actions small{display:block;font-size:12px;color:var(--secondary);font-weight:400}
+#remote>.tools{margin:0 auto}
+#remote .controls{flex-shrink:0}
+@media(max-width:360px){
+  #remote>.remote-actions button{gap:6px;padding:10px 8px}
+  #remote #modes{margin-top:6px}
+  #remote .console{padding-block:3px}
+}
+#homeShortcuts{width:min(100%,360px);display:flex;gap:2px;margin:0 auto 9px;padding:2px;border-radius:14px;background:var(--segment)}
+#homeShortcuts button{display:flex;align-items:center;justify-content:center;gap:4px;flex:1;min-width:0;min-height:44px;padding:2px;border-radius:11px;background:transparent;color:var(--secondary);font-size:12px}
+#homeShortcuts button:active,#homeShortcuts button[aria-pressed=true]{background:var(--selected);color:var(--text)}
+#homeShortcuts svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+@media(max-height:730px){
+  #remote #modes{margin-top:3px}
+  #remote .controls{margin:4px auto;gap:6px}
+  #remote .controls button{flex-direction:row;justify-content:center;min-height:46px;padding:4px 1px}
+  #remote .console{padding-block:2px;gap:3px}
+  #homeShortcuts{margin-bottom:4px}
+  #remote>.remote-actions button{min-height:52px;padding-block:5px}
+}
+@media(max-width:360px){
+  #homeShortcuts button{flex-direction:column;gap:0;line-height:1.15}
+  #remote>.remote-actions button{gap:4px;padding-inline:7px}
+}
+#mirrorChoices{background:transparent;color:var(--secondary);font-size:13px;padding-inline:0;min-height:44px}
+#quickSheet.mirror-sheet[open]{display:flex;flex-direction:column;max-height:85vh;max-height:85dvh;overflow:hidden}
+.mirror-sheet #sheetChoices{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+.mirror-sheet h2,.mirror-sheet>button{flex-shrink:0}
+.mirror-sheet h3{margin:12px 0 4px;font-size:14px;color:var(--secondary)}
+#quickSheet.mirror-sheet #sheetChoices button{display:flex;align-items:center;justify-content:space-between;min-height:46px}
+#quickSheet.mirror-sheet button[aria-pressed=true]{background:#50647d;box-shadow:none}
+.mirror-sheet button[aria-pressed=true]::after{content:"✓"}
+.wall-entry,.wall-add,.wall-pick{min-height:46px;display:flex;align-items:center;gap:10px}
+.wall-entry{width:100%;padding:6px 0;background:transparent;text-align:left;font-size:15px}
+.wall-entry::after{content:'›';color:var(--muted);margin-inline-start:auto}
+.wall-entry img,.wall-item img{height:36px;width:62px;object-fit:cover;border-radius:6px}
+.wall-entry span,.wall-item span{overflow-wrap:anywhere;min-width:0}
+.wall-add,.wall-pick{justify-content:center;font-size:14px;background:var(--selected);border-radius:10px;font-weight:500}
+.wall-add{width:100%;margin-top:4px}
+.wall-upload,.wall-current{padding:13px}
+.wall-upload small,.wall-current small,.wall-item small{font-size:12px;color:var(--secondary)}
+.wall-upload small{display:block;margin-top:6px}
+.wall-pick{cursor:pointer;margin:0}.wall-upload{position:relative}
+#wallFile{position:absolute;inline-size:1px;block-size:1px;opacity:0;padding:0;border:0;min-height:0}
+.wall-upload:focus-within .wall-pick:has(+input:focus-visible){outline:2px solid var(--highlight)}
+#wallPreview,#wallVideoPreview,#wallDetailPreview,.wall-current img{width:100%;aspect-ratio:16/9;display:block;background:#10151f;border-radius:8px;object-fit:cover}
+.wall-current img{margin-bottom:7px}.wall-current span{overflow-wrap:anywhere}
+#wallStatus:empty,#wallDetailStatus:empty{display:none}
+#wallName,#wallDetailTitle{overflow-wrap:anywhere}
+#wallProgress{margin-top:8px;width:100%}
+.wall-item{width:100%;background:transparent;border-radius:0;display:flex;align-items:center;gap:10px;padding:8px 13px;text-align:left;font-size:15px}
+.wall-item+.wall-item{border-top:1px solid var(--line)}
+.wall-item small{margin-inline-start:auto;white-space:nowrap}
+.wall-empty{padding:6px 13px;font-size:14px;color:var(--secondary)}
+#wallDetail{width:min(94vw,440px);max-height:85dvh;overflow:auto;border-color:var(--line);background:var(--card)}
+#wallDetail h2{font-size:17px;margin:0 0 12px}
+.wall-buttons{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.wall-buttons button{flex:1;white-space:nowrap;font-size:14px;padding:6px}
+#wallUse{background:var(--selected)}#wallDelete,#wallDetailStatus.error,#wallStatus.error{color:var(--error)}
+#quickSheet[open]{display:flex;flex-direction:column;box-sizing:border-box;max-height:min(85dvh,var(--sheet-height,85vh));overflow:hidden;bottom:var(--sheet-offset,0px);padding:12px 16px max(14px,env(safe-area-inset-bottom))}
+#quickSheet.large{max-height:min(94dvh,var(--sheet-height,94vh))}
+#quickSheet::backdrop{background:rgba(7,12,20,.66)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;flex:none}
+.sheet-head h2{margin:0;font-size:18px}
+#quickSheet #sheetClose{width:auto;min-height:44px;padding:0 10px;background:transparent;color:var(--secondary)}
+#sheetChoices{overflow:auto;overscroll-behavior:contain;min-height:0}
+#sheetChoices h3{font-size:14px;color:var(--secondary)}
+#sheetChoices>.detail{padding:0;margin:0}
+#quickSheet .sheet-option{min-height:46px;display:flex;align-items:center;justify-content:space-between}
+.sheet-option[aria-pressed=true]::after{content:"✓"}
+#quickSheet .quick-options button,#quickSheet .row button,#quickSheet .wall-buttons button{width:auto}
+#quickSheet input[type=range]{min-width:0;flex:1}
+#settingsIndex .entry small{max-width:47%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#quickSheet input[type=text],#quickSheet input[type=search]{font-size:16px}
+#quickSheet .item button,#quickSheet [data-kind=media-volume] .quick-options button{width:auto;flex:0 0 auto;min-width:44px;min-height:44px;text-align:center}
+#quickSheet [data-kind=media-volume] .quick-options{flex-wrap:nowrap;align-items:center}
+#quickSheet #motion{width:auto;vertical-align:middle}
+#quickSheet .sheet-option[aria-pressed=true]{background:#50647d;box-shadow:none}
+#guide .section-title{display:flex;align-items:center;justify-content:space-between}
+#guide .section-title small{font-size:12px;font-weight:400;letter-spacing:0}
+#guide .guide-sheet{inset:auto 0 0;margin:0 auto;width:min(100%,540px);box-sizing:border-box;max-height:85vh;max-height:85dvh;overflow:auto;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px 18px 0 0;padding:12px 16px max(16px,env(safe-area-inset-bottom))}
+#guide .guide-sheet::backdrop{background:rgba(7,12,20,.66)}
+#guide .guide-sheet h2{font-size:18px;margin:0}
+#guide .guide-sheet .sheet-head button{min-height:44px;background:transparent}
+#guide .index-group{background:var(--card);border-radius:14px;overflow:hidden}
+#guide .index-group .list-row{min-height:46px;height:auto;padding:12px 13px;gap:9px;font-weight:400}
+#guide .index-group .list-row:last-child{border:0}
+#guide .index-group .list-row svg{width:19px;height:19px}
+#guide .index-group .metrics{margin:0;border-radius:0;background:transparent}
+#guide .index-group .result.ok{color:var(--online)}
+#guide:has(.manual-footer){padding-bottom:84px}
+#guide .manual-top{color:var(--secondary);margin:2px 2px 12px}
+.manual-segments{display:flex;gap:4px;margin:6px 0}.manual-segments i{height:4px;border-radius:4px;background:var(--line);flex:1}.manual-segments .seen{background:var(--icon)}
+#guide .manual-card{background:var(--card);border-radius:14px;padding:13px}
+#guide .manual-card h2{font-size:19px;margin:9px 0 4px}
+#guide .manual-card p{line-height:1.5;margin:6px 0}
+.manual-device{display:flex;align-items:center;gap:6px;color:var(--secondary)}
+.manual-device svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6}
+#guide .manual-card figure{margin:8px 0}
+#guide .manual-card .guide-shot img{width:100%;height:auto;max-height:235px;object-fit:contain}
+#guide .manual-card .guide-shot strong{display:none}
+#guide .manual-card form{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#guide .manual-card form{margin-bottom:8px}
+#guide .manual-card form label{min-width:0}
+#guide .manual-card form button{grid-column:1/-1;width:100%}
+#guide .manual-footer{position:fixed;z-index:2;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,540px);box-sizing:border-box;display:flex;gap:10px;background:var(--bg,#10151f);border-top:1px solid var(--line);padding:8px 14px max(10px,env(safe-area-inset-bottom))}
+#guide .manual-footer button{flex:1;justify-content:center;text-align:center;min-height:44px}
+#guide .manual-footer button:last-child{background:#43566c}
+#guide .manual-footer button::after{display:none}
+#guide .manual-card figure{padding:0;background:transparent;margin:8px 0}
+#guide .manual-card .guide-shot,#guide .manual-card .guide-shot img{display:block;padding:0;background:transparent;max-width:100%;min-height:0}
+#guide .manual-card .guide-shot img{max-height:54vh;max-height:54dvh}
+#guide .manual-card figcaption,.guide-prerequisite{color:var(--secondary);font-size:13px}
+#guide .feedback:empty{display:none}
+#guide details{padding:0 10px;margin:5px 0}
+#guide summary{padding:10px 0;min-height:44px;box-sizing:border-box}
+#guide .manual-card form input{min-width:0;box-sizing:border-box;width:100%;font-size:16px}
+#guide:has(.manual-footer){padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+#guide:has(form input:focus) .manual-footer{position:static;transform:none;width:100%}
+#guide .manual-sheet-footer button{width:100%;min-height:44px}
+#guide .feedback.ok,#guide .guide-sheet .ok{color:var(--online)}
+#saveRemoteHint:not([hidden]){display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:8px 12px;margin:0 0 10px;color:var(--secondary);font-size:14px;line-height:1.5}
+#saveRemoteHint span{flex:1}
+#saveRemoteHint button{color:var(--highlight);white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){#saveRemoteHint:not([hidden]){animation:saveRemoteIn .35s ease-out}@keyframes saveRemoteIn{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}}
+</style>
+<header><button id="showRemote" aria-label="返回遥控" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><div><h1 id="pageTitle" tabindex="-1">悦伴遥控</h1><span id="connection" role="status">连接中…</span></div>
+<button class="quiet" id="refreshHost" aria-label="刷新主机设置" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7 M20 4v6h-6"/></svg></button>
+</header>
+<aside id="webUpdate" hidden role="status">主机上的遥控网页已更新。<button id="reloadWeb">刷新并继续</button></aside>
+<p id="message" role="status"></p>
+<button hidden id="reconnect">重新连接</button>
+<main hidden id="main">
+<div id="remote">
+<aside id="saveRemoteHint" hidden aria-label="保存遥控页"><span id="saveRemoteText"></span><button id="dismissSaveRemote" class="quiet">知道了</button></aside>
+<div class="mode-switch" id="modes" role="group" aria-label="遥控模式" hidden>
+<button id="modeKeys" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v4m0 10v4M3 12h4m10 0h4 M10 10h4v4h-4z"/></svg>按键</button>
+<button id="modeTouch" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg>滑动</button>
+</div>
+<div class="console">
+<div class="surface">
+<div class="dial" id="dial" role="group" aria-label="方向键">
+<button class="arrow" data-action="up" aria-label="上"></button>
+<button class="arrow" data-action="left" aria-label="左"></button><button class="arrow" data-action="right" aria-label="右"></button>
+<button class="arrow" data-action="down" aria-label="下"></button><button data-action="ok">确定</button>
+</div>
+<div class="gesture" id="touchSurface" hidden>
+<button id="swipeNav" aria-label="滑动导航，轻点确定"></button>
+</div></div>
+<p class="hint" id="modeHint">长按方向键可连续移动</p>
+</div>
+<div class="controls">
+<button data-action="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2"/></svg>返回</button>
+<button data-action="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg>悦伴首页</button>
+<button id="keyboard" aria-expanded="false" aria-controls="textPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h1m3 0h1m3 0h1m3 0h.1M6 12h1m3 0h1m3 0h1m3 0h.1M8 15h8"/></svg>键盘</button>
+</div>
+<div id="homeShortcuts" role="group" aria-label="快捷控制">
+<button id="homeMute" data-volume="mute" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M16 9l5 6m0-6-5 6"/></svg><span>静音</span></button>
+<button id="homeQuieter" data-volume="-1" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 12h7"/></svg><span>音量减</span></button>
+<button id="homeLouder" data-volume="1" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 12h7 M18.5 8.5v7"/></svg><span>音量加</span></button>
+<button id="hongguoFullscreen" data-action="hongguoFullscreen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></svg><span>红果全屏</span></button>
+</div>
+<div id="textPanel" hidden><p class="hint">先在主机的当前应用中点一下输入框，看到光标后再发送文字。</p>
+<form class="row" id="textForm"><input aria-label="输入文字" id="textInput" maxlength="256" autocomplete="off" required><button>发送</button></form></div>
+<div class="remote-actions">
+<button id="showSettings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3 M8 4h4v6H8z M13 14h4v6h-4z"/></svg><span>主机设置<small>显示、声音、应用</small></span></button>
+<button id="showGuide"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18H5z M7.5 8l1 1 2-2 M12 8h4 M7.5 14l1 1 2-2 M12 14h4"/></svg><span>配置中心<small>安装、授权、配置</small></span></button>
+</div>
+
+</div>
+<div hidden id="settings">
+<div id="settingsIndex">
+  <h2 class="group-title">桌面与显示</h2>
+  <div class="group">
+    <button class="entry" data-page="stylePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v13H3z M8 21h8"/></svg>界面风格<small id="stylePageValue"></small></button>
+    <button class="entry" data-page="navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h16"/></svg>首页与导航<small id="navigationValue"></small></button>
+    <button class="entry" data-panel="悦伴界面方向" data-action="home-orientation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z M10 18h4"/></svg>悦伴界面方向<small></small></button>
+    <button class="entry" data-panel="镜像画面" data-action="mirror-picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h15v12H2z M8 18v2h14V9h-3"/></svg>镜像画面<small></small></button>
+
+    <button hidden class="entry" data-page="defaultHome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8 M6 10v11h12V10"/></svg>默认桌面<small id="defaultHomeValue"></small></button>
+  </div>
+  <h2 class="group-title">壁纸与屏保</h2><div class="group">
+    <button class="entry" data-panel="壁纸管理" data-action="wallpaper-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M4 17l5-6 4 4 3-3 4 5"/></svg>壁纸管理<small></small></button>
+    <button class="entry" id="dreamRow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H4z M8 21h8 M12 17v4"/></svg>系统屏保<small></small></button></div>
+  <h2 class="group-title">声音</h2>
+  <div class="group">
+    <button class="entry" data-panel="声音输出" data-action="audio-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M16 8q5 4 0 8"/></svg>声音输出<small></small></button>
+    <button class="entry" data-panel="媒体音量" data-action="media-volume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h16 M9 3v6 M15 9v6 M8 15v6"/></svg>媒体音量<small></small></button>
+  </div>
+  <h2 class="group-title">应用与内容</h2>
+  <div class="group">
+    <button class="entry" data-panel="悦伴版本与更新" data-action="apk-version">悦伴版本与更新<small>查看主机状态</small></button>
+    <button class="entry" data-page="apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>常用应用<small id="appsValue"></small></button>
+    <button class="entry" data-page="weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1 0-8 6 6 0 0 1 11-1 5 5 0 0 1 0 10H7"/></svg>天气城市<small id="weatherValue"></small></button>
+  </div>
+  <div hidden>
+    <button class="entry" data-page="wallpapers">壁纸管理</button>
+    <button class="entry" data-page="access"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18H7z M11 18h2"/></svg>遥控连接与授权<small id="accessValue"></small></button>
+    <button class="entry" data-page="wireless"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8q10-9 20 0 M5 12q7-6 14 0 M9 16q3-3 6 0 M12 20h.1"/></svg>无线调试配对（悦伴和 HDMI 共用）<small id="wirelessValue"></small></button>
+  </div></div>
+<dialog id="quickSheet" aria-labelledby="sheetTitle"><div class="sheet-head"><h2 id="sheetTitle"></h2><button id="sheetClose" aria-label="关闭">关闭</button></div><small id="sheetStatus" role="status"></small><div id="sheetChoices"></div></dialog>
+<section id="wallpapers" hidden aria-label="壁纸管理">
+  <h2 class="group-title">当前壁纸</h2>
+  <div id="wallCurrent" class="group wall-current">正在读取…</div>
+  <h2 class="group-title">新增壁纸</h2>
+  <div class="group wall-upload">
+    <label class="wall-pick" for="wallFile">从相册或文件选择图片或视频</label>
+    <input id="wallFile" type="file" accept="image/*,video/mp4,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,.bmp,.mp4">
+    <small>图片和 GIF 最大 20 MB。MP4 视频最大 1 GB，最高 4K，支持主机可解码的 H.264、HEVC 或 AV1。</small>
+    <div id="wallDraft" hidden>
+      <p id="wallName"></p><img id="wallPreview" alt="待上传壁纸预览" hidden><video id="wallVideoPreview" muted playsinline controls preload="metadata" hidden></video>
+      <label id="wallFitLabel" for="wallFit">显示方式</label>
+      <select id="wallFit"><option value="cover">裁剪填满</option><option value="contain">完整显示</option></select>
+      <label for="wallApply">上传完成后</label>
+      <select id="wallApply"><option value="0">仅保存</option><option value="1">立即应用</option></select>
+      <button id="wallSend" class="save">上传壁纸</button>
+      <progress id="wallProgress" max="100" value="0" hidden aria-label="壁纸上传进度"></progress>
+    </div>
+    <p id="wallStatus" role="status" aria-live="polite"></p>
+  </div>
+  <h2 class="group-title">已上传壁纸</h2><div id="wallLibrary" class="group"></div>
+  <h2 class="group-title">其他壁纸</h2><div id="wallOther" class="group"></div>
+  <dialog id="wallDetail" aria-labelledby="wallDetailTitle">
+    <h2 id="wallDetailTitle"></h2><img id="wallDetailPreview" alt="壁纸预览" hidden>
+    <label id="wallDetailLabel" for="wallDetailFit">显示方式</label>
+    <select id="wallDetailFit"><option value="cover">裁剪填满</option><option value="contain">完整显示</option></select>
+    <p id="wallDetailStatus" role="status"></p>
+    <div class="wall-buttons"><button id="wallUse">应用壁纸</button><button id="wallDelete" hidden>删除图片</button><button id="wallDone">关闭</button></div>
+  </dialog>
+</section>
+<section class="detail" id="hostPanel" hidden aria-live="polite"></section>
+<section class="detail" id="stylePage" hidden><label for="style">界面风格</label><select id="style"><option value="material">经典桌面</option><option value="apple">海报桌面</option></select>
+<button class="save" id="styleSave">保存界面风格</button></section>
+<section class="detail" id="navigation" hidden><label>首页页面与顺序</label><div id="pages"></div>
+<div class="row"><select id="pagePick" aria-label="可添加的首页页面"></select><button id="pageAdd">添加</button></div>
+<label for="startup">启动页</label><select id="startup"></select>
+<label><input type="checkbox" id="motion"> 减少动态效果</label>
+<button class="save" id="homeSave">保存首页设置</button></section>
+<section class="detail" id="defaultHome" hidden><button data-action="launcher">在主机上选择默认桌面</button></section>
+<section class="detail" id="apps" hidden><div id="pins"></div>
+<div class="row"><select id="appPick" aria-label="可添加的应用"></select><button id="appAdd">添加</button></div>
+<button class="save" id="appsSave">保存应用设置</button></section>
+<section class="detail" id="weather" hidden><p id="currentCity"></p>
+<form class="row" id="cityForm"><input id="query" aria-label="城市名称或拼音" placeholder="城市名称或拼音" required maxlength="80"><button>搜索</button></form>
+<div class="choices" id="cities"></div></section>
+<section class="detail" id="access" hidden><button id="accessibilitySettings">查看主机辅助功能</button><p id="accessibilityState" role="status">正在检查辅助功能</p>
+<p>在系统无障碍设置中打开「悦伴手机遥控」并确认，开启后支持控制其他应用。</p>
+</section>
+<section class="detail" id="wireless" hidden><p id="helperState" role="status"></p><div id="pairControls"><button id="wirelessSettings">打开主机无线调试</button><p>如果主机还没有开发者选项，请在「关于手机」找到版本号（部分手机在「软件信息」内），连续点七次，按系统提示确认。然后打开「无线调试」，选择「使用配对码配对设备」，保持该窗口打开。在这台手机输入主机弹窗中的配对端口和六位码。</p>
+<form id="wirelessForm" autocomplete="off">
+<label>配对端口<input id="wirelessPort" autocomplete="off" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" required></label>
+<label>六位配对码<input id="wirelessCode" autocomplete="off" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+<button id="wirelessSubmit">配对</button></form></div><p id="wirelessResult" role="status"></p><button id="sharedHdmiEnable" hidden>用现有配对启动 HDMI 监听</button>
+</section>
+</div>
+<dialog id="guideZoom"><img alt="放大的操作区域"><button>关闭大图</button></dialog><section id="guide" hidden aria-label="使用助手"></section></main>
+<dialog id="accessWalk" aria-labelledby="walkTitle"><h2 id="walkTitle">开启完整遥控</h2>
+<p id="walkText" aria-live="polite"></p><button id="walkOpen"></button><button id="walkDenied">系统已拒绝向此应用授权？</button><button id="walkLater">暂时跳过</button></dialog>
+<script type="application/json" id="guideImages"><!--GUIDE_IMAGES--></script>
+<script type="application/json" id="guideContent" data-classic-download="<!--CLASSIC_DOWNLOAD-->"><!--LOCAL_GUIDE--></script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const storageKey='yueban-paired-controller',pendingKey='yueban-pending-controller';
+let controller='',pending='',invite=location.hash.slice(1),connected=false,connecting=false;
+try {
+  controller=localStorage.getItem(storageKey)||'';
+  pending=localStorage.getItem(pendingKey)||'';
+} catch(e) {}
+function remember(token) {
+  if (token !== controller) {
+    saveHintDismissed = false;
+    try { localStorage.removeItem(saveRemoteKey); } catch(e) {}
+  }
+  controller=token;pending='';invite='';
+  try {localStorage.setItem(storageKey,token);localStorage.removeItem(pendingKey);} catch(e) {}
+  history.replaceState(null,'',location.pathname);
+}
+const saveRemoteKey='yueban-remote-save-hint-dismissed';
+let saveHintDismissed=false;
+try {saveHintDismissed=localStorage.getItem(saveRemoteKey)==='1';} catch(e) {}
+el('saveRemoteText').textContent=/MicroMessenger/i.test(navigator.userAgent)
+  ? '下次快速打开遥控：点右上角「···」，选择「浮窗」或「收藏」。'
+  : '把遥控页加入浏览器书签，下次就能从书签打开。';
+el('dismissSaveRemote').onclick=()=>{
+  saveHintDismissed=true;
+  el('saveRemoteHint').hidden=true;
+  try {localStorage.setItem(saveRemoteKey,'1');} catch(e) {}
+};
+function proposal() {
+  const bytes=crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function note(text,error=false){if(el('quickSheet').open){el('sheetStatus').textContent=text;}el('message').textContent=text;el('message').className=error?'error':'';}
+let sessionGeneration=0,seenHost=false,linkReason='尚未连接主机';
+let refreshGuideDetail=null,paintAccessStep=null;
+function connection(ok,reason=linkReason) {
+  if(connected!==ok)sessionGeneration++;
+  if(ok)seenHost=true;
+  else linkReason=reason;
+  connected=ok;
+  if(!ok){resetInput();if(el('quickSheet').open){el('sheetStatus').textContent=reason;if(!(sheetKey in editors))list.inert=true;}}
+  el('connection').textContent=ok?'已连接':linkReason;
+  el('connection').classList.toggle('online',ok);
+  el('main').hidden=!ok&&!seenHost&&!controller;
+  el('reconnect').hidden=ok;
+  document.querySelectorAll('[data-action],#textForm button').forEach(button=>button.disabled=!ok);
+  el('touchSurface').inert=!ok;
+  wallControls();
+  if(!ok&&wallUpload)wallUpload.abort();
+  if(!ok)document.querySelectorAll('#homeShortcuts [data-volume]').forEach(b=>b.disabled=true);
+  updateHeader();
+  if(!ok&&typeof paintAccessibility==='function')paintAccessibility({});
+  if(!ok&&history.state?.remotePage?.startsWith('guide'))refreshGuideDetail?.();
+}
+async function request(action,body={},token=controller) {
+  if(!connected && action!=='status' && action!=='pair')throw Error(linkReason);
+  const generation=sessionGeneration;
+  const markLost=reason=>{
+    if(generation===sessionGeneration && token===controller)connection(false,reason);
+  };
+  const abort=new AbortController();
+  const timeout=setTimeout(()=>abort.abort(),['wirelessPair','verifyWireless','hostPanel'].includes(action)?35000:action==='cities'?25000:8000);
+  try {
+    const res=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body:JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer',signal:abort.signal});
+    if(generation!==sessionGeneration)throw Error('连接已变化，请重新操作');
+    if(res.status===403){
+      if(action!=='status'&&action!=='pair'){
+        // A host operation can also be denied by Android while pairing is valid.
+        await request('status',{},token);
+        throw Error('主机拒绝执行，请检查该操作所需权限');
+      }
+      markLost('配对失效，请重新扫码');
+      throw Error('配对失效，请重新扫描主机上的二维码');
+    }
+    if(action==='status'&&!res.ok){markLost('主机服务异常');throw Error('主机服务异常');}
+    const data=await res.json();
+    if(generation!==sessionGeneration)throw Error('连接已变化，请重新操作');
+    if(!res.ok){
+      throw Object.assign(Error(data.error||'操作失败，请重试。'),{code:data.code});
+    }
+    if(action==='status'&&data?.ok!==true){markLost('主机响应异常');throw Error('主机响应异常');}
+    return data;
+  } catch(e) {
+    if(action==='status'&&e instanceof SyntaxError){markLost('主机响应异常');throw Error('主机响应异常');}
+    if(e instanceof TypeError || e.name==='AbortError'){
+      const reason=navigator.onLine===false?'手机网络不可用':'主机未响应，请检查同一局域网和主机服务';
+      if(action==='status'||action==='control')markLost(reason);
+      throw Error((e.name==='AbortError'?'请求超时。':'')+reason);
+    }
+    throw e;
+  } finally {clearTimeout(timeout);}
+}
+const webBuild='<!--WEB_BUILD-->';
+async function checkWebBuild(){
+ const abort=new AbortController();
+ const timer=setTimeout(()=>abort.abort(),4000);
+ try{
+  const response=await fetch('/remote-build',{cache:'no-store',signal:abort.signal});
+  if(response.ok){
+   const current=(await response.text()).trim();
+   if(/^V[0-9][A-Za-z0-9._-]*$/.test(current))el('webUpdate').hidden=current===webBuild;
+  }
+ }catch(e){/* Retry when the host is reachable again. */}
+ finally{clearTimeout(timer);}
+}
+el('reloadWeb').onclick=()=>location.reload();
+window.addEventListener('pageshow',event=>{if(event.persisted)checkWebBuild();});
+window.addEventListener('pagehide',()=>{el('wirelessCode').value='';el('wirelessPort').value='';});
+async function connect() {
+  if(connecting)return;
+  connecting=true;
+  void checkWebBuild();
+  try {
+    if(pending) {
+      try {await request('status',{},pending);remember(pending);} catch(e) {}
+    }
+    if(invite) {
+      // Save before POST: a lost pairing response must not strand a touchless host.
+      if(!pending)pending=proposal();
+      try {localStorage.setItem(pendingKey,pending);} catch(e) {}
+      try {
+        const response=await request('pair',{controller:pending},invite);
+        remember(response.token);
+      } catch(e) {
+        try {await request('status',{},pending);remember(pending);}
+        catch(unpaired){if(!controller)throw e;}
+      }
+    }
+    if(!controller)throw Error('请扫描电视上“手机遥控”显示的二维码。');
+    await request('status');
+    const resumed=!connected;connection(true);note('');
+    el('saveRemoteHint').hidden=saveHintDismissed;
+    const page=history.state?.remotePage;
+    if(page==='settings'||(page!=='wallpapers'&&entries.some(button=>button.dataset.page===page))){
+      try{await loadSettings();}catch(e){note(e.message,true);return;}
+    }
+    if(page==='settings' && sheet.open)refreshQuick();
+    else if(page==='settings' || (page && page!=='remote' && !el('remote').hidden))renderRoute();
+    else if(resumed && page?.startsWith('panel/'))loadHostPanel(page.slice(6));
+    if((page==='wallpapers'||sheetKey==='wallpapers')&&!el('wallpapers').hidden)readWallpapers();
+    if(!page||page==='remote')refreshHomeVolume();
+    if(resumed){refreshAccessibility();refreshHelper();refreshGuideDetail?.();}
+  } catch(e){connection(false);note(e.message,true);}
+  finally{connecting=false;}
+}
+el('reconnect').onclick=connect;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)connect();});
+window.addEventListener('online',connect);
+window.addEventListener('offline',()=>connection(false,'手机网络不可用'));
+let probing=false;
+setInterval(async()=>{
+  if(document.hidden||connecting||probing||!controller||navigator.onLine===false)return;
+  probing=true;
+  try{
+    if(connected)await request('status');
+    else if(!linkReason.startsWith('配对失效'))await connect();
+  }catch(e){/* The request records transport and pairing failures. */}
+  finally{probing=false;}
+},5000);
+let lastCommand=Promise.resolve(),queued=0;
+function control(data,origin) {
+  const generation=sessionGeneration;
+  const rejected=reason=>{if(data.action==='text')note(reason+'。文字已保留，请确认后再发送。',true);return false;};
+  if(!connected)return Promise.resolve(rejected(linkReason));
+  if(queued>=8)return Promise.resolve(rejected('指令队列已满'));
+  const expiry=Date.now()+1800;
+  queued++;
+  lastCommand=lastCommand.then(async()=>{
+    if(!connected||generation!==sessionGeneration)return rejected('连接已变化');
+    if(el('accessWalk').open)return rejected('请先关闭授权说明');
+    if(Date.now()>expiry)return rejected('等待发送超时');
+    try{await request('control',data);note('');return true;}
+    catch(e){
+      if(e.code==='accessibilityRequired' && !el('remote').hidden){
+        note(e.message,true);
+        guideButton(el('message'),'查看授权说明',()=>startAccessWalk(origin));
+      }
+      else note(e.message+(data.action==='text'?'。文字已保留，请先核对主机输入框。':''),true);
+      return false;
+    }
+  }).finally(()=>queued--);
+  return lastCommand;
+}
+let press=null,gesture=null;
+function stopPress() {
+  if(!press)return;
+  clearTimeout(press.timer);
+  press.button.classList.remove('pressing');
+  press=null;
+}
+function resetInput() {
+  stopPress();
+  gesture=null;
+}
+window.addEventListener('blur',resetInput);
+window.addEventListener('pagehide',resetInput);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetInput();});
+
+async function repeatDirection(held) {
+  if(press!==held)return;
+  held.repeated=true;
+  // Wait for acknowledgement so a slow connection cannot build up repeats after release.
+  if(queued===0 && !await control({action:held.button.dataset.action})){if(press===held)stopPress();return;}
+  if(press===held)held.timer=setTimeout(()=>repeatDirection(held),135);
+}
+for(const button of document.querySelectorAll('[data-action]')) {
+  const action=button.dataset.action;
+  if(!button.classList.contains('arrow')) {
+    button.onclick=button.dataset.panel ? ()=>openPage('panel/'+action) : ()=>control({action});
+    continue;
+  }
+  button.oncontextmenu=event=>event.preventDefault();
+  button.onpointerdown=event=>{
+    if(press || !event.isPrimary || event.button!==0)return;
+    const held={button,id:event.pointerId,repeated:false};
+    press=held;
+    button.setPointerCapture(event.pointerId);
+    button.classList.add('pressing');
+    held.timer=setTimeout(()=>repeatDirection(held),400);
+  };
+  button.onpointermove=event=>{
+    if(press?.button===button && press.id===event.pointerId &&
+      document.elementFromPoint(event.clientX,event.clientY)!==button)stopPress();
+  };
+  button.onpointercancel=button.onlostpointercapture=event=>{
+    if(press?.id===event.pointerId)stopPress();
+  };
+  button.onpointerup=event=>{
+    if(press?.button!==button || press.id!==event.pointerId)return;
+    const single=!press.repeated;
+    stopPress();
+    if(single && document.elementFromPoint(event.clientX,event.clientY)===button)control({action});
+  };
+  // Keyboard and assistive technology activate native buttons without a pointer gesture.
+  button.onclick=event=>{if(event.detail===0)control({action});};
+}
+function openKeyboard(open) {
+  el('textPanel').hidden=!open;
+  el('keyboard').setAttribute('aria-expanded',String(open));
+  if(open)el('textInput').focus();
+}
+el('keyboard').onclick=()=>openKeyboard(el('textPanel').hidden);
+el('textForm').onsubmit=async event=>{
+  event.preventDefault();const input=el('textInput'),text=input.value;
+  if(text && await control({action:'text',text},el('textForm').querySelector('button')) && input.value===text)input.value='';
+};
+const modeKey='yueban-phone-remote-mode';
+let mode='keys';
+try {
+  const saved=localStorage.getItem(modeKey);
+  if(saved==='swipe')mode=saved;
+} catch(e) {}
+function updateHeader() {
+  const panel=history.state?.remotePage?.startsWith('panel/');
+  el('showGuide').hidden=el('main').hidden || el('remote').hidden || !!panel;
+  el('modes').hidden=!connected || el('remote').hidden;
+  el('showRemote').hidden= (!el('remote').hidden && !panel);
+  const guideIndex=history.state?.remotePage==='guide';
+  const index=history.state?.remotePage==='settings'||guideIndex;
+  el('refreshHost').setAttribute('aria-label',guideIndex?'刷新配置状态':'刷新主机设置');
+  el('connection').hidden=connected && el('remote').hidden && !index;
+  el('refreshHost').hidden=!index || (!connected&&!guideIndex);
+}
+function selectMode(next) {
+  resetInput();
+  mode=next==='swipe'?'swipe':'keys';
+  const keys=mode==='keys';
+  el('dial').hidden=!keys;
+  el('touchSurface').hidden=keys;
+  el('modeKeys').setAttribute('aria-pressed',String(keys));
+  el('modeTouch').setAttribute('aria-pressed',String(mode==='swipe'));
+  el('modeHint').textContent=keys?'长按方向键可连续移动':'滑动移动一格，轻点确定';
+  try {localStorage.setItem(modeKey,mode);} catch(e) {}
+}
+el('modeKeys').onclick=()=>selectMode('keys');
+el('modeTouch').onclick=()=>selectMode('swipe');
+
+const swipeNav=el('swipeNav');
+swipeNav.oncontextmenu=event=>event.preventDefault();
+swipeNav.onpointerdown=event=>{
+  if(gesture || !event.isPrimary || event.button!==0)return;
+  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+  swipeNav.setPointerCapture(event.pointerId);
+};
+swipeNav.onpointermove=event=>{
+  if(gesture?.id===event.pointerId && Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)>=12)gesture.moved=true;
+};
+swipeNav.onpointercancel=swipeNav.onlostpointercapture=event=>{
+  if(gesture?.id===event.pointerId)resetInput();
+};
+swipeNav.onpointerup=event=>{
+  if(gesture?.id!==event.pointerId)return;
+  const {x,y,moved}=gesture;
+  gesture=null;
+  const dx=event.clientX-x,dy=event.clientY-y;
+  if(Math.max(Math.abs(dx),Math.abs(dy))>=22){
+    const action=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');
+    control({action},swipeNav);
+  }else if(!moved && Math.hypot(dx,dy)<12)control({action:'ok'},swipeNav);
+};
+swipeNav.onclick=event=>{if(event.detail===0)control({action:'ok'},swipeNav);};
+selectMode(mode);
+let state,pages=[],pins=[];
+function options(select,items,selected){
+  select.replaceChildren(...items.map(item=>new Option(item.name,item.id)));
+  if(selected!==undefined)select.value=selected;
+}
+function editList(container,ids,label,refresh,minimum){
+  const host=el(container);host.replaceChildren();
+  ids.forEach((id,index)=>{
+    const row=document.createElement('div');row.className='item';
+    const title=document.createElement('span');title.textContent=label(id);row.append(title);
+    for(const [text,description,delta,disabled] of [
+      ['↑','上移',-1,index===0],['↓','下移',1,index===ids.length-1],['移除','移除',0,ids.length<=minimum]
+    ]){
+      const button=document.createElement('button');button.textContent=text;button.disabled=disabled;
+      button.setAttribute('aria-label',description+' '+title.textContent);
+      button.onclick=()=>{ids.splice(index,1);if(delta)ids.splice(index+delta,0,id);refresh();};row.append(button);
+    }
+    host.append(row);
+  });
+}
+function picker(id,button,items,add) {
+  const select=el(id);options(select,items.length?items:[{id:'',name:'没有可添加的项目'}]);select.disabled=!items.length;
+  el(button).disabled=!items.length;el(button).onclick=()=>add(select.value);
+}
+function renderPages() {
+  const current=el('startup').value || state.startup;
+  const label=id=>state.pageOptions.find(item=>item.id===id)?.name || id;
+  editList('pages',pages,label,renderPages,1);
+  picker('pagePick','pageAdd',state.pageOptions.filter(item=>!pages.includes(item.id)),id=>{pages.push(id);renderPages();});
+  options(el('startup'),pages.map(id=>({id,name:label(id)})),pages.includes(current)?current:pages[0]);
+}
+function renderPins() {
+  editList('pins',pins,id=>state.apps.find(item=>item.id===id)?.name || id,renderPins,0);
+  picker('appPick','appAdd',state.apps.filter(item=>!pins.includes(item.id)),id=>{pins.push(id);renderPins();});
+}
+function navigationDraft(){
+  return {pages:pages.slice(),startup:el('startup').value,reduceMotion:el('motion').checked};
+}
+function sameOrder(a,b){return a.length===b.length && a.every((value,i)=>value===b[i]);}
+function sameNavigation(a,b){
+  return sameOrder(a.pages,b.pages) && a.startup===b.startup && a.reduceMotion===b.reduceMotion;
+}
+let settingsRead=0,lastSettingsRead=0;
+const savingSettings=new Set();
+function confirmSettings(changes){
+  // Reads started before this write was acknowledged cannot describe the new baseline.
+  lastSettingsRead=++settingsRead;
+  if(state)Object.assign(state,changes);
+}
+async function saveSettings(section,action,payload,changes){
+  savingSettings.add(section);
+  try{
+    await request(action,payload);
+    confirmSettings(changes);
+  }finally{
+    savingSettings.delete(section);
+  }
+  await loadSettings();
+}
+async function loadSettings() {
+  const read=++settingsRead;
+  const next=await request('state');
+  if(read<lastSettingsRead)return;
+  lastSettingsRead=read;
+  // Compare after the response: the user can continue editing while it is in flight.
+  const draft=navigationDraft();
+  const keepNavigation=state && (savingSettings.has('navigation') || !sameNavigation(draft,state));
+  const keepPins=state && (savingSettings.has('apps') || !sameOrder(pins,state.pins));
+  state=next;
+  if(!keepNavigation){
+    pages=state.pages.slice();el('startup').replaceChildren();el('motion').checked=state.reduceMotion;
+  }
+  if(!keepPins)pins=state.pins.slice();
+  renderPages();renderPins();el('style').value=state.style;
+  el('stylePageValue').textContent=el('style').selectedOptions[0].textContent;
+  const startup=state.pageOptions.find(option=>option.id===state.startup);
+  el('navigationValue').textContent=(startup?startup.name+' · ':'')+state.pages.length+' 个页面';
+  el('appsValue').textContent=state.pins.length+' 个常用';
+  el('weatherValue').textContent=state.city || '未设置';
+  el('currentCity').textContent=state.city?'当前城市 · '+state.city:'尚未指定城市';
+}
+const entries=[...document.querySelectorAll('[data-page]')];
+function renderRoute(){
+  const oldGuideSheet=el('guide').querySelector('dialog[open]');
+  if(oldGuideSheet){oldGuideSheet.close();document.documentElement.style.overflow='';}
+  refreshGuideDetail=null;paintAccessStep=null;
+  const route=history.state?.remotePage || 'remote';
+  const entry=entries.find(button=>button.dataset.page===route);
+  const panel=[...document.querySelectorAll('[data-panel]')].find(b=>route==='panel/'+b.dataset.action);
+  const guide=route==='guide' || route.startsWith('guide/');
+  el('guide').hidden=!guide;
+  const settings=route==='settings' || !!entry || !!panel;
+  resetInput();openKeyboard(false);
+  el('remote').hidden=settings || guide;el('settings').hidden=!settings;
+  el('settingsIndex').hidden=!!entry || !!panel;
+  el('hostPanel').hidden=!panel;
+  for(const button of entries)el(button.dataset.page).hidden=button!==entry;
+  el('pageTitle').textContent=panel?panel.dataset.panel:entry?entry.dataset.title:settings?'主机设置':'悦伴遥控';
+  document.querySelector('header').classList.toggle('settings-head',settings);
+  el('showRemote').setAttribute('aria-label','返回遥控');
+  updateHeader();note('');window.scrollTo(0,0);
+  document.querySelector('.remote-actions').hidden=!!panel;
+  el('showSettings').hidden=!!panel;
+  if(panel){
+    loadHostPanel(panel.dataset.action);
+  }
+  if(guide){
+    document.querySelector('header').classList.add('settings-head');
+    showGuideRoute(route);
+  }
+  if(route==='remote' && connected)refreshHomeVolume();
+  if(route==='settings'){refreshQuick();refreshWirelessLabel();}
+  else if(el('quickSheet').open)el('quickSheet').close();
+  if(route==='wallpapers'){wallControls();readWallpapers();}
+  else if(el('wallDetail').open)el('wallDetail').close();
+  if(route==='access')refreshAccessibility();
+  if(route==='wireless')refreshHelper();
+  if(settings || guide)el('pageTitle').focus({preventScroll:true});
+}
+let panelRequest=0;
+async function loadHostPanel(panel,change={}) {
+  const box=el('hostPanel'), id=++panelRequest;
+  const active=()=>id===panelRequest && history.state?.remotePage==='panel/'+panel;
+  box.textContent=change.value===undefined?'正在读取主机设置…':'正在应用设置…';
+  try {
+    if(change.value!==undefined) await request('hostPanel',{panel,...change});
+    if(!active())return;
+    const data=await request('hostPanel',{panel});
+    if(!active())return;
+    box.replaceChildren();
+    if(data.message && panel!=='wallpaper-panel')guideNode('p',data.message,box,'panel-status');
+    if(data.volume!==undefined){
+      const card=guideNode('div','',box,'volume-box');
+      const label=guideNode('label','播放音量',card);
+      label.htmlFor='hostVolume';
+      const number=guideNode('strong',data.volume+' / '+data.max,label);
+      const slider=document.createElement('input');
+      slider.id='hostVolume';slider.type='range';slider.min='0';slider.max=data.max;slider.value=data.volume;
+      slider.disabled=data.fixed;card.append(slider);
+      slider.oninput=()=>number.textContent=slider.value+' / '+data.max;
+      slider.onchange=()=>loadHostPanel(panel,{value:slider.value});
+    }
+    const groups=new Map();
+    for(const item of data.options){
+      let title;
+      switch(panel){
+        case 'home-orientation': title='界面方向';break;
+        case 'audio-picker': title=item.selected?'正在使用':'可切换设备';break;
+        case 'mirror-picture': title=item.id.startsWith('rotation:')?'外接屏方向':'镜像分辨率';break;
+        case 'wallpaper-panel':
+          title=item.id.startsWith('dream-')?'系统屏保':/^(scene|video):/.test(item.id)?'动态壁纸':'静态壁纸';break;
+        default: title='音量控制';
+      }
+      if(!groups.has(title)){
+        guideNode('h2',title,box,'panel-title');
+        if(title==='系统屏保' && data.message)guideNode('p',data.message,box,'panel-status');
+        groups.set(title,guideNode('div','',box,'panel-list'));
+      }
+      const button=guideNode('button',item.label,groups.get(title),'panel-choice');
+      if(panel!=='media-volume')button.setAttribute('aria-pressed',String(item.selected));
+      button.disabled=!item.enabled;
+      button.onclick=()=>loadHostPanel(panel,{value:item.id,display:data.display});
+    }
+  } catch(e){if(!active())return;box.textContent=e.message;}
+  if(active())guideNode('button','刷新状态',box,'panel-refresh').onclick=()=>loadHostPanel(panel);
+}
+function openPage(page){
+  if(!history.state?.remotePage || history.state.remotePage==='remote')
+    history.pushState({remotePage:page,remoteRoot:true},'',location.href);
+  else history.replaceState({remotePage:page,remoteRoot:true},'',location.href);
+  renderRoute();
+}
+const guidePositions=new Map();
+const guideTopics=JSON.parse(el('guideContent').textContent);
+function hdmiSetupStatus(info){
+ const connection=info.hdmi||'HDMI 状态待确认';
+ const shared=info.sharedHdmi;
+ if(shared?.state && shared.state!=='disabled')return connection+'。'+sharedHdmiMessage(shared);
+ return connection+'。可在「无线调试配对（悦伴和 HDMI 共用）」启动监听。';
+}
+const classicDownloadClosed=el('guideContent').dataset.classicDownload==='closed';
+if(classicDownloadClosed && guideTopics.some(topic=>topic.id==='classic')){
+ const classic=guideTopics.find(topic=>topic.id==='classic');
+ const step=classic.pages.find(page=>page.action==='classic');
+ step.heading='查看伴侣说明';
+ step.text='经典游戏伴侣暂未开放下载。已安装的兼容伴侣可继续使用。';
+ classic.hint='按需配置。已安装兼容伴侣可在经典游戏收藏台浏览和启动 FC、SFC、MD 游戏。';
+}
+let guideSequence=0;
+let wirelessProbe=null;
+function readWireless(probe=false){
+ // Opening settings, returning to the guide or polling a label must not connect to ADB.
+ if(probe!==true)return request('verifyWireless');
+ const session=sessionGeneration;
+ if(wirelessProbe?.session===session)return wirelessProbe.promise;
+ const pending={session};wirelessProbe=pending;
+ pending.promise=request('verifyWireless',{probe:true}).finally(()=>{if(wirelessProbe===pending)wirelessProbe=null;});
+ return pending.promise;
+}
+function guideNode(tag,text,host,style){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  if(style)node.className=style;
+  host.append(node);
+  return node;
+}
+const images=JSON.parse(el('guideImages').textContent);
+function guideButton(host,label,action){
+ const button=guideNode('button',label,host,'entry');
+ button.onclick=action;
+ return button;
+}
+const zoom=el('guideZoom');
+zoom.querySelector('button').onclick=()=>zoom.close();
+function releaseGuidePanel(){if(connected)request('endAccessWalk').catch(()=>{});}
+function returnToRemote(){
+ if(history.state?.remoteRoot)history.back();
+ else {history.replaceState(null,'',location.href);renderRoute();}
+}
+function exitGuide(){releaseGuidePanel();returnToRemote();el('showGuide').focus();}
+function guidePicture(host,key,instruction){
+ const src=images.guide?.images[key],label=images.guide?.sources[key];
+ if(!src||!label||/示意图|WebKit/.test(label))return;
+ const figure=guideNode('figure','',host);
+ const button=guideNode('button','',figure,'guide-shot');
+
+ const img=document.createElement('img');img.src=src;img.alt=instruction;button.append(img);
+ guideNode('figcaption',label+'，点图放大',figure);
+ button.onclick=()=>{zoom.querySelector('img').src=src;zoom.querySelector('img').alt=instruction;zoom.showModal();};
+}
+const recoveries=[
+ ['找不到设置','系统设置首页','在主机设置的搜索框输入本步骤的设置名称，再进入对应项目。',null],
+ ['权限被拒绝','系统已拒绝','打开主机应用信息后请稍等几秒，等右上角 ⋮ 出现再点开菜单，选择允许受限设置并按系统提示确认，再回辅助功能开启悦伴手机遥控。','appDetails'],
+ ['开关已开但服务未连接','辅助功能服务详情','先返回悦伴并等候状态刷新。如果仍未连接，回到服务详情检查开关和系统提示。','accessibilitySettings'],
+ ['看不见主机屏幕','电视有画面，主机黑屏','请求临时亮屏，稍等主机显示。若仍然黑屏，在主机手动唤醒后继续。','guidePanel'],
+ ['无线调试失败','开发者选项','检查两台手机连接同一局域网，在主机开启无线调试并确认网络提示。','wirelessSettings'],
+ ['配对码失效','配对码与端口弹窗','关闭旧弹窗，重新选择「输入配对码配对设备」，填写新弹窗里同时显示的端口和六位码。','wireless'],
+ ['组件安装失败','系统安装器','检查可用空间。若提示来源受限，允许悦伴安装应用后返回原安装页重试。',null]
+];
+function recoveryMenu(host,title,column,action,topic){
+ const list=guideNode('details','',host);guideNode('summary',title,list);
+ const body=guideNode('div','',list);
+ for(const branch of recoveries){
+  const entry=guideNode('details','',body);guideNode('summary',branch[column],entry);
+  const companionHelp=classicDownloadClosed && topic.id==='classic' && branch[0]==='组件安装失败';
+  let help=branch[2];
+  if(branch[0]==='组件安装失败'){
+   help='请检查主机可用空间，并通过所选应用的可信来源自行完成安装。';
+  }
+  guideNode('p',companionHelp?'经典游戏伴侣暂未开放下载。':help,entry);
+  if(branch[3]==='appDetails')guidePicture(entry,'restricted','允许受限设置');
+  const target=branch[3] || (branch[0]==='组件安装失败' && topic.id==='classic'?topic.pages[0].action:null);
+  if(target)guideButton(entry,target==='guidePanel'?'临时亮屏':target==='wireless'?'填写新配对码':'打开对应页面',()=>action(target));
+ }
+}
+const paths={shizuku:'M12 2L4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5z M9 12l2 2 4-5',start:'M7 2h10v20H7z M10 18h4',access:'M12 3v2 M3 8l9 2 9-2 M12 10v4l-5 7 M12 14l5 7',pair:'M3 9a14 14 0 0 1 18 0 M6 13a9 9 0 0 1 12 0 M10 17a3 3 0 0 1 4 0 M12 20h.01',launcher:'m3 11 9-8 9 8 M5 10v11h14V10 M10 21v-6h4v6',hdmi:'M2 4h20v13H2z M8 21h8 M12 17v4',games:'M3 6h7l2 3h9v11H3z',classic:'M6 7h12l3 10-3 2-4-4h-4l-4 4-3-2z M7 10v4 M5 12h4 M16 10h.1 M18 12h.1',media:'M3 5h18v14H3z M10 9l5 3-5 3z',bluetooth:'m7 6 10 10-5 5V3l5 5-10 10',personal:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',device:'M4 4h16v16H4z M12 11v5 M12 8h.01',wireless:'M3 9a14 14 0 0 1 18 0 M7 13a8 8 0 0 1 10 0 M11 17h2'};
+function guideStyle(trigger){
+ const panel=el('quickSheet'),anchor=document.createComment('界面风格弹层');
+ panel.before(anchor);document.body.append(panel);
+ panel.addEventListener('close',()=>anchor.replaceWith(panel),{once:true});
+ openSetting('style','界面风格',trigger);
+}
+function showGuideRoute(route){
+ const sequence=++guideSequence,host=el('guide');
+ const [,id,part]=route.split('/');
+ const topic=guideTopics.find(t=>t.id===id);
+ host.replaceChildren();
+ el('pageTitle').textContent=topic?topic.title:'主机配置中心';
+ if(!topic){
+  if(id==='device'){
+   el('pageTitle').textContent='设备信息';
+   guideNode('p','显示对象：悦伴主机',host);
+   guideNode('p','遥控网页 '+webBuild,host);
+   guideButton(host,'返回配置中心',()=>openPage('guide'));return;
+  }
+  const games=['games','classic'].filter(id=>guideTopics.some(topic=>topic.id===id));
+  const groups={'基础配置':['start','access'],'电视主机配置':['hdmi','launcher'],'增强功能配置':['wireless','pair','shizuku'],'游戏配置':games,'其他配置':['media','bluetooth','personal'].filter(id=>guideTopics.some(t=>t.id===id)),'高级工具':['device']};
+  const counts=new Map(),metrics=new Map(),badges=new Map();
+  let info={},failure='',timer,revision=0,wireless=null;
+  const current=()=>history.state?.remotePage===route&&guideSequence===sequence;
+  const groupDone=ids=>ids.filter(key=>status(key)==='✓ OK').length;
+  function status(key){
+   if(key==='shizuku')return '手动查询';
+   if(!connected||failure)return '状态不可用';
+   if(!info.tasks)return '检测中';
+   if(key==='pair'&&info.sharedHdmi?.ready)return '✓ OK';
+   if(key==='pair'&&info.sharedHdmi?.state==='starting')return '监听启动中';
+   if(key==='pair'&&['busy','waiting'].includes(info.sharedHdmi?.state))return '已配对';
+   if((key==='wireless'||key==='pair')&&wireless?.state){
+    if(key==='wireless' && ['connected','paired','unpaired','disconnected'].includes(wireless.state))return '✓ OK';
+    return ({connected:'✓ OK',paired:'已配对',off:'未开启',unpaired:'未配对',disconnected:'已断开'})[wireless.state]||'待确认';
+   }
+   if(key==='device')return '查看';
+   if(key==='gameMenu')return '查看项目';
+   const value=key==='hdmi'&&info.hdmi?(info.external?'已完成':'未配置'):info.tasks[key];
+   if(value==='已完成')return '✓ OK';
+   if(key==='access'&&info.accessEnabled===true)return '已开未连接';
+   if(value==='不适用')return value;
+   if(!value||value==='暂时无法检测')return '待确认';
+   if(['start','access'].includes(key)||value==='需要修复'||value==='配置中')return '待配置';
+   return '按需配置';
+  }
+  const reason=guideNode('small','',host);reason.hidden=true;reason.setAttribute('role','status');
+  const dialog=guideNode('dialog','',host,'guide-sheet');dialog.setAttribute('aria-labelledby','guideSheetTitle');
+  const head=guideNode('div','',dialog,'sheet-head'),title=guideNode('h2','',head);title.id='guideSheetTitle';
+  const close=guideNode('button','关闭',head);close.onclick=()=>dialog.close();
+  const body=guideNode('div','',dialog);let sheetItem='',scrollY=0,checkSheet=null;
+  const name=key=>key==='gameMenu'?'游戏配置项目':key==='device'?'设备信息':guideTopics.find(t=>t.id===key).title;
+  dialog.onclose=()=>{for(const key of games)badges.delete(key);sheetItem='';checkSheet=null;document.documentElement.style.overflow='';if(current())window.scrollTo(0,scrollY);};
+  function row(key,card){
+   const r=guideNode('button','',card,'list-row');
+   r.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key==='gameMenu'?'classic':key]+'"/></svg>';
+   guideNode('span',name(key),r);badges.set(key,guideNode('span',status(key),r,'result'));guideNode('i','',r);
+   r.onclick=()=>{
+    const selected=guideTopics.find(t=>t.id===key);
+    if(key==='personal'){guideStyle(r);return;}
+    if(selected?.pages.length===1 && status(key)!=='✓ OK'){single(selected);return;}
+    if(['start','hdmi','device','gameMenu'].includes(key)||status(key)==='✓ OK'){
+     checkSheet=null;sheetItem=key;scrollY=window.scrollY;title.textContent=name(key);body.replaceChildren();
+     if(key==='gameMenu')for(const game of games)row(game,body);
+     else{
+      guideNode('p','',body);
+      if(key!=='device')guideButton(body,status(key)==='✓ OK'?'重新配置 · 查看图文说明':'查看图文说明',()=>selected.pages.length===1?single(selected):navigate(key));
+     }
+     paint();dialog.showModal();document.documentElement.style.overflow='hidden';
+    }else navigate(key);
+   };
+  }
+  function single(selected){
+   sheetItem=selected.id;scrollY=window.scrollY;title.textContent=name(selected.id);body.replaceChildren();
+   if(!dialog.open)dialog.showModal();
+   document.documentElement.style.overflow='hidden';
+   checkSheet=renderSteps(selected,0,body,()=>current()&&dialog.open&&sheetItem===selected.id,()=>dialog.close(),true);
+  }
+  function navigate(key){if(dialog.open){document.documentElement.style.overflow='';dialog.close();}openPage('guide/'+key+'/'+(guidePositions.get(key)||0));}
+  for(const [group,ids] of Object.entries(groups)){
+   const heading=guideNode('h2',group,host,'section-title');counts.set(group,guideNode('small','',heading));
+   const card=guideNode('div','',host,'index-group');
+   for(const key of ids===games?['gameMenu']:ids)row(key,card);
+   if(group==='电视主机配置'){
+    const strip=guideNode('div','',card,'metrics');
+    for(const [key,label] of [['outputResolution','输出分辨率'],['hostDpi','主机 DPI'],['outputRotation','输出方向']]){
+     const cell=guideNode('div','',strip);guideNode('small',label,cell);metrics.set(key,guideNode('b','未知',cell));
+    }
+   }
+  }
+  function paint(){
+   const unavailable=!connected||!!failure;
+   reason.hidden=!connected||!failure;reason.textContent=failure?'状态检测失败 · '+failure:'';
+   for(const [group,count] of counts)count.textContent=unavailable||!info.tasks?'完成数 —':'已完成 '+groupDone(groups[group])+' 项';
+   for(const [key,badge] of badges){
+    const value=status(key);
+    badge.textContent=key==='hdmi'&&!unavailable&&info.hdmi?(info.external?'已连接':'未连接'):value;
+    badge.classList.toggle('ok',value==='✓ OK');
+   }
+   for(const [key,node] of metrics)node.textContent=unavailable?'—':info[key]==null?'未知':String(info[key])+(key==='outputRotation'?'°':'');
+   if(sheetItem&&!checkSheet&&sheetItem!=='gameMenu'){
+    const ok=status(sheetItem)==='✓ OK';body.firstChild.classList.toggle('ok',ok&&!unavailable);
+    if(unavailable)body.firstChild.textContent='状态不可用';
+    else if(sheetItem==='access')body.firstChild.textContent=ok?'✓ OK · 遥控服务已连接':info.access||'待确认';
+    else if(sheetItem==='hdmi')body.firstChild.textContent=hdmiSetupStatus(info);
+    else if(sheetItem==='pair'&&info.sharedHdmi?.state&&info.sharedHdmi.state!=='disabled')body.firstChild.textContent=sharedHdmiMessage(info.sharedHdmi);
+    else body.firstChild.textContent=(['wireless','pair'].includes(sheetItem)&&wireless?.message)?wireless.message:sheetItem==='device'?[info.brand,info.sdk?'Android API '+info.sdk:'',info.version?'悦伴 '+info.version:'','遥控网页 '+webBuild].filter(Boolean).join(' · '):(ok?'✓ OK':'')+(sheetItem==='start'?(ok?' · ':'')+'遥控手机已连接到悦伴主机':ok?'':info.tasks?.[sheetItem]||'待确认');
+   }
+  }
+  async function refreshList(){
+   if(!current())return;clearTimeout(timer);const read=++revision;
+   let next={},error='';
+   if(connected)try{next=await request('guideState');if(!next?.tasks)throw Error('主机未返回配置状态');}catch(e){error=e.message||'主机未响应';}
+   if(!current()||read!==revision)return;
+   info=next;failure=error;wireless=error||!connected?null:next.wirelessStatus;
+   paint();
+   if(current()&&read===revision)timer=setTimeout(refreshList,5000);
+  }
+  refreshGuideDetail=()=>{refreshList();checkSheet?.();};paint();refreshList();
+  return;
+ }
+ const index=Math.max(0,Math.min(parseInt(part,10)||0,topic.pages.length-1));
+ guidePositions.set(id,index);
+ refreshGuideDetail=renderSteps(topic,index,host,()=>history.state?.remotePage===route&&sequence===guideSequence,()=>{guidePositions.delete(id);releaseGuidePanel();openPage('guide');},false);
+}
+function renderSteps(topic,index,host,active,back,inSheet){
+ const id=topic.id;
+ const step=topic.pages[index];
+ const manualManager=id==='shizuku';
+ const last=index===topic.pages.length-1;
+ if(topic.pages.length>1){
+  const top=guideNode('div','',host,'manual-top');
+  guideNode('small','第 '+(index+1)+' / '+topic.pages.length+' 步',top);
+  const bar=guideNode('div','',top,'manual-segments');
+  for(let i=0;i<topic.pages.length;i++)guideNode('i','',bar,i<=index?'seen':'');
+ }
+ const tutorial=guideNode('section','',host,'manual-card');
+ const device=guideNode('small','',tutorial,'manual-device');
+ device.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(step.device==='遥控手机'?paths.start:paths.hdmi)+'"/></svg>';
+ device.append(document.createTextNode('操作设备 · '+step.device));
+ guideNode('h2',step.heading||topic.title,tutorial);guideNode('p',step.text,tutorial);
+ for(const source of step.sources||[]){
+  const entry=guideNode('details','',tutorial);guideNode('summary',source.title,entry);guideNode('p',source.text,entry);
+ }
+ if(topic.prerequisite)guideNode('small',topic.prerequisite,tutorial,'guide-prerequisite');
+ const picture=guideNode('div','',tutorial);
+ guidePicture(picture,step.shot,step.caption||step.text);
+
+ const observation=guideNode('p','',tutorial,'feedback');observation.setAttribute('role','status');
+ const status=guideNode('p','',tutorial,'feedback');status.setAttribute('role','status');
+ let detection=0,detectButton,probing=false;
+ if(id==='access'&&last)paintAccessStep=(message,ready)=>{
+  if(!active())return;
+  observation.textContent=ready?'✓ OK · 遥控服务已连接':message;
+  observation.classList.toggle('ok',ready);
+  if(detectButton)detectButton.textContent=ready?'检测配置结果':'重新检测';
+ };
+ async function check(probe=false){
+  if(manualManager){
+   if(!connected){
+    ++detection;
+    probing=false;
+    detectButton.disabled=false;
+    observation.classList.remove('ok');
+    observation.textContent='连接主机后再查询状态';
+    return;
+   }
+   if(!probe||probing)return;
+   detectButton.disabled=true;
+  }
+  if(probing&&!probe)return;
+  if(probe)probing=true;
+  const current=++detection;
+  const fresh=()=>active()&&current===detection;
+  const paint=(text,ok=false)=>{observation.textContent=text;observation.classList.toggle('ok',ok);};
+  if(probe)paint('检测中…');
+  try{
+   if(manualManager){
+    const state=await request('shizukuState');
+    if(fresh()){
+     if(!connected)paint('连接主机后再查询状态');
+     else if(typeof state?.message!=='string'||typeof state.ready!=='boolean')paint('状态不可用，请重新查询');
+     else paint(state.message,state.ready===true);
+    }
+    return;
+   }
+   if(id==='access'&&last){await refreshAccessibility();return;}
+   const info=await request('guideState');
+   if(!fresh())return;
+   const task=info.tasks?.[id];
+   const details={launcher:'当前默认桌面不是悦伴',wireless:'无线调试尚未开启',games:info.games,hdmi:info.hdmi,classic:'未检测到经典游戏伴侣'};
+   if(id==='pair'&&info.sharedHdmi?.state&&info.sharedHdmi.state!=='disabled'){
+    paint(sharedHdmiMessage(info.sharedHdmi),info.sharedHdmi.ready);
+   }else if((id==='pair'||id==='wireless')&&task!=='不适用'){
+    const live=probe===true?await readWireless(true):(info.wirelessStatus||{});
+    if(!fresh())return;
+    paint(live.message || info.wireless || '无线调试状态待确认',live.available===true);
+   }else if(!last)paint('');
+   else if(id==='hdmi')paint(hdmiSetupStatus(info));
+   else if(id==='games'&&task==='已完成')paint('待确认 · 目录已授权，请核对游戏列表');
+   else if(id==='classic'&&task==='已完成')paint('待确认 · 伴侣已安装，请试运行游戏');
+   else if(task==='已完成')paint('✓ OK',true);
+   else if(task==='不适用')paint('当前系统不支持此项配置');
+   else if(!task||task==='暂时无法检测')paint('待确认 · 请核对实际操作结果');
+   else paint(details[id]||'配置尚未完成');
+   if(detectButton)detectButton.textContent=probe&&!observation.classList.contains('ok')?'重新检测':'检测配置结果';
+  }catch(e){if(fresh()){paint('检测失败 · '+e.message);if(detectButton&&!manualManager)detectButton.textContent='重新检测';}}
+  finally{if(current===detection&&probe){probing=false;if(manualManager)detectButton.disabled=false;if(active())observation.scrollIntoView({block:'nearest'});}}
+ }
+ if(id==='pair'){
+  const diagnostics=guideNode('details','',host);guideNode('summary','高级诊断',diagnostics);
+  const live=guideNode('p','当前 ADB 连接 · 未测试',diagnostics);
+  guideButton(diagnostics,'测试当前连接',async()=>{live.textContent='正在检查…';try{const r=await readWireless(true);live.textContent=r.available?'本次已成功连接主机':'未能连接，请检查无线调试和网络';}catch(e){live.textContent=e.message;}});
+ }
+ const labels={launcher:'打开默认桌面设置',bluetooth:'打开蓝牙设置',classic:'打开伴侣安装页',home:'打开悦伴首页',stylePage:'选择界面风格',wireless:'填写配对码',wirelessSettings:'打开开发者设置',accessibilitySettings:'打开辅助功能'};
+ if(classicDownloadClosed)labels.classic='查看伴侣说明';
+ async function action(a){
+  try{
+   if(['wireless','stylePage'].includes(a)){if(a==='stylePage')guideStyle(document.activeElement);else openPage(a);}
+   else if(a==='home'){await request('guidePanel');await control({action:'home'});}
+   else if(['launcher','bluetooth','classic'].includes(a)){
+    await request('guideOpen',{target:a});
+   }
+   else await request(a);
+  }catch(e){releaseGuidePanel();status.textContent=e.message;}
+ }
+ const inlinePair=id==='pair'&&step.action==='wireless';
+ if(inlinePair){
+  const form=el('wirelessForm').cloneNode(true);form.removeAttribute('id');
+  for(const field of form.querySelectorAll('[id]'))field.removeAttribute('id');
+  const [port,code]=form.querySelectorAll('input');port.value=code.value='';
+  port.parentElement.firstChild.textContent='① 配对端口';code.parentElement.firstChild.textContent='② 六位配对码';
+  form.querySelector('button').textContent='开始共用配对';picture.after(form);
+  const existing=guideNode('button','查看现有配对与 HDMI 监听',tutorial);
+  existing.onclick=()=>openPage('wireless');
+  form.onsubmit=async event=>{
+   event.preventDefault();const submit=form.querySelector('button');submit.disabled=true;
+   if(Number(port.value)<1||Number(port.value)>65535){status.textContent='端口须为 1 至 65535';submit.disabled=false;return;}
+   const value=code.value;code.value='';status.dataset.tone='';status.textContent='配对中…';
+   try{await pairWithHdmi(Number(port.value),value,status);await check(true);}
+   catch(e){status.textContent='失败 · '+e.message+'。请重新打开主机配对弹窗后重试。';status.dataset.tone='error';}
+   finally{submit.disabled=false;}
+  };
+ }
+ if(step.action&&!inlinePair){
+  const launch=guideButton(tutorial,labels[step.action],async()=>{launch.disabled=true;status.textContent='正在请求主机…';try{await action(step.action);if(status.textContent==='正在请求主机…')status.textContent='请查看主机提示';}finally{launch.disabled=false;}});
+  if(!last)launch.classList.add('primary');
+ }
+ const extras=guideNode('details','',host);guideNode('summary','遇到问题',extras);
+
+ if(topic.hint)guideNode('p',topic.hint,extras);
+ if(!manualManager){
+  recoveryMenu(extras,'按问题查找',0,action,topic);
+  recoveryMenu(extras,'按当前页面查找',1,action,topic);
+  guideButton(extras,'用手机遥控主机',exitGuide);
+ }
+ if(last){detectButton=guideButton(tutorial,manualManager?'查询状态':'检测配置结果',()=>check(true));detectButton.classList.add('primary');tutorial.append(observation);}
+ else guideButton(extras,'检查当前状态',async()=>{await check();if(active()&&!observation.textContent)observation.textContent='请在最后一步检测配置结果';});
+ const go=i=>openPage('guide/'+id+'/'+i);
+ const footer=guideNode('div','',host,inSheet?'manual-sheet-footer':'manual-footer');
+ if(topic.pages.length>1)guideButton(footer,'上一步',()=>go(index-1)).disabled=index===0;
+ guideButton(footer,last?'返回配置中心':'下一步',()=>{if(last)back();else go(index+1);});
+ check();return check;
+}
+el('showGuide').onclick=()=>openPage('guide');
+el('showSettings').onclick=async()=>{
+  const button=el('showSettings');button.disabled=true;
+  try{await loadSettings();openPage('settings');}
+  catch(e){note(e.message,true);}finally{button.disabled=false;}
+};
+for(const button of entries){button.dataset.title=button.textContent;button.onclick=()=>openPage(button.dataset.page);}
+const quickFields=new Map();
+const sheet=el('quickSheet'),list=el('sheetChoices');
+let sheetKey='',sheetTrigger=null,parked=null,sheetY=0;
+const editors={navigation:'首页与导航',apps:'常用应用',weather:'天气城市',wallpapers:'壁纸管理'};
+function sheetViewport(){
+ const v=window.visualViewport;if(!v)return;
+ sheet.style.setProperty('--sheet-height',Math.round(v.height*(sheet.classList.contains('large')?.94:.85))+'px');
+ sheet.style.setProperty('--sheet-offset',Math.max(0,innerHeight-v.height-v.offsetTop)+'px');
+}
+window.visualViewport?.addEventListener('resize',sheetViewport);
+window.visualViewport?.addEventListener('scroll',sheetViewport);
+function openSetting(key,title,button){
+ sheetKey=key;sheetTrigger=button;sheetY=window.scrollY;
+ sheet.classList.toggle('large',key in editors);list.replaceChildren();list.inert=false;el('sheetTitle').textContent=title;
+ el('sheetStatus').textContent='';sheetViewport();
+ if(key in editors){
+   const node=el(key);parked=document.createComment(key);node.before(parked);list.append(node);node.hidden=false;
+   if(key==='wallpapers'){wallControls();readWallpapers();}
+ }else{
+   const source=key==='dream'?'wallpaper-panel':key;
+   renderQuick(source);
+   list.inert=!connected||quickFields.get(source).busy;
+   if(connected)quickUpdate(source);
+ }
+ document.documentElement.style.overflow='hidden';sheet.showModal();list.scrollTop=0;
+ history.pushState({remotePage:'settings',settingSheet:key},'',location.href);
+}
+function dismissSetting(){
+ if(el('wallDetail').open)el('wallDetail').close();
+ if(parked){const node=el(sheetKey);node.hidden=true;parked.replaceWith(node);parked=null;}
+ sheet.close();sheetKey='';document.documentElement.style.overflow='';
+ sheetTrigger?.focus({preventScroll:true});window.scrollTo(0,sheetY);
+}
+function canLeaveSetting(){
+ if(!state)return true;
+ const draft=sheetKey==='navigation'&&!sameNavigation(navigationDraft(),state)||sheetKey==='apps'&&!sameOrder(pins,state.pins);
+ if(!draft)return true;
+ if(!confirm('放弃未保存的更改？'))return false;
+ if(sheetKey==='apps'){pins=state.pins.slice();renderPins();}
+ else{pages=state.pages.slice();el('startup').replaceChildren();el('motion').checked=state.reduceMotion;renderPages();}
+ return true;
+}
+function leaveSetting(){history.back();}
+el('sheetClose').onclick=leaveSetting;
+sheet.addEventListener('cancel',e=>{if(e.target===sheet){e.preventDefault();leaveSetting();}});
+sheet.addEventListener('click',e=>{if(e.target===sheet&&e.clientY<sheet.getBoundingClientRect().top)leaveSetting();});
+for(const button of [...document.querySelectorAll('[data-panel]'),document.querySelector('[data-page="stylePage"]')]){
+ const key=button.dataset.action||'style',title=button.dataset.panel||'界面风格';
+ const metric=button.querySelector('small');metric.textContent='未知';
+ quickFields.set(key,{body:button,status:el('sheetStatus'),metric,title,busy:false,data:null});
+ button.onclick=()=>openSetting(key==='wallpaper-panel'?'wallpapers':key,title,button);
+}
+for(const key of ['navigation','apps','weather']){
+ const b=document.querySelector('[data-page="'+key+'"]');b.onclick=()=>openSetting(key,editors[key],b);
+}
+el('dreamRow').onclick=()=>openSetting('dream','系统屏保',el('dreamRow'));
+function quickButton(host,label,fn,disabled=false){
+  const b=guideNode('button',label,host);b.disabled=disabled;b.onclick=fn;return b;
+}
+function renderQuick(key){
+  const field=quickFields.get(key), {body,data}=field;
+  const opts=data?.options||[],picked=opts.find(x=>x.selected);
+  const dream=opts.find(x=>x.selected&&x.id.startsWith('dream-'));
+  let summary=picked?.label||'未知';
+  if(key==='media-volume'&&data)summary=data.volume+' / '+data.max;
+  if(key==='mirror-picture')summary=data?.message?.split(' · ')[0]||summary;
+  if(key==='wallpaper-panel'){
+    summary=opts.find(x=>x.selected&&!x.id.startsWith('dream-'))?.label||'未知';
+    el('dreamRow').querySelector('small').textContent=dream?(dream.id==='dream-on'?'开启':'关闭'):'未知';
+  }
+  field.metric.textContent=summary;
+  if(sheetKey!==key&&!(sheetKey==='dream'&&key==='wallpaper-panel'))return;
+  const scroll=list.scrollTop;list.replaceChildren();list.dataset.kind=key;
+  const section=()=>guideNode('div','',list,'quick-options');
+  const write=value=>quickUpdate(key,value);
+  function choice(parent,item,label=item.label){
+    const b=quickButton(parent,label,()=>write(item.id),!connected||!item.enabled);
+    b.className='sheet-option';b.setAttribute('aria-pressed',String(item.selected));return b;
+  }
+  if(!data){guideNode('p',connected?'暂未读取到状态':'主机未连接',list);return;}
+  if(key==='style'||key==='audio-picker'||key==='home-orientation'){
+    for(const item of opts)choice(list,item);
+  }else if(key==='media-volume'){
+    const level=guideNode('p','',list),row=section();level.textContent=data.volume+' / '+data.max;
+    quickButton(row,'−',()=>write(String(data.volume-1)),data.fixed||data.volume<=0).setAttribute('aria-label','降低媒体音量');
+    const slider=document.createElement('input');slider.type='range';slider.min=0;slider.max=data.max;slider.value=data.volume;
+    slider.setAttribute('aria-label','媒体音量');slider.disabled=data.fixed;row.append(slider);
+    const paint=()=>{slider.style.setProperty('--filled',(data.max?100*slider.value/data.max:0)+'%');level.textContent=slider.value+' / '+data.max;};
+    paint();slider.oninput=paint;
+    slider.onchange=()=>write(slider.value);
+    quickButton(row,'＋',()=>write(String(data.volume+1)),data.fixed||data.volume>=data.max).setAttribute('aria-label','提高媒体音量');
+    for(const item of opts){
+      const mute=quickButton(row,'',()=>write(item.id),!item.enabled);
+      const muted=item.label==='恢复声音';
+      mute.setAttribute('aria-label',item.label);
+      mute.setAttribute('aria-pressed',String(muted));
+      mute.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="'+
+        (muted?'m16 9 5 6m0-6-5 6':'M15 9q3 3 0 6 M18 6q6 6 0 12')+'"/></svg>';
+    }
+  }else if(sheetKey==='dream'){
+    for(const item of opts.filter(x=>x.id.startsWith('dream-')))choice(list,item,item.id==='dream-on'?'开启':'关闭');
+  }else if(key==='mirror-picture'){
+    for(const rotation of [false,true]){
+      const items=opts.filter(x=>x.id.startsWith('rotation:')===rotation);
+      if(!items.length)continue;
+      guideNode('h3',rotation?'外接屏方向':'镜像分辨率',list);
+      for(const item of items)choice(list,item);
+    }
+  }
+  if(data.message)guideNode('p',data.message,list);
+  list.scrollTop=scroll;
+}
+async function quickUpdate(key,value){
+  const f=quickFields.get(key);
+  if(!connected||f.busy)return;
+  f.busy=true;
+  const sheet=el('sheetChoices');
+  if((sheetKey===key||sheetKey==='dream'&&key==='wallpaper-panel')){sheet.inert=true;el('sheetStatus').textContent='处理中…';}
+
+  let failure='';
+  try{
+    if(value!==undefined){
+      try{await request('hostPanel',{panel:key,value,display:f.data?.display});}
+      catch(e){failure=e.message;}
+    }
+    const next=await request('hostPanel',{panel:key});
+    if(value!==undefined || JSON.stringify(next)!==JSON.stringify(f.data)){f.data=next;renderQuick(key);}
+    if(value!==undefined && !failure){
+      const confirmed=key==='media-volume' ? value==='mute' || f.data.volume===Number(value)
+        : f.data.options.some(item=>item.id===value && item.selected);
+      if(!confirmed)failure='主机尚未确认更改，已显示当前状态';
+    }
+    if(key==='style' && state)state.style=f.data.options.find(x=>x.selected)?.id || state.style;
+  }catch(e){
+    failure=failure||e.message;f.data=null;renderQuick(key);
+    try{await request('status');}catch(disconnected){connection(false);note(disconnected.message,true);}
+  }finally{
+    f.busy=false;
+    if(sheetKey===key||sheetKey==='dream'&&key==='wallpaper-panel'){
+      sheet.inert=!connected;
+      el('sheetStatus').textContent=connected?failure:linkReason;
+    }
+  }
+}
+setInterval(()=>{
+  if(connected&&!document.hidden&&sheetKey==='mirror-picture')quickUpdate('mirror-picture');
+},5000);
+let homeVolumeBusy=false;
+async function refreshHomeVolume(button){
+  if(homeVolumeBusy||!connected||el('remote').hidden)return;
+  const generation=sessionGeneration;
+  const buttons=[...document.querySelectorAll('#homeShortcuts [data-volume]')];
+  const field=quickFields.get('media-volume');
+  if(field.busy){if(button)note('音量正在读取，请稍后再试',true);return;}
+  homeVolumeBusy=true;
+  buttons.forEach(b=>b.disabled=true);
+  try{
+    // Read the host before a relative change, including changes made on the TV.
+    await quickUpdate('media-volume');
+    if(!field.data||generation!==sessionGeneration||!connected)return;
+    if(button&&!field.data.fixed){
+      const {volume,max}=field.data;
+      const action=button.dataset.volume;
+      const target=action==='mute'?'mute':String(Math.max(0,Math.min(max,volume+Number(action))));
+      if(target!==String(volume))await quickUpdate('media-volume',target);
+    }
+  }finally{
+    homeVolumeBusy=false;
+    const data=generation===sessionGeneration?field.data:null;
+    const mute=data?.options.find(item=>item.id==='mute');
+    buttons.forEach(b=>b.disabled=!connected||!!data?.fixed||
+      (b.dataset.volume==='mute'&&mute?.enabled===false)||
+      (b.dataset.volume==='-1'&&data?.volume===0)||
+      (b.dataset.volume==='1'&&data && data.volume>=data.max));
+    const muted=mute?.label==='恢复声音';
+    el('homeMute').setAttribute('aria-pressed',String(muted));
+    el('homeMute').querySelector('span').textContent=muted?'恢复声音':'静音';
+    if(button&&connected&&!el('remote').hidden){
+      if(field.status.textContent)note(field.status.textContent,true);
+      else if(data)note('');
+    }
+  }
+}
+for(const button of document.querySelectorAll('#homeShortcuts [data-volume]')){
+  button.onclick=()=>refreshHomeVolume(button);
+}
+let quickRefresh=0;
+async function refreshQuick(){
+  const seq=++quickRefresh;
+  for(const key of quickFields.keys()){
+    if(seq!==quickRefresh||!connected||history.state?.remotePage!=='settings')return;
+    await quickUpdate(key);
+  }
+}
+el('refreshHost').onclick=()=>{if(history.state?.remotePage==='guide'){if(connected)refreshGuideDetail?.();else connect();return;}refreshQuick();loadSettings().catch(e=>note(e.message,true));};
+el('showRemote').onclick=()=>{releaseGuidePanel();returnToRemote();};
+window.addEventListener('popstate',()=>{
+ if(sheet.open){
+   if(!canLeaveSetting()){history.pushState({remotePage:'settings',settingSheet:sheetKey},'',location.href);return;}
+   dismissSetting();if(history.state?.remotePage==='settings'){refreshQuick();return;}
+ }
+ renderRoute();
+ const key=history.state?.settingSheet;
+ if(key){history.replaceState({remotePage:'settings',remoteRoot:true},'',location.href);}
+});
+async function perform(button,action,success) {
+  button.disabled=true;
+  try{await action();note(success);}catch(e){note(e.message,true);}finally{button.disabled=false;}
+}
+function saveHome(button,changes,message){
+  return perform(button,async()=>{
+    const payload={pages:state.pages,startup:state.startup,style:state.style,reduceMotion:state.reduceMotion,...changes};
+    await saveSettings(changes.pages?'navigation':'style','home',payload,changes);
+  },message);
+}
+el('homeSave').onclick=()=>saveHome(el('homeSave'),navigationDraft(),'首页设置已保存。');
+el('styleSave').onclick=()=>saveHome(el('styleSave'),{style:el('style').value},'界面风格已保存。');
+el('appsSave').onclick=()=>perform(el('appsSave'),()=>{
+  const changes={pins:pins.slice()};
+  return saveSettings('apps','apps',changes,changes);
+},'应用设置已保存。');
+let wallRead=0,wallUpload=null,wallSelection=null,wallFile=null,wallObjectUrl='',wallUploadId='',wallWorking=false;
+function wallpaperStatus(text,error=false){
+  const node=el('wallStatus');node.textContent=text;node.classList.toggle('error',error);
+}
+function wallImage(host,item){
+  if(!item.thumbnail)return;
+  const img=new Image();img.alt='';img.src=item.thumbnail;host.append(img);
+}
+function wallControls(){
+  el('wallFile').disabled=!!wallUpload;
+  el('wallSend').disabled=!connected||!!wallUpload||!wallFile;
+  for(const id of ['wallFit','wallApply'])el(id).disabled=!!wallUpload;
+  for(const id of ['wallUse','wallDelete'])el(id).disabled=!connected||wallWorking;
+}
+function setWallPreview(img,url,fit){
+  img.hidden=!url;
+  if(url){img.src=url;img.style.objectFit=fit==='contain'?'contain':'cover';}
+  else img.removeAttribute('src');
+}
+function resetWallFile(){
+  if(wallObjectUrl)URL.revokeObjectURL(wallObjectUrl);
+  wallFile=null;wallObjectUrl='';wallUploadId='';
+  el('wallFile').value='';el('wallDraft').hidden=true;el('wallProgress').hidden=true;
+  setWallPreview(el('wallPreview'),'');
+  const video=el('wallVideoPreview');
+  video.hidden=true;video.removeAttribute('src');video.load();
+}
+function enterWallpapers(pick=false){
+  openPage('wallpapers');
+  if(pick&&!wallUpload)el('wallFile').click();
+}
+let wallDetailRevision=0;
+function openWallDetail(item){
+  ++wallDetailRevision;
+  wallSelection=item;
+  const still=item.id==='coast'||item.id.startsWith('picture:');
+  el('wallDetailTitle').textContent=item.label;
+  el('wallDetailFit').value=item.fit||'cover';
+  el('wallDetailFit').hidden=el('wallDetailLabel').hidden=!still;
+  setWallPreview(el('wallDetailPreview'),item.thumbnail,item.fit);
+  el('wallDetailStatus').className='';el('wallDetailStatus').textContent='';
+  el('wallDelete').textContent=item.id.startsWith('video:')?'删除视频':'删除图片';
+  el('wallDelete').hidden=item.removable!==true;
+  wallControls();
+  if(!el('wallDetail').open)el('wallDetail').showModal();
+}
+function renderWallList(items){
+  const current=el('wallCurrent');current.replaceChildren();
+  const active=items.find(item=>item.selected);
+  if(active){
+    wallImage(current,active);
+    if(current.firstChild)current.firstChild.style.objectFit=active.fit==='contain'?'contain':'cover';
+    guideNode('span',active.label,current);
+  }else current.textContent='主机未报告当前壁纸';
+  for(const [node,uploaded] of [[el('wallLibrary'),true],[el('wallOther'),false]]){
+    node.replaceChildren();
+    for(const item of items.filter(x=>/^(picture|video):/.test(x.id)===uploaded)){
+      const row=guideButton(node,'',()=>openWallDetail(item));row.className='wall-item';
+      wallImage(row,item);guideNode('span',item.label,row);
+      guideNode('small',(item.id.startsWith('video:')?'视频 · ':'')+(item.selected?'使用中':'查看'),row);
+    }
+    if(!node.children.length)guideNode('p',uploaded?'尚未上传壁纸':'暂无其他壁纸',node,'wall-empty');
+  }
+}
+async function readWallpapers(){
+  const seq=++wallRead;
+  try{
+    const data=await request('hostPanel',{panel:'wallpaper-panel'});
+    if((sheetKey==='wallpapers'||history.state?.remotePage==='wallpapers') && seq===wallRead)
+      renderWallList(data.options.filter(item=>!item.id.startsWith('dream-')));
+  }catch(e){
+    if((sheetKey==='wallpapers'||history.state?.remotePage==='wallpapers') && seq===wallRead)wallpaperStatus('读取失败 · '+e.message,true);
+  }
+}
+el('wallDone').onclick=()=>el('wallDetail').close();
+el('wallDetailFit').onchange=()=>{el('wallDetailPreview').style.objectFit=el('wallDetailFit').value;};
+async function changeWallpaper(action){
+  const item=wallSelection;
+  if(!item||!connected||wallWorking)return;
+  if(action==='delete'&&(!item.removable||!confirm('删除「'+item.label+'」？')))return;
+  // Even the same item can be opened again while its previous operation is pending.
+  const revision=wallDetailRevision;
+  const current=()=>revision===wallDetailRevision && el('wallDetail').open;
+  wallWorking=true;wallControls();
+  const status=el('wallDetailStatus');status.className='';status.textContent='正在处理…';
+  try{
+    if(action==='delete'||item.id==='coast'||item.id.startsWith('picture:'))
+      await request('wallpaperManage',{action,id:item.id,fit:el('wallDetailFit').value});
+    else await request('hostPanel',{panel:'wallpaper-panel',value:item.id});
+    if(current())el('wallDetail').close();
+    wallpaperStatus(action==='delete'?(item.id.startsWith('video:')?'视频已删除':'图片已删除'):'壁纸已应用');
+    await readWallpapers();
+  }catch(e){
+    if(current()){status.className='error';status.textContent=e.message;}
+    else wallpaperStatus(item.label+' · '+e.message,true);
+  }finally{wallWorking=false;wallControls();}
+}
+el('wallUse').onclick=()=>changeWallpaper('apply');
+el('wallDelete').onclick=()=>changeWallpaper('delete');
+function wallpaperUuid(){
+  const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const s=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  return [s.slice(0,8),s.slice(8,12),s.slice(12,16),s.slice(16,20),s.slice(20)].join('-');
+}
+function isWallVideo(file){
+  return file.type.toLowerCase()==='video/mp4'||/\.mp4$/i.test(file.name);
+}
+el('wallFile').onchange=()=>{
+  const file=el('wallFile').files[0];if(!file)return;
+  resetWallFile();
+  const video=isWallVideo(file);
+  if(!video&&!/^image\//i.test(file.type)&&!/\.(jpe?g|png|gif|webp|hei[cf]|bmp)$/i.test(file.name)){
+    wallpaperStatus('请选择图片、GIF 或 MP4 视频',true);wallControls();return;
+  }
+  if(!file.size||file.size>(video?1024:20)*1024*1024){
+    wallpaperStatus(video?'请选择 1 GB 以内的视频':'请选择 20 MB 以内的图片',true);wallControls();return;
+  }
+  el('wallFit').hidden=el('wallFitLabel').hidden=video;
+  wallFile=file;wallUploadId=wallpaperUuid();wallObjectUrl=URL.createObjectURL(file);
+  const preview=el(video?'wallVideoPreview':'wallPreview');
+  preview.onerror=()=>{if(wallFile===file){preview.hidden=true;wallpaperStatus('手机无法预览此文件，可上传后在主机查看');}};
+  el('wallName').textContent=file.name;el('wallSend').textContent='上传壁纸';
+  el('wallDraft').hidden=false;el('wallProgress').hidden=true;
+  wallpaperStatus('');setWallPreview(preview,wallObjectUrl,el('wallFit').value);wallControls();
+};
+el('wallFit').onchange=()=>{el('wallPreview').style.objectFit=el('wallFit').value;};
+el('wallSend').onclick=()=>{
+  if(!wallFile||!connected||wallUpload)return;
+  const generation=sessionGeneration,xhr=new XMLHttpRequest(),progress=el('wallProgress');
+  wallUpload=xhr;wallControls();progress.value=0;progress.hidden=false;wallpaperStatus('正在上传…');
+  const failed=message=>{wallpaperStatus(message,true);el('wallSend').textContent='重试上传';};
+  const video=isWallVideo(wallFile);
+  xhr.open('POST',video?'/api/wallpaper-video':'/api/wallpaperUpload');xhr.timeout=video?0:120000;
+  xhr.setRequestHeader('Authorization','Bearer '+controller);
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.setRequestHeader('X-Wallpaper-Name',encodeURIComponent(wallFile.name));
+  xhr.setRequestHeader('X-Wallpaper-Id',wallUploadId);
+  xhr.setRequestHeader('X-Wallpaper-Fit',el('wallFit').value);
+  xhr.setRequestHeader('X-Wallpaper-Apply',el('wallApply').value);
+  xhr.upload.onprogress=e=>{
+    if(!e.lengthComputable){progress.removeAttribute('value');return;}
+    progress.value=Math.floor(100*e.loaded/e.total);
+    wallpaperStatus(progress.value===100?'主机正在校验并保存壁纸…':'正在上传 '+progress.value+'%');
+  };
+  xhr.onload=async()=>{
+    if(generation!==sessionGeneration){failed('连接已变化，请重连后核对或重试');return;}
+    if(xhr.status===403){
+      try{await request('status');failed('主机未允许上传，请检查配对');}catch(e){failed(e.message);}
+      return;
+    }
+    let data={};try{data=JSON.parse(xhr.responseText);}catch{}
+    if(xhr.status!==200||data.ok!==true){failed(data.error||'主机未确认保存，请重试');return;}
+    const applied=el('wallApply').value==='1';resetWallFile();
+    wallpaperStatus(applied?'壁纸已保存并应用':'壁纸已保存');await readWallpapers();
+  };
+  xhr.onerror=xhr.onabort=xhr.ontimeout=()=>failed('上传中断，请在连接恢复后重试');
+  xhr.onloadend=()=>{wallUpload=null;wallControls();};
+  xhr.send(wallFile);
+};
+
+el('cityForm').onsubmit=async event=>{
+  event.preventDefault();const query=el('query').value.trim(),button=el('cityForm').querySelector('button');
+  if(!query || button.disabled)return;
+  button.disabled=true;el('cities').replaceChildren();
+  try{
+    const result=await request('cities',{query});
+    for(const city of result.cities){
+      const select=document.createElement('button');select.textContent=[city.name,city.admin1,city.country].filter(Boolean).join(' · ');
+      select.onclick=()=>perform(select,async()=>{
+        await request('weather',{name:city.name,latitude:city.latitude,longitude:city.longitude});
+        confirmSettings({city:city.name});
+        el('weatherValue').textContent=city.name;el('currentCity').textContent='当前城市 · '+city.name;el('cities').replaceChildren();
+      },'天气城市已保存。');el('cities').append(select);
+    }
+    note(result.cities.length?'点选城市即可保存。':'没有找到城市，可试试拼音。');
+  }catch(e){note(e.message,true);}finally{button.disabled=false;}
+};
+connect();
+</script>
+
+
+<script>
+const accessTopic=guideTopics.find(topic=>topic.id==='access');
+const walk=el('accessWalk');
+let walkOrigin=null;
+function startAccessWalk(origin){
+  if(walk.open)return;
+  resetInput();
+  walkOrigin=origin;
+  showWalkStep(false,false);
+  walk.showModal();
+  refreshAccessibility();
+  request('guideState').then(info=>{if(!walk.open)return;const source=(String(info.brand).toLowerCase()==='samsung'?images.samsung:images.android);const src=source?.sdk===info.sdk&&source.images.access;let pic=el('walkShot');if(!pic){pic=document.createElement('img');pic.id='walkShot';pic.style='max-width:75%;border:2px solid currentColor';pic.alt='主机辅助功能列表中的入口';el('walkText').after(pic);}pic.hidden=!src;if(src)pic.src=src;}).catch(()=>{});
+}
+function showWalkStep(restricted,waiting){
+  el('walkText').setAttribute('aria-live','polite');
+  el('walkText').textContent=restricted?accessTopic.restricted:waiting?accessTopic.steps[1]:accessTopic.intro+' '+accessTopic.steps[0];
+  el('walkOpen').textContent=restricted?'打开悦伴应用信息':'打开主机辅助功能';
+  el('walkDenied').hidden=restricted;
+  el('walkOpen').onclick=async()=>{
+    try{
+      await request(restricted?'appDetails':'accessibilitySettings');
+      if(!walk.open)return;
+      if(restricted){
+        el('walkText').textContent=accessTopic.restricted+' 完成后，点下方按钮继续。';
+        el('walkOpen').textContent='已允许，继续开启完整遥控';
+        el('walkOpen').onclick=()=>{
+          showWalkStep(false,true);
+          el('walkOpen').click();
+        };
+      }else{
+        showWalkStep(false,true);
+        el('walkText').textContent='请在主机上核对悦伴手机遥控的开关。';
+        refreshAccessibility();
+      }
+    }catch(e){releaseGuidePanel();note(e.message,true);el('walkText').textContent=e.message;}
+  };
+}
+el('walkDenied').onclick=()=>showWalkStep(true,false);
+el('walkLater').onclick=()=>walk.close();
+walk.onclose=()=>{walkOrigin?.focus();walkOrigin=null;if(connected)request('endAccessWalk').catch(()=>{});};
+let accessRequest=0,accessApplied=0;
+function paintAccessibility(state){
+ const ready=state.connected===true;
+ const enabled=state.enabled===true;
+ const off=!ready&&state.enabled===false;
+ const message=ready?'悦伴手机遥控已开启，服务已连接。':
+  enabled?'系统开关已开启，遥控服务尚未连接。请返回悦伴，稍候会自动复查。':
+  off?'请在主机辅助功能中开启悦伴手机遥控。':'暂时无法确认辅助功能状态，稍候会自动复查。';
+ el('accessValue').textContent=ready?'已开启':enabled?'已开未连接':off?'待授权':'待确认';
+ el('accessibilityState').textContent=message;
+ el('accessibilitySettings').textContent=off?'开启悦伴手机遥控':'查看主机辅助功能';
+ el('hongguoFullscreen').hidden=!(ready&&state.hongguoAvailable);
+ paintAccessStep?.(message,ready);
+ if(el('accessWalk').open&&!el('walkDenied').hidden){
+  el('walkText').textContent=ready?'完整遥控已开启。关闭说明后即可使用遥控器。':
+   off?accessTopic.intro+' '+accessTopic.steps[0]:message;
+ }
+}
+async function refreshAccessibility() {
+ if(!connected || (document.hidden && !walk.open))return;
+ const read=++accessRequest,generation=sessionGeneration;
+ const current=()=>connected&&generation===sessionGeneration&&read>accessApplied;
+ try {
+  const state=await request('accessibilityState');
+  if(!current())return;
+  accessApplied=read;
+  paintAccessibility(state||{});
+ } catch(e) {
+  if(!current())return;
+  accessApplied=read;
+  paintAccessibility({});
+  if(history.state?.remotePage==='settings'){
+   try{await request('status');}catch(err){if(generation===sessionGeneration&&read===accessApplied){connection(false);note(err.message,true);}}
+  }
+ }
+}
+el('accessibilitySettings').onclick=async()=>{
+ try { await request('accessibilitySettings');await refreshAccessibility(); }
+ catch(e) { el('accessibilityState').textContent=e.message; }
+};
+async function refreshWirelessLabel(){
+ const route=history.state?.remotePage;
+ if(!connected||document.hidden||!['settings','wireless'].includes(route))return;
+ try{
+  const live=await readWireless();
+  if(history.state?.remotePage!==route)return;
+  el('wirelessValue').textContent=live.message||'状态待确认';
+  if(route==='wireless')el('helperState').dataset.wireless=live.message||'';
+ }catch(e){if(history.state?.remotePage===route)el('wirelessValue').textContent='状态待确认';}
+}
+function sharedHdmiMessage(info){
+  if(info.ready)return '无线调试已连接，HDMI 监听已就绪，可以插拔。';
+  if(info.state==='starting')return '配对已保存，正在启动 HDMI 监听，请暂缓插拔。';
+  if(info.state==='busy')return '配对已保存。RC4 正在负责 HDMI，悦伴保留现有连接。';
+  if(info.state==='off')return '配对已保存，请先在主机开启无线调试。';
+  if(info.state==='waiting')return '配对已保存，HDMI 监听尚未确认。可用现有配对重试。';
+  return '悦伴无线调试配对成功。';
+}
+async function waitForSharedHdmi(info, status){
+  status.textContent=sharedHdmiMessage(info);
+  for(let i=0;i<30 && info.state==='starting';i++){
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    try{info=await request('sharedHdmiState');}
+    catch(e){status.textContent='配对已保存，暂时无法读取 HDMI 监听状态。';return;}
+    status.textContent=sharedHdmiMessage(info);
+  }
+  if(info.state==='starting')status.textContent='配对已保存，HDMI 监听仍在启动，请稍后查看。';
+}
+async function pairWithHdmi(port,code,status){
+  const info=await request('wirelessPair',{port,code});
+  wirelessProbe=null;
+  await waitForSharedHdmi(info,status);
+}
+el('sharedHdmiEnable').onclick=async()=>{
+  const button=el('sharedHdmiEnable'),status=el('wirelessResult');
+  button.disabled=true;
+  try{await waitForSharedHdmi(await request('enableSharedHdmi'),status);await refreshHelper();}
+  catch(e){status.textContent=e.message;}
+  finally{button.disabled=false;}
+};
+async function refreshHelper(){
+  if(!connected || document.hidden || history.state?.remotePage!=='wireless')return;
+  try{
+    const [shared]=await Promise.all([request('sharedHdmiState'),refreshWirelessLabel()]);
+    if(history.state?.remotePage!=='wireless')return;
+    el('pairControls').hidden=false;
+    el('sharedHdmiEnable').hidden=!shared.canEnable || shared.ready || shared.state==='starting';
+    if(shared.ready)el('wirelessResult').textContent=sharedHdmiMessage(shared);
+    el('helperState').textContent=el('helperState').dataset.wireless||sharedHdmiMessage(shared);
+  }catch(e){el('helperState').textContent=e.message;}
+}
+setInterval(refreshHelper,12000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshHelper();refreshGuideDetail?.();}});
+el('wirelessSettings').onclick=async()=>{
+ try { await request('wirelessSettings'); el('wirelessResult').textContent='请在主机选择「使用配对码配对设备」。如果设置未显示，请手动打开开发者选项。'; }
+ catch(e){el('wirelessResult').textContent=e.message;}
+};
+el('wirelessForm').onsubmit=async(event)=>{
+ event.preventDefault();
+ const port=Number(el('wirelessPort').value), code=el('wirelessCode').value;
+ el('wirelessCode').value='';
+ el('wirelessSubmit').disabled=true;
+ el('wirelessResult').textContent='正在与主机配对，请保持主机配对窗口打开…';
+ try { await pairWithHdmi(port,code,el('wirelessResult'));await refreshHelper(); }
+ catch(e){el('wirelessResult').textContent=e.message;}
+ finally {el('wirelessSubmit').disabled=false;}
+};
+setInterval(refreshAccessibility,5000);
+document.addEventListener('visibilitychange',refreshAccessibility);
+refreshAccessibility();
+</script></html>

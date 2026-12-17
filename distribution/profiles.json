@@ -1,0 +1,52 @@
+{
+  "localResearchInputs": {
+    "app/src/main/assets/classic-initials.txt": "051e2a332640bbf05a2eb31af87ac67ff665d0b4b01235de8d7f39f787ad2aea",
+    "app/src/main/assets/game-title-index.json": "1cf38dd9d01dbfbfbbcd8e4052b0e191fb11f2fc5a3c623b3c5078e6cd78a68a"
+  },
+  "displayHelpers": {
+    "app/src/main/assets/hdmi-cutout.jar": "731dc1e8edbc4a5142d97df7d0d7f040c8a5c25b994611401e92c319b83521a3",
+    "app/src/main/assets/hdmi-display-wrapper.jar": "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
+    "app/src/main/assets/hdmi-physical-panel.jar": "3c6d5cb07ae5941ff72cfe3d46770eb3ed607c546064d84748d4ba95a18d4ce6"
+  },
+  "officialArt": {
+    "app/src/main/assets/support/wechat.png": "4a253df8916b893966d4fdef9fd288512b575533f7c939e99f188b26a8e670a0",
+    "app/src/main/res/drawable/banner.xml": "9989a8f96ceeaa167d3f944948fc76c7220e7fa0fd91ddb7c38c8f189d7f57ce",
+    "app/src/main/res/drawable/mark.xml": "99109e20f7c642b1d741b9017cbcf389c0073687b83926a6ee23ae09a105273f",
+    "app/src/main/res/drawable-nodpi/cab_focus_reflection.png": "4415ebbcb3e0796dec9e89f03872d429f92aaa017ce2cfdd2e98a1a1a8e1231a",
+    "app/src/main/res/drawable-nodpi/cab_rows_0.webp": "e1f6a87e3d26b126a9943fd53f23639fed3ac82cacdd4bf500281cf09c207391",
+    "app/src/main/res/drawable-nodpi/cab_rows_1.webp": "e5c8eee689d4c399e10c6defa036965bcafc0de8ba6733de9bbad2a9de67d51d",
+    "app/src/main/res/drawable-nodpi/cab_rows_2.webp": "40daba43880896f2e1d9c979b0e0ad683be707f78fc08a38d9d29c3e54d402ee",
+    "app/src/main/res/drawable-nodpi/cab_rows_3.webp": "2bf058cd0b2e900727c7949a9062691565f6c3e4ad5c5ffae0819907c397368e",
+    "app/src/main/res/drawable-nodpi/cab_shell_0.webp": "33d0e9c7004415da03ecfbc21ff34c896c3a23db7c85c26d1c766979a73d45e2",
+    "app/src/main/res/drawable-nodpi/cab_shell_1.webp": "828f8910c2663878e882ad54c85d4976f523a11993484037fb6cf4551f13d606",
+    "app/src/main/res/drawable-nodpi/cab_shell_2.webp": "3e34be557dacbc5a521ab28d649b5059b9bac5dbf5655b883235ece6482002e6",
+    "app/src/main/res/drawable-nodpi/cab_shell_3.webp": "7a5a8806ab396929b5649b13a08866bd2202f94540af70e5ed7c07da5b85689e",
+    "app/src/main/res/drawable-nodpi/cab_shell_4.webp": "594d288b5deaa10d3216a08036cb8908248c73365f505272f75f89b0e96b1f89",
+    "app/src/main/res/drawable-nodpi/cab_shell_5.webp": "3f4fceb43a38008043c53bb11d4a7b73a4202609750220346c453fa5c509d43a",
+    "app/src/main/res/drawable-nodpi/cabinet_all.webp": "da258d786632fe3e373a95ecc8ce074cdaa4bbfefd767b38a7a8c8a88c7aaf79",
+    "app/src/main/res/drawable-nodpi/cartridge_black.webp": "8256f5c413539175c928894908b1e092c945749ac2418750eecee02a2f71ac64",
+    "app/src/main/res/drawable-nodpi/cartridge_blue.webp": "d860d18236ff7b178a648ed993d1eb20a50e02bf08d76fb50143c7a5491889de",
+    "app/src/main/res/drawable-nodpi/cartridge_button.webp": "7ca9c89146f165ab60d84ae5e295092f98da2bed652b0b1f65b8f3759048ad24",
+    "app/src/main/res/drawable-nodpi/cartridge_cream.webp": "2119257b437f07dbec6a697232b23fdf30e10df2a60e20401b5b53734f488ed2",
+    "app/src/main/res/drawable-nodpi/cartridge_divider.webp": "6bff2a74667930b218b49975c5c3bd03895c83806b349a76495151b94833018d",
+    "app/src/main/res/drawable-nodpi/cartridge_gold.webp": "8d419b8ed07dc84e6b2fc1602b561a64ce6063330c765f8b4693f9f6299e556d",
+    "app/src/main/res/drawable-nodpi/cartridge_green.webp": "f5dec2404b88309bb370065182a86654381b828b68336d418fe5ea867c2d3660",
+    "app/src/main/res/drawable-nodpi/cartridge_lip.webp": "9460f17a23fab78e3aa9320066af55a717891749ae53591ef61bfad49081b2af",
+    "app/src/main/res/drawable-nodpi/cartridge_logo.webp": "6faa86c8f098d7fc30203bd5d479a6cd8211846514a18c18cbba2d2b9b7dfdaf",
+    "app/src/main/res/drawable-nodpi/cartridge_panel.webp": "525387e31c67397320d77658f59975f0a058856f85ea12f5331f9823ca4bec61",
+    "app/src/main/res/drawable-nodpi/cartridge_paper.webp": "21fc4d3e9fa1c1adb65fac8d54ca7b6596608b6eb1dab72c3ef62bffe6a7cedc",
+    "app/src/main/res/drawable-nodpi/cartridge_red.webp": "4787c6222879684e00a25f1d9a28da4a3c7c19eb0f8df528b04de8a9fa4ba5b5",
+    "app/src/main/res/drawable-nodpi/cartridge_shadow.webp": "4cdaf931112f3c24991f7e56811ff8e3142140a77e5a626c6fbe9aaf46ec75d9",
+    "app/src/main/res/drawable-nodpi/cartridge_violet.webp": "4c8bbeeebe522379395ecdd6e13989661a285a1e584b7e7e773ea4463d46f225",
+    "app/src/main/res/drawable-nodpi/classic_start_texture.png": "ac1dabfe332406abc9cf7ddecea2fb17d4e0812c52d21cb861607a60f13ae4ee",
+    "app/src/main/res/drawable-nodpi/deck_cavity.webp": "7e90ddfe365d49c46750f864714d78b9b7b02a19310458dfe6e667f31c647041",
+    "app/src/main/res/drawable-nodpi/deck_paper.png": "b52c25d28c2ff1365f3d5363516eb5e9ab3f3b5d678570feb1f7c8289957b109",
+    "app/src/main/res/drawable-nodpi/deck_reflection.png": "90394a3c21681fbbe2d7baae56fd09fa959c4016cb88d602a9a7965e49f13da5",
+    "app/src/main/res/drawable-nodpi/flippet_fawn_atlas.png": "fcc84f6f38e431a1b4187cc939f49d5b93f326ea0f9bc892216a095fb2d5a5a2",
+    "app/src/main/res/drawable-nodpi/flippet_motion_atlas.png": "b032ecc74783810e1dee03242d0e7bb109c5ad48e6e0cb55dc50cebffc4faf32"
+  },
+  "officialGuideSlots": {
+    "start-1": "e9b21ee9d8a2872e9cccd7da53010db36cdee51c38caf914591a513f2f4f4557",
+    "personal-1": "c108a6ec8c45a6318d51a6f2eb383808a47b43aee84947352e6eb4a03ddc2373"
+  }
+}

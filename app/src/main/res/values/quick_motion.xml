@@ -1,0 +1,6 @@
+<resources>
+    <style name="QuickPanelMotion">
+        <item name="android:windowEnterAnimation">@anim/quick_enter</item>
+        <item name="android:windowExitAnimation">@anim/quick_exit</item>
+    </style>
+</resources>

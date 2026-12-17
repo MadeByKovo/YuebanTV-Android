@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>悦伴 · 手机配置</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,"PingFang SC",sans-serif;color:#172724;background:#f1f5f2;line-height:1.55}
+*{box-sizing:border-box}body{margin:0 auto;padding:22px 14px 48px;max-width:640px}
+h1{font-size:1.65rem;margin:0 0 14px}h2,summary{font-size:1.12rem;font-weight:700}h2{margin:0}
+section,details{background:white;border:1px solid #d8e1db;border-radius:14px;padding:16px;margin:12px 0}
+summary{cursor:pointer}details[open]>summary{margin-bottom:12px}p{margin:7px 0}
+label{display:block;margin:12px 0 4px}input,select,button{font:inherit;font-size:1rem}
+input:not([type=checkbox]),select{width:100%;min-width:0;padding:9px;border:1px solid #9ea9a3;background:white;color:inherit;border-radius:8px}
+input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+button{background:#17664f;color:white;border:0;border-radius:8px;min-height:44px;padding:7px 14px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}.secondary,.item button{background:#ecf2ef;color:#193c31}
+.save{margin-top:16px;width:100%}.feedback{margin:6px 0 0;color:#196249}.feedback:empty{display:none}.error{color:#a22a22}
+.group{display:flex;align-items:flex-end;gap:8px}.group select,.group input{flex:1}.group button{flex:none}
+.item{display:flex;align-items:center;gap:5px;padding:7px 0;border-bottom:1px solid #e0e7e1}.item span{flex:1;overflow-wrap:anywhere}.item button{min-width:40px;padding:4px 8px}
+.hint,.status{color:#455d52}.status{white-space:pre-line}.capsule{margin:10px 0}.cities{display:grid;gap:5px}
+[hidden]{display:none!important}
+</style>
+<h1>悦伴 · 手机配置</h1>
+<section><h2>盒子准备进度</h2><p class="status" id="progress" role="status">正在连接悦伴…</p>
+<p class="hint" id="setupStep" role="status"></p>
+<button hidden disabled id="setupAction" type="button">开始首次设置</button>
+<p class="feedback" id="setupFeedback" role="status"></p>
+<button hidden id="retry" class="secondary">重新连接</button></section>
+<main hidden id="main">
+<details open><summary>首页与导航</summary>
+<label for="style">界面风格</label><select id="style"><option value="material">经典桌面</option><option value="apple">海报桌面</option></select>
+<label>首页页面与顺序</label><div id="pages"></div>
+<div class="group capsule"><select id="pagePick" aria-label="可添加的首页页面"></select><button class="secondary" id="pageAdd">添加</button></div>
+<label for="startup">启动页</label><select id="startup"></select>
+<label><input type="checkbox" id="motion"> 减少动态效果</label>
+<button class="save" id="homeSave">保存首页设置</button><p class="feedback" id="homeMsg" role="status"></p>
+</details>
+<details><summary>常用应用</summary>
+<div id="pins"></div><div class="group capsule"><select id="appPick" aria-label="可添加的应用"></select><button class="secondary" id="appAdd">添加</button></div>
+<button class="save" id="appsSave">保存应用设置</button><p class="feedback" id="appsMsg" role="status"></p>
+</details>
+<details><summary>天气城市</summary><p id="currentCity" class="hint"></p>
+<label for="query">城市名称或拼音</label><form class="group" id="cityForm"><input id="query" maxlength="80" required enterkeyhint="search"><button id="citySearch" class="secondary">搜索</button></form>
+<div class="cities capsule" id="cities"></div><p class="feedback" id="weatherMsg" role="status"></p></details>
+<details id="mediaSources" hidden><summary>WebDAV 影音源</summary>
+<label for="source">影音源</label><select id="source"></select>
+<form id="davForm" autocomplete="off">
+<label for="davName">来源名称</label><input id="davName" required maxlength="100">
+<label for="davUrl">HTTPS 文件夹地址</label><input id="davUrl" type="url" required placeholder="https://example.com/dav/" autocapitalize="none" spellcheck="false">
+<p class="hint">手机填写名称和地址。发送后，请在盒子的扫码配置页确认来源、填写所需账号和密码，再测试并保存。</p>
+<button id="davSave" class="save">发送到盒子</button>
+</form><p class="feedback" id="davOutcome" role="status"></p><p class="feedback" id="davMsg" role="status"></p></details>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const token=location.hash.slice(1);
+let pages=[], pins=[], state, connected=false, pollTimer, cityGeneration=0, createId, trackedDav, progressBusy=false;
+let setupBusy=false, setupGeneration=0, setupState=null;
+async function api(action,body={}){
+  const res=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer'});
+  if(res.status===401 || res.status===403) throw Error('配对已失效，请重新扫描盒子上的二维码。');
+  const data=await res.json();
+  if(!res.ok || data.error) throw Error(data.error || data.message || '操作失败，请重试。');
+  return data;
+}
+function failure(e){return e instanceof TypeError?'连接中断，请检查网络并重新连接。':e.message;}
+function note(id,msg,error=false){const p=el(id);p.textContent=msg;p.classList.toggle('error',error);}
+function options(select,items,selected){
+  select.replaceChildren(...items.map(item=>new Option(item.name,item.id)));
+  if(selected!==undefined)select.value=selected;
+}
+function installed(id){return state.apps.find(a=>a.id===id)?.name || id;}
+function reorder(list,at,delta){const [v]=list.splice(at,1);list.splice(at+delta,0,v);}
+function listEditor(container,ids,label,refresh,minimum){
+  const host=el(container);host.replaceChildren();
+  ids.forEach((id,i)=>{
+    const row=document.createElement('div');row.className='item';
+    const title=document.createElement('span');title.textContent=label(id);row.append(title);
+    for(const [text,description,disabled,handler] of [
+      ['↑','上移',i===0,()=>reorder(ids,i,-1)],
+      ['↓','下移',i===ids.length-1,()=>reorder(ids,i,1)],
+      ['移除','移除',ids.length<=minimum,()=>ids.splice(i,1)]
+    ]){
+      const b=document.createElement('button');b.type='button';b.textContent=text;b.disabled=disabled;
+      b.setAttribute('aria-label',description+' '+title.textContent);
+      b.onclick=()=>{handler();refresh();};row.append(b);
+    }
+    host.append(row);
+  });
+}
+function addPicker(id,button,items,add){
+  const s=el(id);options(s,items.length?items:[{id:'',name:'没有可添加的项目'}]);s.disabled=!items.length;
+  const b=el(button);b.disabled=!items.length;b.onclick=()=>add(s.value);
+}
+function renderPages(){
+  const current=el('startup').value || state.startup;
+  const label=id=>state.pageOptions.find(a=>a.id===id)?.name || id;
+  listEditor('pages',pages,label,renderPages,1);
+  addPicker('pagePick','pageAdd',state.pageOptions.filter(a=>!pages.includes(a.id)),id=>{pages.push(id);renderPages();});
+  options(el('startup'),pages.map(id=>({id,name:label(id)})),pages.includes(current)?current:pages[0]);
+}
+function renderPins(){
+  listEditor('pins',pins,installed,renderPins,0);
+  addPicker('appPick','appAdd',state.apps.filter(a=>!pins.includes(a.id)),id=>{pins.push(id);renderPins();});
+}
+function renderSources(selected=''){
+  options(el('source'),[{id:'',name:'添加新来源'},...state.sources],selected);sourceChange();
+}
+function draftId(){
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+function sourceChange(){
+  createId=draftId();
+  const s=state.sources.find(v=>v.id===el('source').value);
+  el('davName').value=s?s.name:'WebDAV';el('davUrl').value=s?s.url:'';el('davUrl').readOnly=!!s;
+  el('davSave').disabled=!!state.sourcesError;
+  note('davMsg',state.sourcesError || '',!!state.sourcesError);
+}
+async function perform(button,msg,work,success){
+  const b=el(button);b.disabled=true;note(msg,'正在处理…');
+  try{const result=await work();note(msg,typeof result==='string'?result:success);}catch(e){note(msg,failure(e),true);}finally{b.disabled=button==='davSave' && !!state.sourcesError;}
+}
+el('homeSave').onclick=()=>perform('homeSave','homeMsg',()=>api('home',{pages,startup:el('startup').value,style:el('style').value,reduceMotion:el('motion').checked}),'首页设置已保存。');
+el('appsSave').onclick=()=>perform('appsSave','appsMsg',()=>api('apps',{pins}),'应用设置已保存。');
+el('source').onchange=sourceChange;
+el('davForm').onsubmit=e=>{
+  e.preventDefault();
+  perform('davSave','davMsg',async()=>{
+    const url=el('davUrl').value.trim();
+    let parsed;
+    try{parsed=new URL(url);}catch(e){throw Error('请输入完整的 HTTPS 文件夹地址。');}
+    if(parsed.protocol!=='https:')throw Error('请输入 HTTPS 文件夹地址。');
+    if(parsed.username || parsed.password || /[?#]/.test(url) || /^(?:https:)[/\\]+[^/\\]*@/i.test(url))
+      throw Error('地址只能包含服务器和目录。请去掉账号、密码、查询参数和片段。');
+    const name=el('davName').value.trim();if(!name)throw Error('请填写来源名称。');
+    const data={name,url};
+    if(el('source').value)data.id=el('source').value;else data.createId=createId;
+    const reply=await api('dav',data);
+    trackedDav={id:reply.id,name,url};note('davOutcome','');
+  },'已发送。请在盒子扫码配置页填写所需凭据，测试并保存。');
+};
+el('cityForm').onsubmit=async e=>{
+  e.preventDefault();const query=el('query').value.trim();if(!query)return;
+  const run=++cityGeneration;el('cities').replaceChildren();el('citySearch').disabled=true;note('weatherMsg','正在搜索城市…');
+  try{
+    const data=await api('cities',{query});if(run!==cityGeneration)return;
+    for(const city of data.cities){
+      const b=document.createElement('button');b.type='button';b.className='secondary';
+      b.textContent=[city.name,city.admin1,city.country].filter(Boolean).join(' · ');
+      b.onclick=async()=>{
+        const buttons=Array.from(el('cities').children);buttons.forEach(v=>v.disabled=true);el('citySearch').disabled=true;
+        try{await api('weather',{name:city.name,latitude:city.latitude,longitude:city.longitude});
+          el('currentCity').textContent='当前城市 · '+city.name;el('cities').replaceChildren();note('weatherMsg','天气城市已保存。');
+        }catch(err){note('weatherMsg',failure(err),true);buttons.forEach(v=>v.disabled=false);}
+        finally{el('citySearch').disabled=false;}
+      };el('cities').append(b);
+    }
+    note('weatherMsg',data.cities.length?'点选城市即可保存。':'没有找到城市，可试试拼音。');
+  }catch(err){note('weatherMsg',failure(err),true);}finally{el('citySearch').disabled=false;}
+};
+async function updateDavStatus(snapshot,tracked){
+  if(!tracked || tracked!==trackedDav)return;
+  const result=snapshot.davResult, pending=snapshot.pendingDav;
+  const matches=v=>v && v.id===tracked.id && v.name===tracked.name;
+  if(matches(result) && result.status==='saved'){
+    const fresh=await api('state');
+    if(tracked!==trackedDav)return;
+    state.sources=fresh.sources;state.sourcesError=fresh.sourcesError;
+    if(state.sourcesError){note('davOutcome','已保存，但来源列表暂时无法读取。',true);return;}
+    const select=el('source');
+    const savedForm=(select.value===tracked.id || createId===tracked.id) &&
+      el('davName').value.trim()===tracked.name && el('davUrl').value.trim()===tracked.url;
+    const choice=savedForm?tracked.id:select.value;
+    options(select,[{id:'',name:'添加新来源'},...state.sources],choice);
+    if(savedForm)sourceChange();
+    else if(createId===tracked.id)createId=draftId();
+    trackedDav=null;
+    note('davMsg','');
+    note('davOutcome','盒子已测试连接并保存「'+tracked.name+'」。');
+  }else if(matches(result) && result.status==='failed'){
+    note('davOutcome','盒子测试失败：'+(result.message || '请在盒子上检查连接并重试。'),true);
+  }else if(!matches(pending)){
+    trackedDav=null;
+    note('davMsg','');
+    note('davOutcome',pending?'「'+tracked.name+'」的待确认草稿已被替换。':'「'+tracked.name+'」已结束，未收到保存成功的确认。',true);
+  }else{
+    note('davOutcome','「'+tracked.name+'」等待盒子确认。');
+  }
+}
+function showSetup(setup){
+  setupState=setup || null;
+  const b=el('setupAction');b.hidden=!setup?.label;b.disabled=setupBusy || !setup?.enabled;
+  if(setup)b.textContent=setup.label;
+  el('setupStep').textContent=setup?.message || '';
+}
+el('setupAction').onclick=async()=>{
+  if(setupBusy || !setupState?.enabled || el('setupAction').disabled)return;
+  setupBusy=true;setupGeneration++;
+  const b=el('setupAction');b.disabled=true;
+  note('setupFeedback','正在请求盒子打开设置…');
+  try{
+    const reply=await api('setup',{revision:setupState.revision});
+    setupState=null;
+    note('setupFeedback',reply.message || '请求已送达，请查看盒子上的系统提示。');
+  }catch(e){
+    note('setupFeedback',failure(e)+' 可点按钮重试。',true);
+    b.disabled=!setupState?.enabled;
+  }finally{
+    setupBusy=false;setupGeneration++;checkProgress();
+  }
+};
+async function checkProgress(){
+  clearTimeout(pollTimer);
+  if(progressBusy)return;
+  progressBusy=true;
+  const tracked=trackedDav, generation=setupGeneration;
+  try{
+    const snapshot=await api('progress');
+    el('progress').textContent=snapshot.message;
+    if(!setupBusy && generation===setupGeneration){
+      showSetup(snapshot.setup);
+      if(snapshot.setup && !snapshot.setup.enabled && !el('setupFeedback').classList.contains('error'))
+        note('setupFeedback','');
+    }
+    await updateDavStatus(snapshot,tracked);
+  }
+  catch(e){el('progress').textContent=failure(e);}
+  progressBusy=false;
+  if(!document.hidden && connected)pollTimer=setTimeout(checkProgress,5000);
+}
+document.addEventListener('visibilitychange',()=>{clearTimeout(pollTimer);if(connected&&!document.hidden)checkProgress();});
+async function load(){
+  if(!token){el('progress').textContent='请扫描悦伴当前显示的二维码。';return;}
+  el('retry').hidden=true;
+  try{
+    state=await api('state');pages=state.pages.slice();pins=state.pins.slice();
+    renderPages();renderPins();el('style').value=state.style;el('motion').checked=state.reduceMotion;
+    el('currentCity').textContent=state.city?'当前城市 · '+state.city:'尚未指定城市';
+    el('mediaSources').hidden=!state.mediaEnabled;
+    if(state.mediaEnabled)renderSources();
+    trackedDav=state.pendingDav || null;
+    if(!trackedDav && state.davResult?.status==='saved')note('davOutcome','盒子已保存「'+state.davResult.name+'」。');
+    connected=true;el('main').hidden=false;checkProgress();
+  }catch(e){el('progress').textContent=failure(e);el('retry').hidden=false;}
+}
+el('retry').onclick=load;load();
+</script>
+</html>

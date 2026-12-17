@@ -1,0 +1,1 @@
+<resources><style name="CoverControlMotion"><item name="android:windowEnterAnimation">@anim/control_enter</item><item name="android:windowExitAnimation">@anim/control_exit</item></style></resources>

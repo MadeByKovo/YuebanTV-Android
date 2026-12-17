@@ -1,0 +1,200 @@
+// Public-source receiver build. Third-party applications and drivers are user-supplied.
+def requiredProperties = [
+    yuebanDistribution: 'publicCandidate',
+    cnbUpdateRepo: 'madebykovo/yueban-anzhuo'
+]
+requiredProperties.each { key, frozen ->
+    if (providers.gradleProperty(key).getOrElse(frozen) != frozen) {
+        throw new GradleException("Public source requires ${key}=${frozen}")
+    }
+}
+if (providers.gradleProperty('rebuildSpake2').getOrElse('false') != 'true') {
+    throw new GradleException('Use -PrebuildSpake2=true to compile the supplied library sources')
+}
+
+android.defaultConfig {
+    // Remove receiver-local source paths from C assertions and ELF build IDs.
+    externalNativeBuild.cmake {
+        arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
+            '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384'
+        def sourceMap = '"-ffile-prefix-map=' + rootProject.projectDir.absolutePath + '=/yueban/source"'
+        def debugDir = '-fdebug-compilation-dir=/yueban/build'
+        cFlags sourceMap, debugDir
+        cppFlags sourceMap, debugDir
+        // Android's CMake may use /tmp or /var for the same Darwin directory.
+        def canonical = rootProject.projectDir.canonicalPath
+        if (System.getProperty('os.name').contains('Mac') && canonical.startsWith('/private/')) {
+            def aliasMap = '"-ffile-prefix-map=' + canonical.substring('/private'.length()) + '=/yueban/source"'
+            cFlags aliasMap
+            cppFlags aliasMap
+        }
+    }
+    buildConfigField 'String', 'CLASSIC_COMPANION_DOWNLOAD_URL', '""'
+    buildConfigField 'boolean', 'USER_MANAGED_THIRD_PARTY_APPS', 'true'
+}
+android.productFlavors.create('publicCandidate') {
+    initWith(android.productFlavors.standard)
+    dimension 'distribution'
+}
+// The signing key stays outside Gradle. Release candidates retain the public-input gates.
+def approvedRelease = providers.gradleProperty('approvedUnsignedRelease').getOrElse('false') == 'true'
+def internalRelease = providers.gradleProperty('approvedInternalRelease').getOrElse('false') == 'true'
+if (internalRelease && approvedRelease) {
+    throw new GradleException('Select one release scope: controlled internal or public')
+}
+if (internalRelease) {
+    if (providers.gradleProperty('android.enableResourceOptimizations').orNull != 'false') {
+        throw new GradleException('Set -Pandroid.enableResourceOptimizations=false to retain the frozen resource paths for controlled verification')
+    }
+    android.buildTypes.release.vcsInfo.include = false
+}
+def releaseBuild = approvedRelease || internalRelease
+def localQa = providers.gradleProperty('localReceiverQa').getOrElse('false') == 'true'
+def updateQa = providers.gradleProperty('updateQaDirectory').isPresent()
+if (releaseBuild) {
+    // F.2.2 receivers relink all 28 SPAKE2 exports; the Android app remains a release variant.
+    android.buildTypes.release.externalNativeBuild.cmake.arguments '-DCMAKE_BUILD_TYPE=Debug'
+    if (localQa || updateQa) {
+        throw new GradleException('Release candidates cannot use receiver-QA inputs or test identities')
+    }
+    if (!providers.gradleProperty('ordinaryVersionCode').isPresent() ||
+            !providers.gradleProperty('ordinaryVersionName').isPresent() ||
+            android.defaultConfig.versionCode <= 5 || !android.defaultConfig.versionName?.trim()) {
+        throw new GradleException('Specify the approved release name and an increasing versionCode above the frozen baseline')
+    }
+}
+def localInputs = localQa || internalRelease
+def candidateType = releaseBuild ? 'release' : 'debug'
+androidComponents.beforeVariants(androidComponents.selector().all()) { builder ->
+    builder.enable = builder.name == (releaseBuild ? 'publicCandidateRelease' : 'publicCandidateDebug')
+}
+def candidateRoot = internalRelease ? 'build/controlledInternal' : 'build/publicCandidate'
+layout.buildDirectory.set(rootProject.layout.projectDirectory.dir(candidateRoot + '/app'))
+def stageDir = rootProject.layout.projectDirectory.dir(candidateRoot + '/approved')
+def guideDir = layout.buildDirectory.dir('distribution/guide-policy/assets')
+android.sourceSets {
+    main {
+        assets.setSrcDirs([stageDir.dir('main/assets')])
+        res.setSrcDirs([stageDir.dir('main/res')])
+        resources.setSrcDirs([stageDir.dir('main/resources')])
+    }
+    publicCandidate {
+        manifest.srcFile('src/standard/AndroidManifest.xml')
+        assets.setSrcDirs([stageDir.dir('standard/assets'), guideDir])
+        res.setSrcDirs([stageDir.dir('standard/res')])
+        resources.setSrcDirs([stageDir.dir('standard/resources')])
+    }
+    test.java.srcDirs += ['src/testD2/java', 'src/testD4/java', 'src/testD41/java']
+}
+
+// Run before executing any producer, including requests that bypass assemble.
+// The metadata-only tasks let a receiver inspect the project while inputs are withheld.
+def allowMetadata = ['help', 'tasks', 'projects', 'properties', 'dependencies',
+                     'dependencyInsight', 'buildEnvironment', 'outgoingVariants',
+                     'resolvableConfigurations', 'components', 'model']
+def validateInputs = {
+    def result = providers.exec {
+        workingDir rootProject.projectDir
+        if (internalRelease) {
+            commandLine 'python3', '-B', rootProject.file('distribution/check_local.py'), '--internal-inputs'
+        } else if (localQa) {
+            commandLine 'python3', '-B', rootProject.file('distribution/check_local.py')
+        } else {
+            commandLine 'python3', '-B', rootProject.file('distribution/check_resources.py'), 'publicCandidate'
+        }
+        ignoreExitValue = true
+    }
+    if (result.result.get().exitValue != 0) {
+        throw new GradleException('Public build input check failed:\n' +
+            result.standardOutput.asText.get() + result.standardError.asText.get())
+    }
+}
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.allTasks.every { it.name in allowMetadata }) {
+        if (!gradle.startParameter.excludedTaskNames.empty) {
+            throw new GradleException('Task exclusions are not permitted for this receiver build')
+        }
+        validateInputs()
+        // Reviewed APK entry policy must exist before any product can be made.
+        if (!localInputs && !rootProject.file('distribution/apk-entries.tsv').isFile()) {
+            throw new GradleException('Reviewed APK entry policy has not been supplied')
+        }
+    }
+}
+def prepareInputs = tasks.register('stagePublicInputs', Sync) {
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    for (source in ['main', 'standard']) {
+        for (kind in ['assets', 'resources', 'res']) {
+            from("src/${source}/${kind}") { into "${source}/${kind}" }
+        }
+    }
+    from(rootProject.file('third_party/notices')) { into 'main/assets' }
+    into(stageDir)
+}
+def prepareGuides = tasks.register('stagePublicGuides', Exec) {
+    dependsOn prepareInputs
+    def assets = stageDir.dir('main/assets')
+    def script = rootProject.file('distribution/stage_third_party_guides.py')
+    inputs.files(script, assets.file('remote-guide.json'), assets.file('support/config.json'))
+    outputs.dir(guideDir)
+    commandLine 'python3', '-B', script, assets, guideDir.get().asFile
+}
+// Lock the resolved release files, including transitive AARs. A POM alone is not a runtime file.
+if (releaseBuild) {
+    def verifyRuntime = tasks.register('verifyRuntimeArtifacts') {
+        doLast {
+            def rows = rootProject.file('distribution/runtime-artifacts.tsv').readLines('UTF-8')
+            if (!rows || rows.first() != 'coordinate\tSHA256\tdownload') {
+                throw new GradleException('Missing runtime artifact inventory')
+            }
+            def expected = [:]
+            rows.drop(1).each { row ->
+                def fields = row.split('\t', -1)
+                if (fields.size() != 3 || !(fields[1] ==~ /[a-f0-9]{64}/) ||
+                        expected.put(fields[0], fields[1]) != null) {
+                    throw new GradleException('Invalid or duplicate runtime artifact')
+                }
+            }
+            def actual = [:]
+            def runtime = project.configurations.getByName('publicCandidateReleaseRuntimeClasspath')
+            runtime.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                def id = artifact.moduleVersion.id.toString()
+                def hash = java.security.MessageDigest.getInstance('SHA-256').digest(artifact.file.bytes).encodeHex().toString()
+                def prior = actual.put(id, hash)
+                if (prior != null && prior != hash) throw new GradleException("Duplicate runtime file for ${id}")
+            }
+            if (actual != expected) {
+                def changed = (expected.keySet() + actual.keySet()).findAll { expected[it] != actual[it] }
+                throw new GradleException("Runtime artifact mismatch: ${changed.sort()}")
+            }
+            logger.lifecycle("Verified ${actual.size()} release runtime artifacts")
+        }
+    }
+    prepareInputs.configure { dependsOn verifyRuntime }
+}
+tasks.named('preBuild').configure { dependsOn prepareGuides }
+
+def verifyApk = tasks.register('verifyPublicCandidateApk') {
+    doLast {
+        def apkDir = layout.buildDirectory.dir("outputs/apk/publicCandidate/${candidateType}").get().asFile
+        def apk = fileTree(apkDir).matching { include '*.apk' }.singleFile
+        if (releaseBuild) {
+            providers.exec {
+                workingDir rootProject.projectDir
+                commandLine 'python3', '-B', rootProject.file('distribution/check_local.py'), apk, '--frozen-native'
+            }.result.get().assertNormalExitValue()
+        }
+        (localInputs ? ['check_local.py'] : ['check_acquisition.py', 'check_apk.py']).each { name ->
+            providers.exec {
+                workingDir rootProject.projectDir
+                def arguments = ['python3', '-B', rootProject.file("distribution/${name}"), apk]
+                if (name == 'check_local.py' && updateQa) arguments += '--update-qa'
+                if (name == 'check_local.py' && internalRelease) arguments += '--internal-apk'
+                commandLine arguments
+            }.result.get().assertNormalExitValue()
+        }
+    }
+}
+tasks.matching { it.name == (releaseBuild ? 'packagePublicCandidateRelease' : 'packagePublicCandidateDebug') }.configureEach {
+    finalizedBy verifyApk
+}

@@ -1,0 +1,7 @@
+<resources>
+    <item name="pair_scroll" type="id"/>
+    <item name="pair_close" type="id"/>
+    <item name="pair_wifi" type="id"/>
+    <item name="pair_toggle" type="id"/>
+    <item name="pair_forget" type="id"/>
+</resources>

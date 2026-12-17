@@ -1,0 +1,4 @@
+<resources>
+    <!-- Set only to the HTTPS address approved by the project owner. -->
+    <string name="project_homepage_url" translatable="false"></string>
+</resources>
