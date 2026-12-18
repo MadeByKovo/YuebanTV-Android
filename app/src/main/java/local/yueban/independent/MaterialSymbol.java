@@ -68,7 +68,7 @@ final class MaterialSymbol extends Drawable {
                 pen.setStyle(Paint.Style.FILL);c.drawCircle(32,52,3,pen);
                 break;
             }
-            case "streaming":case "display":{
+            case "pcstream":case "display":{
                 rect(c,6,10,52,35,5);
                 line(c,32,46,32,53);line(c,23,54,41,54);
                 break;

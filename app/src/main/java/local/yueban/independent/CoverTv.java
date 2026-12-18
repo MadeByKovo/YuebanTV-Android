@@ -14,6 +14,7 @@ final class CoverTv extends Presentation {
     final HomeActivity home;
     final int id;
     private final FrameLayout stage;
+    private Presentation quick;
     private final Point size=new Point();
     private int rotation;
     Resources resources;
@@ -24,7 +25,27 @@ final class CoverTv extends Presentation {
         getWindow().setTitle("Yueban HDMI");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().setDecorFitsSystemWindows(false);
-        stage=new FrameLayout(getContext());
+        stage=new FrameLayout(getContext()){
+            // The cover controller can keep system input focus throughout startup.
+            // Wait until the new TV hierarchy is laid out, without polling or
+            // replacing an existing selection during ordinary focus transfers.
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                super.onLayout(changed,l,t,r,b);
+                if(!hasFocus())scheduleRecovery();
+            }
+            @Override public void clearChildFocus(View child){
+                super.clearChildFocus(child);
+                scheduleRecovery();
+            }
+            @Override public void onWindowFocusChanged(boolean focused){
+                super.onWindowFocusChanged(focused);
+                if(focused && !hasFocus())scheduleRecovery();
+            }
+            @Override protected void onWindowVisibilityChanged(int visibility){
+                super.onWindowVisibilityChanged(visibility);
+                if(visibility==VISIBLE && !hasFocus())scheduleRecovery();
+            }
+        };
         stage.setBackgroundColor(0xff000000);
         setContentView(stage);
         configure(0);
@@ -56,7 +77,33 @@ final class CoverTv extends Presentation {
         stage.addView(root,new FrameLayout.LayoutParams(rotation==0?size.x:size.y,
                 rotation==0?size.y:size.x,Gravity.CENTER));
     }
+    private void scheduleRecovery(){
+        if(home.projected==this && stage.isAttachedToWindow() && quick==null)
+            home.recoverInputFocus();
+    }
+    Presentation createQuick(){
+        quick=new Presentation(home,getDisplay(),android.R.style.Theme_Material_Dialog);
+        return quick;
+    }
+    View quickRoot(){
+        return quick!=null && quick.isShowing()?quick.getWindow().peekDecorView():null;
+    }
+    boolean ownsQuick(android.app.Dialog dialog){
+        return quick==dialog && home.projected==this && isShowing() && getDisplay().isValid();
+    }
+    void dismissQuick(){
+        Presentation old=quick;
+        quick=null;
+        if(old!=null)old.dismiss();
+    }
+    void quickClosed(android.app.Dialog dialog){
+        if(quick!=dialog)return;
+        quick=null;
+        scheduleRecovery();
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
-        return home.projected==this && home.dispatchKeyEvent(event);
+        if(home.projected!=this)return false;
+        if(quickRoot()!=null)return quick.dispatchKeyEvent(event);
+        return home.dispatchKeyEvent(event);
     }
 }

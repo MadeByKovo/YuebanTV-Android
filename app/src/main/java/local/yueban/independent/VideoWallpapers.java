@@ -17,6 +17,13 @@ import java.io.IOException;
 import java.util.Arrays;
 
 final class VideoWallpapers {
+    static final int MAX_BYTES = 1024 * 1024 * 1024;
+
+    private static boolean isVideoFile(File file) {
+        String name = file.getName().toLowerCase(java.util.Locale.ROOT);
+        return name.endsWith(".mp4") || name.endsWith(".mov");
+    }
+
     static File directory(Context c) throws IOException {
         File movies = c.getExternalFilesDir(Environment.DIRECTORY_MOVIES);
         if (movies == null) throw new IOException("视频存储不可用");
@@ -27,7 +34,7 @@ final class VideoWallpapers {
 
     static File[] list(Context c) {
         File[] files = null;
-        try { files = directory(c).listFiles(f -> f.isFile() && f.getName().endsWith(".mp4")); }
+        try { files = directory(c).listFiles(f -> f.isFile() && isVideoFile(f)); }
         catch (IOException ignored) {}
         if (files == null) return new File[0];
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
@@ -63,7 +70,7 @@ final class VideoWallpapers {
 
     private static boolean available(Context context, File video) {
         try {
-            return video.getName().endsWith(".mp4") && directory(context).equals(video.getParentFile())
+            return isVideoFile(video) && directory(context).equals(video.getParentFile())
                     && video.isFile();
         } catch (IOException unavailable) { return false; }
     }
@@ -118,7 +125,7 @@ final class VideoWallpapers {
             if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) name = cursor.getString(0);
         }
         File directory = directory(context);
-        long limit = Math.min(1024L * 1024 * 1024, directory.getUsableSpace() - 32L * 1024 * 1024);
+        long limit = Math.min(MAX_BYTES, directory.getUsableSpace() - 32L * 1024 * 1024);
         File temp = File.createTempFile("wallpaper-", ".tmp", directory);
         try {
             try (InputStream input = resolver.openInputStream(uri); OutputStream output = new FileOutputStream(temp)) {
@@ -144,14 +151,16 @@ final class VideoWallpapers {
         save(c,temp,title,null,true);
     }
 
-    static void validateMp4(File temp) throws IOException {
+    static void validateUploadedVideo(File temp) throws IOException {
         android.media.MediaMetadataRetriever reader = new android.media.MediaMetadataRetriever();
         try {
             reader.setDataSource(temp.getAbsolutePath());
             String container = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
-            if (!"video/mp4".equals(container)) throw new IOException("请选择 MP4 视频");
+            if (!"video/mp4".equalsIgnoreCase(container) && !"video/quicktime".equalsIgnoreCase(container)
+                    && !"video/x-quicktime".equalsIgnoreCase(container) && !"video/mov".equalsIgnoreCase(container))
+                throw new IOException("请选择 MP4 或 MOV 视频");
         } catch (RuntimeException invalid) {
-            throw new IOException("无法识别 MP4 视频",invalid);
+            throw new IOException("无法识别 MP4 或 MOV 视频",invalid);
         } finally {
             reader.release();
         }
@@ -178,14 +187,15 @@ final class VideoWallpapers {
     }
 
     static synchronized File save(Context c, File temp, String title, String uploadId, boolean apply) throws IOException {
-        title = title.replaceAll("(?i)\\.mp4$","").replaceAll("[^\\p{L}\\p{N} ._-]","_").trim();
+        String extension = title.toLowerCase(java.util.Locale.ROOT).endsWith(".mov") ? ".mov" : ".mp4";
+        title = title.replaceAll("(?i)\\.(mp4|mov)$","").replaceAll("[^\\p{L}\\p{N} ._-]","_").trim();
         if (title.isEmpty()) title="动态壁纸";
         title=title.substring(0,Math.min(48,title.length()));
-        File directory=temp.getParentFile(), dest=new File(directory,title+".mp4");
+        File directory=temp.getParentFile(), dest=new File(directory,title+extension);
         if (uploadId == null) {
-            for (int i=2;dest.exists();i++) dest=new File(directory,title+" ("+i+").mp4");
+            for (int i=2;dest.exists();i++) dest=new File(directory,title+" ("+i+")"+extension);
         } else {
-            dest=new File(directory,title+" [yb-"+uploadId+"].mp4");
+            dest=new File(directory,title+" [yb-"+uploadId+"]"+extension);
             if(dest.isFile()) return dest;
         }
         if (!temp.renameTo(dest)) throw new IOException("视频保存失败");

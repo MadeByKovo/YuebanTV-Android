@@ -68,6 +68,17 @@ public final class GameMetadataEditorActivity extends Activity {
         body.addView(label("简介",16));overview=field(true);overview.setTag("game-editor:overview");overview.setMinLines(3);body.addView(overview);
         button(body,"保存名称与简介","game-editor:save",()->{if(busy)return;try{library.editText(game,title.getText().toString(),overview.getText().toString());reloadFields();status.setText("已保存游戏名称与简介。");}catch(Exception e){status.setText("尚未保存：请检查存储空间和文字长度。名称1–300字、简介最多12000字。");}});
         button(body,"从手机选择封面","game-editor:local",()->{if(busy)return;try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_IMAGE);}catch(Exception e){status.setText("没有可用的图片选择器");}});
+        if(android.os.Build.VERSION.SDK_INT>=34 && (RetroGames.owned(game.id)||"Switch".equals(game.platform))){
+            TextView toggle=ui.action(captureLabel(),()->{
+                boolean on=!GameCoverCapture.enabled(this);
+                GameCoverCapture.enabled(this,on);
+                ((TextView)getWindow().getDecorView().findViewWithTag("game-editor:autocover")).setText(captureLabel());
+                status.setText(on?"已开启。仅截取从悦伴启动的游戏窗口，图片只保存在本机。":"已关闭自动补图。已有封面会保留。");
+            });
+            toggle.setTag("game-editor:autocover");
+            ui.addRow(body,toggle);
+            body.addView(label("适用于全部 Eden 和 RetroArch 游戏。需开启悦伴手机遥控辅助服务，游戏中可用手机遥控更换封面。",13));
+        }
         body=section(page,"本机名称匹配");query=field(false);query.setHint("游戏名称");query.setText(game.english.isEmpty()?GameMetadata.clean(game.title):game.english);query.setTag("game-editor:query");body.addView(query);
         button(body,"搜索候选资料","game-editor:search",this::search);
         results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);body.addView(results);
@@ -144,6 +155,9 @@ public final class GameMetadataEditorActivity extends Activity {
 
     private EditText field(boolean multiline) { return ui.input("", multiline); }
 
+    private String captureLabel(){
+        return "缺封面时自动截取游戏画面  ·  "+(GameCoverCapture.enabled(this)?"已开启":"已关闭");
+    }
     private void button(LinearLayout parent, String text, String tag, Runnable action) {
         TextView button = ui.action(text, action);
         button.setTag(tag);

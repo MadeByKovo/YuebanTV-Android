@@ -354,6 +354,7 @@ final class PhoneRemoteHost {
                 PhoneRemoteAccessibility.Status access = PhoneRemoteAccessibility.status(app);
                 return new JSONObject().put("connected", access.bound)
                         .put("enabled", access.enabled == null ? JSONObject.NULL : access.enabled)
+                        .put("gameCoverSession",access.bound?GameCoverCapture.remoteToken():"")
                         .put("hongguoAvailable", access.bound && DeviceCapabilities.hasHongguo(app));
             case "verifyWireless":
                 // Older clients also poll this endpoint without a body.

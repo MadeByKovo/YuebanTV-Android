@@ -130,7 +130,7 @@ final class PhoneRemoteInput {
         return televisionWindow(owner.getWindow().getDecorView(), id, owner instanceof HomeActivity);
     }
 
-    private static View televisionWindow(View decor, int id, boolean allowUnfocused) {
+    static View televisionWindow(View decor, int id, boolean allowUnfocused) {
         // A focused TV dialog takes precedence over the home behind it. The
         // resumed TV home can still navigate when the cover itself has focus.
         List<View> roots = WindowInspector.getGlobalWindowViews();
@@ -152,7 +152,15 @@ final class PhoneRemoteInput {
         Display actual = decor.getDisplay();
         if (decor == home.getWindow().peekDecorView() || actual == null || !actual.isValid()
                 || actual.getDisplayId() != id) return null;
-        return televisionWindow(decor, id, true);
+        View top=televisionWindow(decor,id,true);
+        // With the controller focused on the cover, neither TV window may
+        // have system focus. Never send dialog keys through to the home.
+        if(top==decor && home.projected!=null && home.projected.id==id){
+            View panel=home.projected.quickRoot();
+            if(panel!=null)return panel.isShown() && panel.getWindowVisibility()==View.VISIBLE && panel.getDisplay()!=null
+                    && panel.getDisplay().getDisplayId()==id?panel:null;
+        }
+        return top;
     }
 
     static boolean coverReady(int displayId) {
@@ -287,6 +295,11 @@ final class PhoneRemoteInput {
             if (desktopSetting) home.putExtra("remote_action", action);
             ActivityOptions options = ActivityOptions.makeBasic().setLaunchDisplayId(contentDisplay);
             launcher.startActivity(home, options.toBundle());
+            return;
+        }
+        if ("gameCover".equals(action)) {
+            if (service == null) throw externalPermission();
+            GameCoverCapture.manual(command.optString("session",""),contentDisplay,current);
             return;
         }
         if (root == null && service != null && !service.canControlExternalDisplay(contentDisplay))

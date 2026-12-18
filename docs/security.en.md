@@ -13,3 +13,5 @@ Update and installation code checks contact CNB. Weather queries contact Open-Me
 For security issues, ask the maintainer for private contact details. Keep directory contents, pairing codes, tokens, saves, payment details and unredacted logs out of public issues.
 
 [Full privacy notice in Chinese](隐私与安全.md)
+
+PC streaming discovers computers on your local network, stores host and pairing details locally and sends input to the selected PC. Discovery may contact stun.moonlight-stream.org to determine your public IP address. Pair only with trusted computers.

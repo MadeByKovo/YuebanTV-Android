@@ -10,11 +10,11 @@ import java.util.List;
 /** User-selected home pages; at least one page is retained. */
 final class NavigationPreferences {
  static final String STORE="home_navigation";
- static final List<String> PAGE_IDS=Collections.unmodifiableList(Arrays.asList("home","games","classic","library"));
+ static final List<String> PAGE_IDS=Collections.unmodifiableList(Arrays.asList("home","games","classic","pcstream","library"));
  static final String RETIRED_STREAMING = "streaming";
  private static final Object LOCK=new Object();
  private final SharedPreferences prefs;
- // The four shared IDs remain readable by classic, cover and phone setup.
+ // The shared IDs remain readable by classic, cover and phone setup.
  private static final String MEDIA=PosterMediaSection.PAGE;
  private static final String MEDIA_SLOT="poster.media.slot", MEDIA_START="poster.media.start";
  // Keep the stored page, label and original startup so the feature can be restored.
@@ -42,8 +42,13 @@ final class NavigationPreferences {
   synchronized(LOCK){
    String stored=read("pages",null);
    ArrayList<String> pages=sharedPages();
+   // Only extend the previous defaults. Custom orders and explicit subsets are user choices.
+   boolean upgrade=!prefs.contains("pcstream.initialized");
+   if(upgrade && ("home,games,classic,library".equals(stored)||"home,games,library".equals(stored)))
+    pages.add(pages.indexOf("library"),"pcstream");
    String startup=resolveStartup(pages,read("startup",null));
-   if(!String.join(",",pages).equals(stored)||!startup.equals(read("startup",null)))saveShared(prefs.edit(),pages,startup);
+   if(upgrade||!String.join(",",pages).equals(stored)||!startup.equals(read("startup",null)))
+    saveShared(prefs.edit().putBoolean("pcstream.initialized",true),pages,startup);
   }
  }
  static boolean isRetiredPage(String id){
@@ -63,6 +68,7 @@ final class NavigationPreferences {
  }
  static String label(String id){
   if(MEDIA.equals(id))return "影音";
+  if("pcstream".equals(id))return "串流";
   if("library".equals(id))return "应用";
   if("home".equals(id))return "总览";
   if("classic".equals(id))return "经典游戏";

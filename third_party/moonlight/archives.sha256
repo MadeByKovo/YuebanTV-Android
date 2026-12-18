@@ -1,0 +1,3 @@
+02cb7f5053006f259238357ab7c404fa019f854aabd72c524211370ce20be1a2  app/src/main/jni/moonlight-core/libopus/arm64-v8a/libopus.a
+46a39544ba1a6097a8adcec432978bb9c2efedef4f80117a7081942a87881aaa  app/src/main/jni/moonlight-core/openssl/arm64-v8a/libcrypto.a
+e9879c77bff26e8b828f3bd0b90f2a2f6517a58a18bb146e048b0e9eef4c3c07  app/src/main/jni/moonlight-core/openssl/arm64-v8a/libssl.a

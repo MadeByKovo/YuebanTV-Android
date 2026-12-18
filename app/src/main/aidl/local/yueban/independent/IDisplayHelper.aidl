@@ -1,5 +1,7 @@
 package local.yueban.independent;
 interface IDisplayHelper {
+    String finishIdleEden(long launched, long returned) = 10;
+    String prepareEdenSwitch(long launched, long returned) = 11;
     void destroy() = 16777114;
     String hongguo() = 1;
     String watchPanel() = 3;

@@ -1,13 +1,9 @@
-# YuebanTV 1.0.5-cover.20 (190)
+# YuebanTV 1.0.5-cover.33 (203)
 
-## What's new in build 190
+Stream from a PC running Sunshine on the same network. Open “电脑串流” on Classic or “串流” on Poster, select your PC and enter the PIN on the computer. You can also add a PC manually. Streaming requires ARM64.
 
-- **Classic desktop** restores its landscape layout after you leave a portrait app such as Hongguo. You no longer need to rotate the phone twice.
-- **Hongguo** uses the player's own full-screen control first. Opening the app or pressing the remote's full-screen key keeps the phone's aspect ratio. If the control is missing, long-press Hongguo and select “红果全屏适配”. This can restart playback and briefly resize the display before Yueban tries to restore it.
-- **Auto-hide system bars** is available under “悦伴设置 → 画面与显示 → 全局上下栏自动隐藏”. Swipe inward from the top or bottom edge to reveal the bars temporarily. On supported Android 11+ devices, pair wireless debugging directly in Yueban or use an authorized Shizuku service.
+Streaming settings, PC selection and the app list now use the full HDMI display. On Galaxy Z Flip5, this update improves landscape orientation, home screen focus and cover-screen button feedback when folded.
 
-**Before uninstalling, clearing data or revoking access**, select “恢复开启前设置” in the same menu. The change affects all apps and persists after you close Yueban or disconnect HDMI. If the menu returns to “桌面与导航”, reopen “画面与显示” to see the current state.
+Import MOV or MP4 video wallpapers up to 1 GiB each, subject to device codec support. After saving and exiting a game normally, select another title and Yueban will check that the previous session has ended.
 
-## Upgrading from 1.0.4
-
-Install `Yueban-190.apk` over the official `local.yueban.android` app. Back up game saves first. The Galaxy Z Flip5 cover-screen extension is optional. If you already have extension 1.1, update only the main app. CNB continues to provide in-app updates.
+Back up important saves before upgrading. If cover extension 1.1 is already installed, update only the main app.

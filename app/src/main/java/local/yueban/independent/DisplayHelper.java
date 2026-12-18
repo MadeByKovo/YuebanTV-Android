@@ -73,7 +73,7 @@ final class DisplayHelper {
             public void onServiceDisconnected(ComponentName name) {}
         };
         Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(new ComponentName(context,DisplayUserService.class))
-                .daemon(false).processNameSuffix("display").version(14);
+                .daemon(false).processNameSuffix("display").version(16);
         Shizuku.bindUserService(args,connection);
         try {
             IBinder binder = connected.poll(10,TimeUnit.SECONDS);

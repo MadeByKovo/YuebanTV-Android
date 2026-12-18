@@ -296,11 +296,15 @@ final class PhoneSetupServer implements Closeable {
         }
     }
 
+    static boolean validWallpaperSize(int length, boolean video) {
+        return length > 0 && length <= (video ? VideoWallpapers.MAX_BYTES : RemoteWallpapers.MAX_BYTES);
+    }
+
     private void upload(InputStream in, OutputStream out, Map<String,String> headers, boolean video) throws Exception {
         int length;
         try { length = Integer.parseInt(headers.get("content-length")); }
         catch (NumberFormatException invalid) { length = 0; }
-        if (length <= 0 || length > (video ? 1024 : 20) * 1024 * 1024) {
+        if (!validWallpaperSize(length, video)) {
             error(out, "413 Payload Too Large", video ? "请选择 1 GB 以内的视频" : "请选择 20 MB 以内的图片"); return;
         }
         File directory = video ? VideoWallpapers.directory(app) : app.getCacheDir();
@@ -326,7 +330,7 @@ final class PhoneSetupServer implements Closeable {
                     if (remote == null) {
                         VideoWallpapers.publish(app,file,name);
                     } else {
-                        VideoWallpapers.validateMp4(file);
+                        VideoWallpapers.validateUploadedVideo(file);
                         synchronized(remote) {
                             if (!active() || !remote.authorized(this,"/api/wallpaper-video",headers.get("authorization")))
                                 throw new SecurityException();

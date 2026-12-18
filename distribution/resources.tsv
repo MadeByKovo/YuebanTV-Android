@@ -15,12 +15,12 @@ app/src/main/assets/hongguo_display.sh	22daeef8f2a163a94adad1c9a34f8e48950e5594c
 app/src/main/assets/licenses/NotoSansSC-OFL.txt	6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/licenses/TitleDB-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/licenses/yueban_wordmark.txt	14a2df62fda5d2bc5c18998799274f1efef67b45fcf0d45f756102cf96d54704	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
-app/src/main/assets/phone-remote.html	a0d575365b1a0fe701788c6a4cb5bf0dd387c7559656f412d13d19c2be78640a	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/phone-remote.html	46fe51bd7f7b6d6b8a6d4f137d5e7a26a4c71d744208d2875b3129fd4f2f3b48	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/phone-setup.html	e5b9f3449164287c306dbdfb09a3a7682940aa52a122ccb49b2153f3ec534628	first-party	公开候选逐项核验记录；第一方工程输入。
-app/src/main/assets/remote-guide-images.json	e7360729b2b2c921397feb0cdacba6f6817a654489d65e5122e260fe2540425a	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/assets/remote-guide-images.json	f37d103cb123b4e300281befc0cd1f87704363f013f0041324d2b7ac0e478df9	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/assets/remote-guide.json	11acedd072d01ab19b8b5ce16931a6e19464dc6aaa964a28841efd4be5e6d7c3	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/support/config.json	fd948409af8a4f79c0b3aa924e40edddd44f4bf9fc5e253a00289a54cdf3baa9	first-party	与冻结 APK 的公开策略配置逐字节一致。
-app/src/main/assets/wallpaper-upload.html	a2c2d50608f824dd6574099bbce8987d32f18a3b8eb9bf2e42e2d3ae53e4681b	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/wallpaper-upload.html	3cb159440539ee060acc1883eee4296b3a9ab65e86b1ae988cceec390e6cb747	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/res/anim/control_enter.xml	171ee5ad4af74165ffbb966d470e6e62c53686f427cf038a360966b3a15ca69c	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/res/anim/control_exit.xml	a874db5a4e66ebd3f4dbc9fba83378b53a3ddd676dae49de30ecc75b0e603515	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/res/anim/quick_enter.xml	3bcb12c8ea655b37343af9a6f87caeba4af49e34e5e794cebaf433b945c9d71c	first-party	公开候选逐项核验记录；第一方工程输入。

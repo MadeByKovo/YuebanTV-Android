@@ -348,11 +348,15 @@ final class EmulatorCompatibility {
             Intent intent=direct(host.getPackageManager(),emulator,file,legacyGame);
             if(intent==null)continue;
             beforeFile.run();
+            boolean eden=EDEN.equals(emulator.rule.packageName);
+            long request=System.currentTimeMillis();
+            if(eden)EdenExit.cancel();
             try{
                 display.launchPublic(intent,display.current());
             }catch(android.content.ActivityNotFoundException|SecurityException|IllegalStateException|IllegalArgumentException unavailable){
                 failure=launchFailure(unavailable);continue;
             }
+            if(eden)EdenExit.launched(request);
             titleSubmitted.run();
             feedback.accept(Result.FILE,emulator.rule.name);
             return Result.FILE;

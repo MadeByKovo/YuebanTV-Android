@@ -278,7 +278,7 @@ final class MaterialHome extends LinearLayout {
         ids.add("settings");
         if(!ids.contains(position.section)){position.section=navPrefs.startup();position.tag="material:nav-"+position.section;}
         for(String id:ids){
-            String name=id.equals("library")?"我的应用":id.equals("games")?"我的游戏":id.equals("settings")?"悦伴设置":navPrefs.displayName(id);
+            String name=id.equals("library")?"我的应用":id.equals("games")?"我的游戏":id.equals("pcstream")?"电脑串流":id.equals("settings")?"悦伴设置":navPrefs.displayName(id);
             if(!id.equals("settings") && !navPrefs.displayName(id).equals(NavigationPreferences.label(id)))name=navPrefs.displayName(id);
             TextView item=label(name,tv.dim(16,22),style.text);
             MaterialSymbol icon=new MaterialSymbol(id,style.icon,style.nav,style.nav,false);
@@ -521,7 +521,16 @@ final class MaterialHome extends LinearLayout {
         panel=(LinearLayout)viewport.getChildAt(0);
         for(LinearLayout host:gameViews.values())if(host.getVisibility()==VISIBLE)host.setVisibility(GONE);
         boolean game=section.equals("games")||section.equals("classic");
-        viewport.setVisibility(game||section.equals("settings")?GONE:VISIBLE);
+        viewport.setVisibility(game||section.equals("settings")||section.equals("pcstream")?GONE:VISIBLE);
+        if(section.equals("pcstream")){
+            LinearLayout host=gameViews.get(section);
+            if(host==null){
+                host=new StreamPane((HomeActivity)getContext(),this,null,position.last.get(section));
+                gameViews.put(section,host);stage.addView(host);
+            }
+            host.setVisibility(VISIBLE);
+            return;
+        }
         if(section.equals("settings")){
             LinearLayout host=gameViews.get(section);
             if(host==null){
@@ -805,6 +814,8 @@ final class MaterialHome extends LinearLayout {
             }
             return rows(from,key,repeated,bands);
         }
+        if("pcstream".equals(position.section) && gameViews.get("pcstream") instanceof StreamPane)
+            return rows(from,key,repeated,((StreamPane)gameViews.get("pcstream")).rows);
         if("library".equals(position.section) && libraryGrid!=null){
             int count=libraryGrid.getChildCount();
             if(from.getParent()==libraryTools){

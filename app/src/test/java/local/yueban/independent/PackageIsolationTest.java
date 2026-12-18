@@ -31,6 +31,11 @@ public class PackageIsolationTest {
         for (ProviderInfo provider : info.providers) {
             assertEquals(id, provider.packageName);
             assertTrue(providers.add(provider.authority));
+            if((id+".stream.poster").equals(provider.authority)){
+                assertFalse(provider.exported);
+                assertEquals(com.limelight.PosterContentProvider.AUTHORITY,provider.authority);
+                assertEquals(com.limelight.PosterContentProvider.class.getName(),provider.name);
+            }
             if((id+".advanced.apk").equals(provider.authority)){
                 assertFalse(provider.exported);
                 assertTrue(provider.grantUriPermissions);
@@ -39,16 +44,16 @@ public class PackageIsolationTest {
         }
         assertTrue(providers.contains(id + ".home"));
         if(BuildConfig.COEXIST_TEST)assertFalse(providers.contains(id + ".advanced.apk"));
-        else assertEquals(new HashSet<>(Arrays.asList(id+".advanced.apk",id+".home",id+".shizuku")),providers);
+        else assertEquals(new HashSet<>(Arrays.asList(id+".advanced.apk",id+".home",id+".shizuku",id+".stream.poster")),providers);
         assertFalse(providers.contains(id + ".mirror"));
         for (String authority : providers) assertTrue(authority.startsWith(id + "."));
     }
 
     @Test public void installedVersionAndPrivateIdentityMatchDistribution() throws Exception {
         PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
-        assertEquals(BuildConfig.COEXIST_TEST ? 306 : 190, info.getLongVersionCode());
+        assertEquals(BuildConfig.COEXIST_TEST ? 306 : 203, info.getLongVersionCode());
         assertEquals(BuildConfig.VERSION_CODE,info.getLongVersionCode());
-        assertEquals(BuildConfig.COEXIST_TEST ? "0.58.10-phone.71" : "1.0.5-cover.20", info.versionName);
+        assertEquals(BuildConfig.COEXIST_TEST ? "0.58.10-phone.71" : "1.0.5-cover.33", info.versionName);
         assertEquals(BuildConfig.VERSION_NAME,info.versionName);
         assertFalse((info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP) != 0);
         assertNull(info.sharedUserId);

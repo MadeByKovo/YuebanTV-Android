@@ -410,6 +410,7 @@ header.settings-head{justify-content:flex-start}
 <button id="homeLouder" data-volume="1" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 12h7 M18.5 8.5v7"/></svg><span>音量加</span></button>
 <button id="hongguoFullscreen" data-action="hongguoFullscreen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></svg><span>红果全屏</span></button>
 </div>
+<button id="gameCover" class="entry" hidden>设为游戏封面</button>
 <div id="textPanel" hidden><p class="hint">先在主机的当前应用中点一下输入框，看到光标后再发送文字。</p>
 <form class="row" id="textForm"><input aria-label="输入文字" id="textInput" maxlength="256" autocomplete="off" required><button>发送</button></form></div>
 <div class="remote-actions">
@@ -455,8 +456,8 @@ header.settings-head{justify-content:flex-start}
   <h2 class="group-title">新增壁纸</h2>
   <div class="group wall-upload">
     <label class="wall-pick" for="wallFile">从相册或文件选择图片或视频</label>
-    <input id="wallFile" type="file" accept="image/*,video/mp4,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,.bmp,.mp4">
-    <small>图片和 GIF 最大 20 MB。MP4 视频最大 1 GB，最高 4K，支持主机可解码的 H.264、HEVC 或 AV1。</small>
+    <input id="wallFile" type="file" accept="image/*,video/mp4,video/quicktime,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,.bmp,.mp4,.mov">
+    <small>图片和 GIF 最大 20 MB。MP4 和 MOV 视频最大 1 GB，最高 4K，支持主机可解码的 H.264、HEVC 或 AV1。</small>
     <div id="wallDraft" hidden>
       <p id="wallName"></p><img id="wallPreview" alt="待上传壁纸预览" hidden><video id="wallVideoPreview" muted playsinline controls preload="metadata" hidden></video>
       <label id="wallFitLabel" for="wallFit">显示方式</label>
@@ -1664,15 +1665,19 @@ function wallpaperUuid(){
   const s=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   return [s.slice(0,8),s.slice(8,12),s.slice(12,16),s.slice(16,20),s.slice(20)].join('-');
 }
+function wallVideoName(file){
+  return /\.(mp4|mov)$/i.test(file.name)||!/^video\/(quicktime|x-quicktime|mov)$/i.test(file.type)
+    ?file.name:file.name+'.mov';
+}
 function isWallVideo(file){
-  return file.type.toLowerCase()==='video/mp4'||/\.mp4$/i.test(file.name);
+  return /^video\/(mp4|quicktime|x-quicktime|mov)$/i.test(file.type)||/\.(mp4|mov)$/i.test(file.name);
 }
 el('wallFile').onchange=()=>{
   const file=el('wallFile').files[0];if(!file)return;
   resetWallFile();
   const video=isWallVideo(file);
   if(!video&&!/^image\//i.test(file.type)&&!/\.(jpe?g|png|gif|webp|hei[cf]|bmp)$/i.test(file.name)){
-    wallpaperStatus('请选择图片、GIF 或 MP4 视频',true);wallControls();return;
+    wallpaperStatus('请选择图片、GIF、MP4 或 MOV 视频',true);wallControls();return;
   }
   if(!file.size||file.size>(video?1024:20)*1024*1024){
     wallpaperStatus(video?'请选择 1 GB 以内的视频':'请选择 20 MB 以内的图片',true);wallControls();return;
@@ -1695,7 +1700,7 @@ el('wallSend').onclick=()=>{
   xhr.open('POST',video?'/api/wallpaper-video':'/api/wallpaperUpload');xhr.timeout=video?0:120000;
   xhr.setRequestHeader('Authorization','Bearer '+controller);
   xhr.setRequestHeader('Content-Type','application/octet-stream');
-  xhr.setRequestHeader('X-Wallpaper-Name',encodeURIComponent(wallFile.name));
+  xhr.setRequestHeader('X-Wallpaper-Name',encodeURIComponent(video?wallVideoName(wallFile):wallFile.name));
   xhr.setRequestHeader('X-Wallpaper-Id',wallUploadId);
   xhr.setRequestHeader('X-Wallpaper-Fit',el('wallFit').value);
   xhr.setRequestHeader('X-Wallpaper-Apply',el('wallApply').value);
@@ -1793,12 +1798,24 @@ function paintAccessibility(state){
  el('accessibilityState').textContent=message;
  el('accessibilitySettings').textContent=off?'开启悦伴手机遥控':'查看主机辅助功能';
  el('hongguoFullscreen').hidden=!(ready&&state.hongguoAvailable);
+ const cover=el('gameCover');
+ cover.dataset.session=ready&&state.gameCoverSession||'';
+ cover.hidden=!cover.dataset.session;
  paintAccessStep?.(message,ready);
  if(el('accessWalk').open&&!el('walkDenied').hidden){
   el('walkText').textContent=ready?'完整遥控已开启。关闭说明后即可使用遥控器。':
    off?accessTopic.intro+' '+accessTopic.steps[0]:message;
  }
 }
+el('gameCover').onclick=async()=>{
+ const button=el('gameCover'),session=button.dataset.session;
+ if(!connected||!session||button.disabled)return;
+ button.disabled=true;
+ try{
+  if(await control({action:'gameCover',session},button))
+   note('已请求截取当前游戏画面，请在主机上查看保存结果。');
+ }finally{button.disabled=false;}
+};
 async function refreshAccessibility() {
  if(!connected || (document.hidden && !walk.open))return;
  const read=++accessRequest,generation=sessionGeneration;

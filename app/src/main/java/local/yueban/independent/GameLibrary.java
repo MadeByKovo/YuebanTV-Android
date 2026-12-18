@@ -205,6 +205,25 @@ final class GameLibrary {
         }
     }
     void editText(Game g,String title,String overview){synchronized(METADATA_LOCK){try{if(title.trim().isEmpty()||title.length()>300||overview.length()>12000)throw new IllegalArgumentException("名称不能为空，简介请少于12000字");org.json.JSONObject value=details(g);value.put("title",title.trim()).put("overview",overview.trim()).put("manual",true);if(!prefs.edit().putString("metadata:"+g.id,value.toString()).commit())throw new IllegalStateException("资料未能写入，请重试");}catch(org.json.JSONException e){throw new IllegalStateException(e);}}}
+    boolean capturedArt(Game game,String key,boolean replace,java.util.function.BooleanSupplier active)
+            throws org.json.JSONException {
+        return capturedArt(game,key,replace,null,active);
+    }
+    boolean capturedArt(Game game,String key,boolean replace,String expected,java.util.function.BooleanSupplier active)
+            throws org.json.JSONException {
+        if(!key.matches("local-[a-f0-9]{64}"))throw new IllegalArgumentException("无效图片");
+        synchronized(METADATA_LOCK){
+            String name="metadata:"+game.id;
+            org.json.JSONObject value=new org.json.JSONObject(prefs.getString(name,"{}"));
+            // An automatic upgrade may replace only this launch's last successful write.
+            if(!replace && (expected==null ? value.has("localArt") : !expected.equals(value.optString("localArt"))))
+                return false;
+            if(!active.getAsBoolean())return false;
+            // A screenshot must never change a title, its matching policy or a saved description.
+            value.put("localArt",key);
+            return prefs.edit().putString(name,value.toString()).commit();
+        }
+    }
     void localArt(Game g,String key){synchronized(METADATA_LOCK){try{if(!key.matches("local-[a-f0-9]{64}"))throw new IllegalArgumentException("无效图片");org.json.JSONObject value=details(g);value.put("localArt",key).put("manual",true);if(!prefs.edit().putString("metadata:"+g.id,value.toString()).commit())throw new IllegalStateException("资料未能写入，请重试");}catch(org.json.JSONException e){throw new IllegalStateException(e);}}}
     private static Game storedGame(String id,String name,String platform) {
         if ("PSP".equals(platform) || "PS1".equals(platform)) return new Game(id,name,"",platform,"",false);

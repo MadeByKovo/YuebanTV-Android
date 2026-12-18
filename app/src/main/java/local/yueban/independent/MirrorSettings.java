@@ -416,7 +416,13 @@ final class MirrorSettings {
                 busy.set(false);
             }
             String message=result;
-            activity.runOnUiThread(()->Toast.makeText(context,message,Toast.LENGTH_LONG).show());
+            activity.runOnUiThread(()->{
+                Toast.makeText(context,message,Toast.LENGTH_LONG).show();
+                // One UI may reset rotation when applying the mirrored canvas.
+                // Re-evaluate the wired owner even if the resize finished late.
+                if(automatic!=null && automatic.isValid() && CoverSession.active()
+                        && context instanceof RemoteInput)((RemoteInput)context).refreshWired();
+            });
         },"MirrorSettings").start();
     }
 }

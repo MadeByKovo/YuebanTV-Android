@@ -8,7 +8,11 @@ import java.lang.reflect.*;
 import java.util.*;
 
 /** Wraps app windows only; no global key injection or changes to control components. */
-public final class RemoteInput extends Application {
+public final class RemoteInput extends Application implements com.limelight.utils.BrowserDialogStyle {
+ @Override public void styleBrowserDialog(Activity owner,AlertDialog dialog){
+  StreamWindow.dialog(owner,dialog);
+  install(dialog.getWindow());
+ }
  // The shared game artwork cache can outlive the activity that created it.
  @Override public void onTrimMemory(int level) {
   super.onTrimMemory(level);
@@ -33,9 +37,14 @@ public final class RemoteInput extends Application {
  static AlertDialog.Builder dialog(android.content.Context c){return dialog(c,0);}
  static AlertDialog.Builder dialog(android.content.Context c,int theme){return new AlertDialog.Builder(c,theme){@Override public AlertDialog create(){AlertDialog d=super.create();install(d.getWindow());return d;}};}
  @Override public void onCreate(){super.onCreate();if(android.os.Build.VERSION.SDK_INT<28||getPackageName().equals(Application.getProcessName())){PhoneRemoteInput.install(this);wiredRotation=WiredHomeRotation.install(this);CoverSession.install(this);SharedHdmiRecovery.observe(this);}registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
-  public void onActivityCreated(Activity a,Bundle b){if(!(a instanceof RemoteLearningActivity))install(a.getWindow());}
+  public void onActivityPreCreated(Activity a,Bundle b){StreamWindow.theme(a);}
+  public void onActivityPostCreated(Activity a,Bundle b){StreamWindow.attach(a);}
+  public void onActivityCreated(Activity a,Bundle b){
+   if(android.os.Build.VERSION.SDK_INT<29)StreamWindow.theme(a);
+   if(a instanceof com.limelight.Game){raw(a.getWindow());return;}
+   if(!(a instanceof RemoteLearningActivity))install(a.getWindow());}
   public void onActivityResumed(Activity a){PhoneRemoteService.resumePairedSession(a);if(wiredRotation!=null)wiredRotation.schedule();if(a instanceof HomeActivity)SharedHdmiPairing.homeVisible(a);if(!(a instanceof RemoteLearningActivity)){install(a.getWindow());}}
-  public void onActivityStarted(Activity a){} public void onActivityPaused(Activity a){} public void onActivityStopped(Activity a){} public void onActivitySaveInstanceState(Activity a,Bundle b){} public void onActivityDestroyed(Activity a){}
+  public void onActivityStarted(Activity a){if(android.os.Build.VERSION.SDK_INT<29)StreamWindow.attachLegacy(a);} public void onActivityPaused(Activity a){} public void onActivityStopped(Activity a){} public void onActivitySaveInstanceState(Activity a,Bundle b){} public void onActivityDestroyed(Activity a){}
  });}
  static void install(Window w){if(w!=null)PhoneRemoteInput.trackWindow(w);if(w==null||raw.contains(w))return;Window.Callback original=w.getCallback();if(original==null||(Proxy.isProxyClass(original.getClass())&&Proxy.getInvocationHandler(original) instanceof Dispatch))return;
   w.setCallback((Window.Callback)Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),new Class<?>[]{Window.Callback.class},new Dispatch(w,original)));

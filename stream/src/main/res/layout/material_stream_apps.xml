@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="悦伴 TV  /  电脑串流" android:textSize="16sp" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="电脑应用库" android:textSize="32sp" android:singleLine="true" android:ellipsize="end" android:id="@+id/appListText" />
+    <Button android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="返回" android:id="@+id/streamBack" />
+  </LinearLayout>
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="正在读取电脑状态" android:textSize="18sp" android:id="@+id/streamState" />
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="串流应用" android:textSize="22sp" android:layout_marginTop="12dp" />
+  <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:id="@+id/appFragmentContainer" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="此电脑暂无可显示的串流应用" android:textSize="18sp" android:id="@+id/streamEmpty" android:gravity="center" android:visibility="gone" />
+  </FrameLayout>
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="方向键选择　 ·　 确认开始串流　 ·　 返回" android:textSize="16sp" />
+</LinearLayout>

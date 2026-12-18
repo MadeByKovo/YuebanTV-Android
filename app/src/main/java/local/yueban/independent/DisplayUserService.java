@@ -22,6 +22,16 @@ public final class DisplayUserService extends IDisplayHelper.Stub {
         } finally { process.destroy(); }
     }
 
+    public String finishIdleEden(long launched,long returned) {
+        try { return EdenExit.check(launched,returned,DisplayUserService::shell,()->true); }
+        catch(Exception unavailable) { return "unavailable"; }
+    }
+
+    public String prepareEdenSwitch(long launched,long returned) {
+        try { return EdenExit.check(launched,returned,DisplayUserService::shell,()->true,true); }
+        catch(Exception unavailable) { return "unavailable"; }
+    }
+
     public String hongguo() { return runAsset("hongguo_display.sh"); }
 
     public String watchPanel() { return runAsset("hdmi_panel.sh"); }

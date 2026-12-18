@@ -1,0 +1,8 @@
+{
+  "libs/bcpkix-jdk15to18-1.81.jar": "aa204a0c8b5f5564bf2b1a055e2550534b24217b23f63ea4cb762c908ff811d9",
+  "libs/bcutil-jdk15to18-1.81.jar": "82fc2c3bc17c06a6fc4e28b73adf1601a01b91a97f7b72c0cfbabaf8bf1f3fe7",
+  "libs/jcodec-0.2.3.jar": "e07abdd06f4cf3356a9490e132035dbbb5bfad1a6a602126d1a4686a762ecb7e",
+  "libs/jmdns-3.5.7.jar": "4fc9fd185885bf175a6ae0eaeb6b568fdf90abbdffa81d4bbebe9df5836dccda",
+  "libs/slf4j-api-1.7.36.jar": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0",
+  "src/main/jniLibs/arm64-v8a/libmoonlight-core.so": "3a26967f1f5d7cbf084e83269ed4625cd34988951c72e6c396bc650f527d3f66"
+}

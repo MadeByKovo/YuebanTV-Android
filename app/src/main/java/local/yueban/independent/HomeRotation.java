@@ -82,7 +82,19 @@ final class HomeRotation {
                     }
                     apply(display,mode,ticket);
                 } finally {
-                    main.post(()->{if(pending==ticket)pending=-1;});
+                    main.post(()->{
+                        if(pending!=ticket)return;
+                        pending=-1;
+                        // A display event during the initial command was skipped
+                        // by recheckInner. Sample once after it settles, never loop.
+                        if(holdLandscape && !correction && mode==1 && ticket==generation
+                                && CoverSession.active() && display.getDisplayId()==Display.DEFAULT_DISPLAY)
+                            main.postDelayed(()->{
+                                if(ticket==generation && CoverSession.active()
+                                        && WiredHomeRotation.landscapeSelected(home) && !CoverExtension.locked(home))
+                                    recheckInner(display,mode);
+                            },600);
+                    });
                 }
             });
         },delay);
@@ -162,6 +174,14 @@ final class HomeRotation {
         return actual;
     }
 
+    // On a cold launch from the cover the process can report its wide, rotated
+    // 180-degree viewport even for display zero. The panel's hardware mode and
+    // the verified user lock are independent of that window configuration.
+    static int innerLandscapeLock(int width,int height,String before,int fallback) {
+        if(width<=0 || height<=width)return fallback;
+        return "lock 3".equals(before) ? 3 : 1;
+    }
+
     private void apply(Display d,int mode,int ticket) {
         try {
             if(ticket!=generation || !d.isValid())return;
@@ -174,6 +194,15 @@ final class HomeRotation {
             Point size=new Point();d.getRealSize(size);
             boolean naturalLandscape=((rotation&1)==0)==(size.x>size.y);
             int desired=holdLandscape && matches(d,mode) ? rotation : (mode==1)==naturalLandscape ? 0 : 1;
+            if(holdLandscape && mode==1 && d.getDisplayId()==Display.DEFAULT_DISPLAY
+                    && CoverSession.active()){
+                Display.Mode panel=d.getMode();
+                int selected=innerLandscapeLock(panel.getPhysicalWidth(),panel.getPhysicalHeight(),before,desired);
+                android.util.Log.i("YuebanCover","Mirrored inner "+panel.getPhysicalWidth()+"x"
+                        +panel.getPhysicalHeight()+" viewport="+size.x+"x"+size.y+" rotation="+rotation
+                        +" before="+before+" selected="+selected);
+                desired=selected;
+            }
             String key=key(d), old=records().getString(key,null);
             String original=old!=null && old.endsWith("|"+before) ? old.split("[|]")[0] : before;
             if(!records().edit().putString(key,original+"|lock "+desired).commit())throw new IOException("无法保存原旋转状态");

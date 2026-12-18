@@ -64,6 +64,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        GameCoverCapture.stop();
         RetroSession.disconnected();
         watch.stop();
         panelAction++;
@@ -75,6 +76,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
+        GameCoverCapture.stop();
         RetroSession.disconnected();
         watch.stop();
         panelAction++;
@@ -89,6 +91,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     private final HongguoPhoneFocus hongguo = new HongguoPhoneFocus();
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        GameCoverCapture.event(event);
         RetroSession.window(event);
         watch.event(event);
         if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
@@ -505,6 +508,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     }
 
     @Override public void onInterrupt() {
+        GameCoverCapture.stop();
         RetroSession.disconnected();
         watch.stop();
         panelAction++;

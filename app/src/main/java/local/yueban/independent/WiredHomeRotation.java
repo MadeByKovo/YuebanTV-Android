@@ -92,6 +92,14 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
         Display source = displays.getDisplay(Display.DEFAULT_DISPLAY);
         if (source == null) return;
         if (shouldHold(source)) {
+            // The process may have started on the cover. Bind size and rotation
+            // queries to the mirrored display instead of the process resources.
+            if (CoverSession.active()) {
+                Display inner=app.createDisplayContext(source).getSystemService(DisplayManager.class)
+                        .getDisplay(Display.DEFAULT_DISPLAY);
+                if (inner==null || !inner.isValid()) return;
+                source=inner;
+            }
             holding = true;
             rotation.update(source, 1);
             if (CoverExtension.supportedDevice(android.os.Build.MODEL) && !CoverExtension.locked(app))

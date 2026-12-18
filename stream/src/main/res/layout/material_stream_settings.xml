@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="悦伴 TV  /  电脑串流" android:textSize="16sp" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="串流设置" android:textSize="32sp" android:singleLine="true" android:ellipsize="end" android:id="@+id/appListText" />
+    <Button android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="返回" android:id="@+id/streamBack" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent">
+    <ScrollView android:layout_width="wrap_content" android:layout_height="match_parent">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/streamCategories" android:padding="6dp" />
+    </ScrollView>
+    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:id="@+id/stream_settings" android:layout_weight="1" />
+  </LinearLayout>
+</LinearLayout>

@@ -306,7 +306,10 @@ final class CoverSession implements DisplayManager.DisplayListener {
         if(old!=null && !old.isDestroyed() && ScreenRoute.target(old)==1)old.finish();
         int id=s.current;
         for(int delay:new int[]{250,1800})s.main.postDelayed(()->{
-            if(controls(a,id))MirrorSettings.connected(a);
+            if(!controls(a,id))return;
+            MirrorSettings.connected(a);
+            // The first rotation request can precede the concurrent display state.
+            if(delay==1800)s.app.refreshWired();
         },delay);
         return true;
     }
@@ -455,9 +458,11 @@ final class CoverSession implements DisplayManager.DisplayListener {
     private static final int[] KEYS={0,19,20,21,22,23,4,3};
     static String command(int id,int action,WirelessAdbClient.DisplayCommand sh)throws Exception{
         if(id<=1 || action<0 || action>=KEYS.length)throw new IOException("无效的副屏请求");
-        String guard="cmd display get-displays | grep -q '^Display id "+id+":.*type EXTERNAL,' && "
-                +"dumpsys window policy | grep -q 'inputRestricted=false'";
         if(action!=0){
+            // Drain both producers. An early grep exit can append a broken-pipe
+            // diagnostic to the key receipt even when input succeeds.
+            String guard="cmd display get-displays | grep '^Display id "+id+":.*type EXTERNAL,' >/dev/null && "
+                    +"dumpsys window policy | grep 'inputRestricted=false' >/dev/null";
             return sh.run("("+guard+" && dumpsys device_state | awk '/mBaseState=.*identifier=0,/{b=1}"
                     +"/mCommittedState=.*identifier=4,/{c=1}/mOverrideState=.*identifier=4,/{o=1}END{exit !(b&&c&&o)}'"
                     +" && dumpsys window displays | awk -v mode=key '"+WINDOWS+"'"

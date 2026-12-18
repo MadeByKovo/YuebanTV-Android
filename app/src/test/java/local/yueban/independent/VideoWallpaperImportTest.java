@@ -163,4 +163,88 @@ public class VideoWallpaperImportTest {
         assertEquals(original, VideoWallpapers.current(context));
         assertArrayEquals(new String[]{original.getName()}, folder.list());
     }
+
+    @Test public void videoAndPictureLimitsIncludeExactBoundary() {
+        for (boolean video : new boolean[]{true, false}) {
+            int max = (video ? 1024 : 20) * 1024 * 1024;
+            assertFalse(PhoneSetupServer.validWallpaperSize(0, video));
+            assertFalse(PhoneSetupServer.validWallpaperSize(-1, video));
+            assertTrue(PhoneSetupServer.validWallpaperSize(max, video));
+            assertFalse(PhoneSetupServer.validWallpaperSize(max + 1, video));
+        }
+    }
+
+    private File uploadFixture(String type, String codec, int width) throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        File file = File.createTempFile("wallpaper-", ".tmp", VideoWallpapers.directory(context));
+        byte[] bytes = {1,2,3,4};
+        java.nio.file.Files.write(file.toPath(),bytes);
+        org.robolectric.shadows.util.DataSource source =
+                org.robolectric.shadows.util.DataSource.toDataSource(file.getAbsolutePath());
+        org.robolectric.shadows.ShadowMediaMetadataRetriever.addMetadata(source,
+                android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE,type);
+        org.robolectric.shadows.ShadowMediaExtractor.addTrack(source,
+                android.media.MediaFormat.createVideoFormat(codec,width,2160),bytes);
+        return file;
+    }
+
+    @Config(shadows = TestAvcCodecList.class)
+    @Test public void qrMovKeepsFormatAndRawDataWithoutReplacingMp4() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        File previous = new File(VideoWallpapers.directory(app),"1267_raw.mp4");
+        assertTrue(previous.createNewFile());
+        for (String title : new String[]{"1267_raw.mov","1267_raw.MOV"}) {
+            VideoWallpapers.publish(app,uploadFixture("video/quicktime","video/avc",3840),title);
+            File saved = VideoWallpapers.current(app);
+            assertEquals(title.endsWith(".mov") ? "1267_raw.mov" : "1267_raw (2).mov", saved.getName());
+            assertTrue(VideoWallpapers.dynamic(app));
+            assertArrayEquals(new byte[]{1,2,3,4},java.nio.file.Files.readAllBytes(saved.toPath()));
+        }
+        assertEquals(3,VideoWallpapers.list(app).length);
+        assertTrue(previous.exists());
+    }
+
+    @Config(shadows = TestAvcCodecList.class)
+    @Test public void remoteMovSaveRetrySelectAndDelete() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        File old = new File(VideoWallpapers.directory(app),"previous.mp4");
+        assertTrue(old.createNewFile());
+        assertEquals(VideoWallpapers.Selection.CHANGED,VideoWallpapers.selectVideo(app,old));
+        for (String type : new String[]{"video/quicktime","video/mp4","video/x-quicktime","video/mov"}) {
+            String id = java.util.UUID.randomUUID().toString();
+            File temp = uploadFixture(type,"video/avc",3840);
+            VideoWallpapers.validateUploadedVideo(temp);
+            File saved = VideoWallpapers.save(app,temp,"旅行.MOV",id,false);
+            assertEquals("旅行 [yb-"+id+"].mov",saved.getName());
+            assertEquals("旅行",VideoWallpapers.label(saved));
+            File retry = uploadFixture(type,"video/avc",3840);
+            assertEquals(saved,VideoWallpapers.save(app,retry,"旅行.MOV",id,false));
+            assertTrue(retry.delete());
+            assertEquals(old,VideoWallpapers.current(app));
+            assertEquals(2,VideoWallpapers.list(app).length);
+            assertEquals(VideoWallpapers.Selection.CHANGED,VideoWallpapers.selectVideo(app,saved));
+            assertEquals(saved,VideoWallpapers.current(app));
+            RemoteWallpapers.manage(app,new org.json.JSONObject().put("action","delete").put("id","video:"+saved.getName()));
+            assertFalse(saved.exists());
+            assertFalse(VideoWallpapers.dynamic(app));
+            assertEquals(VideoWallpapers.Selection.CHANGED,VideoWallpapers.selectVideo(app,old));
+        }
+    }
+
+    @Config(shadows = TestAvcCodecList.class)
+    @Test public void rejectedMovTrackOrContainerKeepsSelectedWallpaper() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        File original = new File(VideoWallpapers.directory(app),"keep.mp4");
+        assertTrue(original.createNewFile());
+        VideoWallpapers.selectVideo(app,original);
+        for (File file : new File[]{uploadFixture("video/webm","video/avc",3840),
+                uploadFixture("video/quicktime","video/avc",4097),
+                uploadFixture("video/quicktime","video/hevc",3840),
+                uploadFixture("video/quicktime","audio/mp4a-latm",3840)}) {
+            assertThrows(IOException.class, () -> VideoWallpapers.validateUploadedVideo(file));
+            assertTrue(file.delete());
+        }
+        assertEquals(original,VideoWallpapers.current(app));
+        assertArrayEquals(new File[]{original},VideoWallpapers.list(app));
+    }
 }

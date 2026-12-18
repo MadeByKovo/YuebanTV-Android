@@ -80,9 +80,14 @@ def inspect_internal_dex(z, names, baseline, lost):
     classes = ROOT/'build/controlledInternal/app/intermediates/javac/publicCandidateRelease/compilePublicCandidateReleaseJavaWithJavac/classes'
     compiled = {('L' + p.relative_to(classes).with_suffix('').as_posix() + ';').encode()
                 for p in classes.rglob('*.class')}
+    stream = ROOT/'stream/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes'
+    stream_classes = {('L' + p.relative_to(stream).with_suffix('').as_posix() + ';').encode()
+                      for p in stream.rglob('*.class')}
+    if b'Lcom/limelight/Game;' not in stream_classes:
+        return ['No streaming classes to verify']
     if not compiled:
         return ['No compiled release classes to verify']
-    missing = compiled - merged
+    missing = (compiled | stream_classes) - merged
     if missing:
         return ['Missing release class ' + item.decode() for item in sorted(missing)]
     lost.difference_update(name for name in baseline - dex if is_dex(name))
@@ -97,13 +102,47 @@ def apk(path, update_qa=False, internal_release=False):
         new=set(names)-baseline;lost=baseline-set(names)
         if internal_release:
             issues += inspect_internal_dex(z, names, baseline, lost)
+        elif not update_qa:
+            # Debug D8 can shard project, library and external classes separately.
+            shards={n for n in names if re.fullmatch(r'classes(?:[2-9]|[1-9][0-9]+)?\.dex', n)}
+            if shards != {'classes.dex'} | {f'classes{i}.dex' for i in range(2,len(shards)+1)}:
+                issues.append('Non-contiguous debug DEX sequence')
+            merged=set()
+            for name in shards:
+                entries=class_descriptors(z.read(name))
+                if merged & entries:
+                    issues.append('Duplicate debug class in '+name)
+                merged.update(entries)
+            for classes in (ROOT/'build/publicCandidate/app/intermediates/javac/publicCandidateDebug/compilePublicCandidateDebugJavaWithJavac/classes',
+                            ROOT/'stream/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes'):
+                expected={('L'+p.relative_to(classes).with_suffix('').as_posix()+';').encode()
+                          for p in classes.rglob('*.class')}
+                if not expected or not expected <= merged:
+                    issues.append('Missing debug classes from '+str(classes))
+            new.difference_update(shards)
+            lost.difference_update(n for n in baseline if re.fullmatch(r'classes[2-9]?\.dex',n))
         # Additional notices are sourced directly from the supplied editable distribution.
         notices=ROOT/'third_party/notices'
         permitted={'assets/'+p.relative_to(notices).as_posix() for p in notices.rglob('*') if p.is_file()}
-        if internal_release:
-            # Exact paths from Media3 UI 1.8.0, transitive AndroidX AARs and generated profiles.
-            media_entries=ROOT/'distribution/ambient-media-ui-entries.txt'
-            permitted.update(media_entries.read_text().splitlines())
+        # Exact paths from Media3 UI 1.8.0, transitive AndroidX AARs and generated profiles.
+        media_entries=ROOT/'distribution/ambient-media-ui-entries.txt'
+        permitted.update(media_entries.read_text().splitlines())
+        stream=set((ROOT/'distribution/stream-entries.txt').read_text().splitlines())
+        permitted.update(stream)
+        issues+=['Missing stream resource '+n for n in sorted(stream-set(names))]
+        core='lib/arm64-v8a/libmoonlight-core.so'
+        pins=json.loads((ROOT/'distribution/stream-binaries.json').read_text())
+        if core in names:
+            binary=z.read(core)
+            valid=sha(binary)==pins['src/main/jniLibs/arm64-v8a/libmoonlight-core.so']
+            if not internal_release:
+                valid |= sha(binary[:736]+binary[756:])=='6c1934e69b56ee64b62db585f61d80da9382f4d28cf8bdd346d30882958b6738'
+            if not valid:
+                issues.append('Streaming core mismatch')
+        for name in ('LICENSE.txt','SHIELD-LICENSE'):
+            entry='assets/licenses/'+name
+            if entry in names and z.read(entry)!=(ROOT/'stream'/name).read_bytes():
+                issues.append('Stream notice mismatch '+name)
         if update_qa:
             permitted.update({'res/raw/test_ca.pem', 'res/xml/local_test_tls.xml'})
         cfg=json.loads(z.read('assets/support/config.json'))

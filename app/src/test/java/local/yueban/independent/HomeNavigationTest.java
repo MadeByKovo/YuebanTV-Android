@@ -145,7 +145,10 @@ public class HomeNavigationTest {
    clickItem("3. 游戏");clickItem("设为启动页");assertEquals("games",p.startup());
    clickItem("3. 游戏 · 启动页");clickItem("向前移动");assertEquals(java.util.Arrays.asList("library","games","home"),p.pages());
    clickItem("2. 游戏 · 启动页");clickItem("从导航移除");assertEquals(java.util.Arrays.asList("library","home"),p.pages());assertEquals("home",p.startup());
-   clickItem("＋ 添加页面");assertEquals(1,shownDialog().getListView().getCount());clickItem("游戏");
+   clickItem("＋ 添加页面");assertEquals(2,shownDialog().getListView().getCount());clickItem("串流");
+   assertEquals(java.util.Arrays.asList("library","home","pcstream"),p.pages());
+   clickItem("3. 串流");clickItem("从导航移除");assertEquals(java.util.Arrays.asList("library","home"),p.pages());
+   clickItem("＋ 添加页面");assertEquals(2,shownDialog().getListView().getCount());clickItem("游戏");
    clickItem("3. 游戏");clickItem("设为启动页");
    clickItem("恢复为仅应用首页");shownDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(java.util.Arrays.asList("library","home","games"),p.pages());assertEquals("games",p.startup());
    clickItem("恢复为仅应用首页");shownDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(java.util.Arrays.asList("library"),p.pages());assertEquals("library",p.startup());

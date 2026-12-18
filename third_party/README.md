@@ -4,6 +4,7 @@
 
 | 组件 | 交付材料与用途 |
 |---|---|
+| 电脑串流 | [Moonlight、ShieldControllerExtensions、音视频及网络依赖](moonlight/README.md) |
 | libadb-android 3.1.1 | 冻结项目采用上游的 Apache-2.0 许可选项，保留 BSD-3-Clause、MIT 等原始来源段落。逐件清单登记 19 个上游文件，16 个保持原样，3 个在源文件首行声明本地修改。改动涉及 AdbConnection、PairingConnectionCtx 和 SslUtils。[本地修改与摘要](libadb-provenance.tsv) · [工程源文件](../app/libs/libadb-src) · [上游提交](https://github.com/MuntashirAkon/libadb-android/tree/c849886ebc6d48e7b46d967e78a6bb65c90c3b74) |
 | SPAKE2 Android 2.2.1 | 交付无线配对的 Java 绑定、JNI、C 实现、头文件、配置和库级构建说明。LGPLv3、GPLv3 及 C 部分的 LGPL-2.1-or-later、ISC、MIT、Apache-2.0 和公有领域来源声明随附。[源码](spake2) · [重链接及交付范围](RELINK.md) · [许可](notices/licenses) |
 | Conscrypt Android 2.5.3 | Android AAR 含 BoringSSL 与 NDK C++ 运行库等。提供 Apache 许可、上游 NOTICE 和十份原生及衍生代码声明。[原始声明](notices/licenses/conscrypt) · [上游版本](https://github.com/google/conscrypt/tree/2.5.3) |

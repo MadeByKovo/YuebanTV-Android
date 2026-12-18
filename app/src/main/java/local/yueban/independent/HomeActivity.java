@@ -27,6 +27,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         return projected==null?super.getCurrentFocus():projected.getWindow().getCurrentFocus();
     }
     void project(CoverTv next){
+        if(projected!=null)projected.dismissQuick();
         stopAerial();
         if(next!=null && projected==null)setContentView(new FrameLayout(this));
         projected=next;
@@ -48,9 +49,14 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     void coverHome(){
+        if(projected!=null)projected.dismissQuick();
+        // Save before selecting the startup page. The outgoing desktop can
+        // still have the quick button focused until the next layout.
+        saveMaterial();
         history.clear();appsExpanded=false;expanded=false;page=navigationPreferences().startup();
         if(materialSelected())startMaterial();
-        render();
+        else focus.remove(page);
+        renderContent(false);
     }
     void coverAudioOutput(){
         if(projected!=null)go("audio_output");
@@ -361,9 +367,20 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     private void scheduleOutputRefresh(){handler.removeCallbacks(refreshOutput);handler.postDelayed(refreshOutput,120);}
 
-    private void recoverInputFocus(){
+    void recoverInputFocus(){
         if(root==null)return;final FrameLayout frame=root;
-        frame.post(()->{if(root!=frame||!resumed||!hasWindowFocus()||isFinishing()||getCurrentFocus()!=null)return;
+        frame.post(()->{if(root!=frame||!resumed||isFinishing()||isDestroyed()||getCurrentFocus()!=null)return;
+            if(projected!=null){
+                if(!"home".equals(page) || appsExpanded || (materialHome() && !"home".equals(materialPosition.section))
+                        || !frame.isLaidOut() || !frame.isShown()
+                        || frame.getWindowVisibility()!=View.VISIBLE || !projected.isShowing()
+                        || projected.quickRoot()!=null)return;
+                View decor=projected.getWindow().peekDecorView();
+                if(decor!=null && PhoneRemoteInput.televisionWindow(decor,projected.id,true)==decor)
+                    prepareTvInput(decor);
+                return;
+            }
+            if(!hasWindowFocus())return;
             ArrayList<View> items=frame.getFocusables(View.FOCUS_FORWARD);
             View chosen=frame.findViewWithTag(materialDesktop()!=null ? materialPosition.tag : focus.getOrDefault(page,""));
             if(chosen==null||!chosen.isShown()||!chosen.isFocusable())chosen=items.isEmpty()?null:items.get(0);
@@ -378,7 +395,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private boolean renderedClassicGames;
     private String searchQuery="";
     private ClassicGamesSection classicGames;
-    private boolean browsePage(){return mediaPage() || page.equals("classic")|| page.equals("home")||page.equals("games")||page.equals("library")||page.equals("search");}
+    private boolean browsePage(){return mediaPage() || page.equals("pcstream") || page.equals("classic")|| page.equals("home")||page.equals("games")||page.equals("library")||page.equals("search");}
     private FoldPosture foldPosture;
     private ResponsiveLayout windowLayout;
     private int drawerScrollY, drawerAnchorOffset, drawerRestoredY;
@@ -779,6 +796,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     @Override protected void onResume(){
         super.onResume();
+        EdenExit.returned(this);
         CoverExtension.handoff(this);
         scheduleHandoff();
         if(updateSheet!=null)updateSheet.start();
@@ -812,6 +830,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     @Override protected void onPause(){
+        EdenExit.leaving(this);
         handler.removeCallbacks(coverCheck);
         handler.removeCallbacks(innerCheck);
         if(CoverExtension.supportedDevice(Build.MODEL) && CoverExtension.enabled(this)
@@ -851,6 +870,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     @Override protected void onDestroy() {
         if(systemBars!=null)systemBars.close();
+        if(projected!=null)projected.dismissQuick();
         if(materialQuick!=null)materialQuick.dismiss();
         if (functionSheet != null) functionSheet.dismiss();
         if (updateSheet != null) updateSheet.stop();
@@ -963,6 +983,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
 
     private boolean pageAllowed(String destination) {
         return !NavigationPreferences.isRetiredPage(destination)
+                && (!"pcstream".equals(destination) || navigationPreferences().pages().contains(destination))
                 && !("classic".equals(destination) && !NavigationPreferences.MATERIAL_CLASSICS_ENABLED && materialSelected())
                 && (!PosterMediaSection.owns(destination) || navigationPreferences().pages().contains(PosterMediaSection.PAGE));
     }
@@ -1009,7 +1030,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private String controlImageKey(String path) { return "image:" + path; }
 
     private boolean posterChannel() {
-        return "games".equals(page) || "classic".equals(page)
+        return "pcstream".equals(page) || "games".equals(page) || "classic".equals(page)
                 || PosterMediaSection.PAGE.equals(page) || "library".equals(page);
     }
 
@@ -1575,11 +1596,15 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
 
     private void render(boolean fromTopNavigation) {
         saveMaterial();
+        renderContent(fromTopNavigation);
+    }
+    private void renderContent(boolean fromTopNavigation) {
         materialPalette=null;
         materialControls=null;
         materialBackdrop=null;
         int nextStyle=AppleTvStyle.selected(this);
         if(materialQuick!=null && nextStyle!=AppleTvStyle.CLASSIC)materialQuick.dismiss();
+        if(projected!=null && renderedStyle!=nextStyle)projected.dismissQuick();
         if(renderedStyle>=0 && renderedStyle!=nextStyle){
             history.clear();
             appsExpanded=false;
@@ -1694,8 +1719,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             tint.setBackground(posterStyle.environment());
         }
         immersiveBackdrop = null;
-        if (posterStyle != null && (page.equals("library") || PosterMediaSection.PAGE.equals(page))) {
-            posterStyle.bindChannelSurface(tint, true, page.equals("library"));
+        if (posterStyle != null && (page.equals("pcstream") || page.equals("library") || PosterMediaSection.PAGE.equals(page))) {
+            posterStyle.bindChannelSurface(tint, true, page.equals("library") || page.equals("pcstream"));
         }
         if (posterStyle != null && (page.equals("games") || page.equals("classic"))) {
             posterStyle.bindGallerySurface(tint);
@@ -2473,7 +2498,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private boolean hdmiBrowseLayout() {
         return renderedMonitor && layout().width > layout().height
                 && (page.equals("home") || page.equals("games") || page.equals("classic")
-                        || page.equals("library") || mediaPage());
+                        || page.equals("pcstream") || page.equals("library") || mediaPage());
     }
 
     private boolean cartridgeNavigation(){
@@ -2620,13 +2645,15 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private void showQuickPanel() { showQuickPanel(null); }
     private Dialog materialQuick;
     private void showQuickPanel(String target) {
+        CoverTv tv=projected;
+        if(tv!=null && (!tv.isShowing() || !tv.getDisplay().isValid() || tv.quickRoot()!=null))return;
         MaterialStyle material=materialPalette;
         if(material!=null && materialQuick!=null)return;
-        View origin=material!=null?getCurrentFocus():null;
+        View origin=material!=null || tv!=null?getCurrentFocus():null;
         String section=material==null?null:materialPosition.section;
         MaterialHome owner=materialDesktop();
         AmbientControlGlass.Skin skin = controlGlass();
-        android.app.Dialog dialog = new android.app.Dialog(this);
+        Dialog dialog=tv==null?new Dialog(this):tv.createQuick();
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         ScrollView panel = new ScrollView(this);
         panel.setFocusable(false);
@@ -2708,6 +2735,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             support.requestFocus();
             dialog.hide();
             restoreSupportPanel = () -> {
+                if(tv!=null && !tv.ownsQuick(dialog))return;
                 dialog.show();
                 support.requestFocusFromTouch();
             };
@@ -2725,7 +2753,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             MaterialPopups.window(window,material);
         }else if (skin == null) GlassMenu.styleWindow(this, window, true, true);
         else GlassMenu.styleControlWindow(this, window, skin);
-        window.getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility());
+        View host=(tv==null?getWindow():tv.getWindow()).getDecorView();
+        window.getDecorView().setSystemUiVisibility(host.getSystemUiVisibility());
         window.setWindowAnimations(motionTime() == 0 || posterStyle != null || (material!=null && MaterialTv.read(this).effect==0) ? 0 : R.style.QuickPanelMotion);
         window.setGravity(Gravity.RIGHT | Gravity.TOP);
         Runnable fit = () -> {
@@ -2757,7 +2786,6 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 v.postOnAnimation(fit);
             }
         };
-        View host = getWindow().getDecorView();
         host.addOnLayoutChangeListener(resize);
         fit.run();
         dialog.setCanceledOnTouchOutside(true);
@@ -2772,25 +2800,51 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 return true;
             });
         }
+        FrameLayout quickHome=root;
         dialog.setOnDismissListener(d -> {
             host.removeOnLayoutChangeListener(resize);
             host.removeCallbacks(fit);
+            if(materialQuick==dialog)materialQuick=null;
+            if(tv!=null){
+                tv.quickClosed(dialog);
+                if(projected!=tv || !resumed || tv.quickRoot()!=null)return;
+                if(material==null){
+                    if(origin!=null && origin.isShown() && origin.getRootView()==host
+                            && getCurrentFocus()==null)origin.requestFocus();
+                    return;
+                }
+            }
             if(material!=null){
-                if(materialQuick==dialog)materialQuick=null;
                 if(owner!=null && owner==materialDesktop() && section.equals(materialPosition.section)
                         && (owner.findFocus()==null || owner.findFocus()==origin)
                         && origin!=null && origin.isShown() && origin.isAttachedToWindow())origin.requestFocus();
                 return;
             }
             View anchor = root.findViewWithTag("nav:settings");
-            if(anchor!=null && anchor.isAttachedToWindow() && !anchor.isInTouchMode()) anchor.requestFocus();
+            if(anchor==null || !anchor.isAttachedToWindow())return;
+            if(!anchor.isInTouchMode())anchor.requestFocus();
+            // A cover tap puts the mirrored poster in touch mode even though
+            // the TV received Back. Restore the same anchor as a physical key.
+            else if(posterStyle!=null && CoverSession.active() && root==quickHome
+                    && resumed && !isFinishing() && !isDestroyed() && projected==null
+                    && ScreenRoute.target(this)==Display.DEFAULT_DISPLAY
+                    && "home".equals(page) && !appsExpanded && anchor.isShown())
+                anchor.requestFocusFromTouch();
         });
         if(target==null){
             first.setFocusedByDefault(true);
             first.setFocusableInTouchMode(true);
             first.requestFocus();
         }
-        dialog.show();
+        try{dialog.show();}
+        catch(WindowManager.InvalidDisplayException | WindowManager.BadTokenException unavailable){
+            if(tv==null)throw unavailable;
+            host.removeOnLayoutChangeListener(resize);
+            host.removeCallbacks(fit);
+            if(materialQuick==dialog)materialQuick=null;
+            tv.dismissQuick();
+            return;
+        }
         if (posterMotion != null) posterMotion.shift(content,true,posterStyle.tokens.px(AmbientTokens.SIDE_SHIFT),0,
                 AmbientTokens.Motion.LAYER_IN.ms,null);
         if (target!=null){
@@ -2892,6 +2946,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         tile.setGravity(Gravity.CENTER_VERTICAL);
         tile.setPadding(dp(6), dp(3), dp(6), dp(3));
         tile.setFocusable(true);
+        // The cover touch pad can leave the TV in touch mode between keys.
+        if(dialog instanceof Presentation)CoverTv.keepFocus(tile);
         if(materialPalette!=null){
             MaterialPopups.item(tile,materialPalette);
             MaterialPopups.type(tile,16,20);
@@ -3560,6 +3616,13 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             java.util.List<AppCatalog.Entry> mediaApps = new ArrayList<>();
             for (String id : mediaIds()) mediaApps.add(find(id));
             posterMedia().render(body, focusRows, page, focus.getOrDefault(page, ""), mediaApps);
+            return;
+        }
+        if(page.equals("pcstream")){
+            topNavigation();
+            StreamPane pane=new StreamPane(this,null,this::focusStyle,focus.get(page));
+            body.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+            focusRows.addAll(pane.rows);
             return;
         }
         if (posterStyle != null && page.equals("library")) { posterApplications(); return; }

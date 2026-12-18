@@ -100,6 +100,7 @@ final class GameSection {
     private boolean restoringShelf;
     private PendingLaunch pending;
     private int launchGeneration;
+    private long captureStarted;
     private static final long SWITCH_CHECK_MS=3000, QUICK_RETURN_MS=6000;
 
     private static String gameName(GameLibrary.Game game){
@@ -137,6 +138,8 @@ final class GameSection {
     private final Runnable checkLaunch=this::checkPendingLaunch;
     private void submitted(GameLibrary.Game game,String emulator,boolean libraryOnly){
         pending=new PendingLaunch(game,emulator,libraryOnly);
+        if(!libraryOnly && (pending.retro || "Eden".equals(emulator)))
+            GameCoverCapture.begin(game,new DisplayRouter(a).current(),library.uri(game),captureStarted);
         if(pending.retro){
             RetroSession.begin(pending.started,new DisplayRouter(a).current());
             if(PhoneRemoteAccessibility.connected==null)
@@ -156,6 +159,7 @@ final class GameSection {
     }
     private void forgetLaunch(){
         cancelLaunchCheck();
+        GameCoverCapture.stop();
         if(pending.retro)RetroSession.finish();
         pending=null;
         launchReturnFocus="";
@@ -170,11 +174,14 @@ final class GameSection {
             }
             forgetLaunch();
         }
+        GameCoverCapture.stop();
+        captureStarted=android.os.SystemClock.uptimeMillis();
         launchGeneration++;
         return true;
     }
     boolean returnedFromGame(boolean showNotice,boolean home){
         if(pending==null)return false;
+        GameCoverCapture.stop();
         PendingLaunch finished=pending;
         pending=null;
         cancelLaunchCheck();
@@ -1021,7 +1028,9 @@ final class GameSection {
         if(scanning){toast("正在扫描，请稍后再添加目录");return;}
         scanDirectory(uri,true,true);
     }
+    private int viewGeneration;
     void detachViews() {
+        viewGeneration++;
         if(embedded!=null){
             embedded.motion.close();
             embedded=null;
@@ -1290,6 +1299,27 @@ final class GameSection {
     void launch() { launchSelectedFrom(null); }
 
     private void launchSelectedFrom(View source) {
+        if("Switch".equals(selected.platform)){
+            GameLibrary.Game requested=selected;
+            int generation=launchGeneration, page=viewGeneration;
+            if(EdenExit.beforeNext(a,outcome->{
+                if(closed || page!=viewGeneration || generation!=launchGeneration || a.isFinishing() || a.isDestroyed()
+                        || !a.hasWindowFocus() || selected==null || !requested.id.equals(selected.id))return;
+                if(EdenExit.cleared(outcome))launchReady(source);
+                else if("no-normal-exit".equals(outcome))
+                    toast("请从最近任务返回 Eden，保存并退出模拟后再启动");
+                else if("unavailable".equals(outcome) || outcome.startsWith("no-"))
+                    toast("无法检查 Eden，请确认无线调试或 Shizuku 已连接");
+                else toast("尚未确认上一局安全退出，已保留游戏，请稍后重试");
+            })){
+                toast("正在检查上一局，确认退出后自动启动");
+                return;
+            }
+        }
+        launchReady(source);
+    }
+
+    private void launchReady(View source) {
         if(!beginLaunch(selected))return;
         if(RetroGames.owned(selected.id)){
             openRetro(source,selected);

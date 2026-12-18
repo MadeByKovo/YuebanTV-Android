@@ -79,6 +79,10 @@ final class AmbientControlGlass {
         Wallpaper wallpaper = owner instanceof HomeActivity ? ((HomeActivity) owner).controlWallpaper()
                 : ((PosterSettingsActivity) owner).controlWallpaper();
         intent.putExtra(ENABLED, true);
+        return attachWallpaper(intent, wallpaper);
+    }
+
+    static Intent attachWallpaper(Intent intent, Wallpaper wallpaper) {
         if (wallpaper != null) {
             intent.putExtra(WALLPAPER, wallpaper.image);
             intent.putExtra(LIGHT, wallpaper.adaptive.light);

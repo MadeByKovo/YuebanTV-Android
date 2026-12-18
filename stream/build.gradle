@@ -1,0 +1,17 @@
+plugins { id 'com.android.library' }
+android {
+    namespace 'com.limelight'
+    compileSdk 35
+    defaultConfig {
+        minSdk 26
+        buildConfigField 'boolean', 'ROOT_BUILD', 'false'
+        buildConfigField 'String', 'APPLICATION_ID', '"local.yueban.android"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation fileTree(dir:'libs',include:['*.jar'])
+    compileOnly 'org.bouncycastle:bcprov-jdk15to18:1.81'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
