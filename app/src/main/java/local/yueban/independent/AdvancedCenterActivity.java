@@ -132,17 +132,22 @@ public final class AdvancedCenterActivity extends Activity {
   }catch(Exception invalid){text("可信组件清单不可用；未提供安装操作，其他功能不受影响。",14,0xFFFFD58A);}
  }
  private boolean declaresInstallPermission(){try{String[] permissions=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_PERMISSIONS).requestedPermissions;return permissions!=null&&Arrays.asList(permissions).contains("android.permission.REQUEST_INSTALL_PACKAGES");}catch(Exception e){return false;}}
- private void download(AdvancedComponentCatalog.Release selected){if(busy)return;busy=true;message="正在下载并校验；可返回使用原有功能。";render();final int ticket=++generation;Context app=getApplicationContext();worker.execute(()->{File result=null;String status;try{result=AdvancedComponentInstaller.download(app,selected);status="下载与校验完成，尚未安装。";}catch(Exception e){status="下载或校验未完成，原有功能与数据不受影响。请重新检查后重试。";}File done=result;String note=status;runOnUiThread(()->{if(isDestroyed()||ticket!=generation)return;busy=false;verified=done;message=note;if(visible)render();});});}
+ private void download(AdvancedComponentCatalog.Release selected){if(busy)return;busy=true;message="正在下载并校验；可返回使用原有功能。";render();final int ticket=++generation;Context app=getApplicationContext();
+  Runnable downloadPackage = () -> {File result=null;String status;try{result=AdvancedComponentInstaller.download(app,selected);status="下载与校验完成，尚未安装。";}catch(Exception e){status="下载或校验未完成，原有功能与数据不受影响。请重新检查后重试。";}File done=result;String note=status;runOnUiThread(()->{if(isDestroyed()||ticket!=generation)return;busy=false;verified=done;message=note;if(visible)render();});};
+  worker.execute(downloadPackage);}
  private void install(AdvancedComponentCatalog.Release selected){
   if(busy||verified==null)return;busy=true;message="正在重新校验安装包…";render();File candidate=verified;Context app=getApplicationContext();final int ticket=++generation;
-  worker.execute(()->{Intent intent=null;try{intent=AdvancedComponentInstaller.installIntent(app,selected,candidate);}catch(Exception ignored){}Intent checked=intent;
+  Runnable prepareInstall = () -> {Intent intent=null;try{intent=AdvancedComponentInstaller.installIntent(app,selected,candidate);}catch(Exception ignored){}Intent checked=intent;
    runOnUiThread(()->{if(isDestroyed()||ticket!=generation)return;busy=false;if(!visible){message="已离开安装页面，请返回后重新确认安装。";return;}if(checked==null){message="安装请求未通过校验或授权，当前组件未改变。";render();return;}
     try{startActivityForResult(checked,1401);message="已交给 Android 安装确认；完成或取消后将重新检测实际版本。";}catch(ActivityNotFoundException|SecurityException e){message="系统安装入口不可用，当前组件未改变。";render();}
    });
-  });
+  };
+  worker.execute(prepareInstall);
  }
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==1401){verified=null;message="已返回悦伴；以重新检测到的包版本为准，不以安装窗口结果推断成功。";refresh();}}
- private void refresh(){if(busy||isDestroyed())return;busy=true;final int ticket=++generation;Context app=getApplicationContext();worker.execute(()->{AdvancedComponentStatus.Snapshot next=null;try{next=AdvancedComponentStatus.inspect(app);}catch(RuntimeException ignored){}AdvancedComponentStatus.Snapshot value=next;runOnUiThread(()->{if(isDestroyed()||ticket!=generation)return;busy=false;snapshot=value;if(value==null)message="状态读取失败，请稍后重新检查。未执行安装或配置。";if(visible)render();});});}
+ private void refresh(){if(busy||isDestroyed())return;busy=true;final int ticket=++generation;Context app=getApplicationContext();
+  Runnable inspectStatus = () -> {AdvancedComponentStatus.Snapshot next=null;try{next=AdvancedComponentStatus.inspect(app);}catch(RuntimeException ignored){}AdvancedComponentStatus.Snapshot value=next;runOnUiThread(()->{if(isDestroyed()||ticket!=generation)return;busy=false;snapshot=value;if(value==null)message="状态读取失败，请稍后重新检查。未执行安装或配置。";if(visible)render();});};
+  worker.execute(inspectStatus);}
  private void openControl(){AdvancedComponentStatus.Item current=AdvancedComponentStatus.inspect(this).control;if(!current.canOpen){message="控制身份或兼容性检查未通过，未打开组件。";refresh();return;}launch(new Intent().setComponent(new ComponentName("local.coverpanel","local.coverpanel.ControlCenterActivity")));}
  private void appSettings(String pkg){launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+pkg)));}
  private void launch(Intent intent){try{startActivity(intent);}catch(ActivityNotFoundException|SecurityException e){message="系统未提供此入口，请在系统设置或可信官网手动查看。";render();}}

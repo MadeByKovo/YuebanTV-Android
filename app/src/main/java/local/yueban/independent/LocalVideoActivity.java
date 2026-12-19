@@ -36,7 +36,7 @@ public final class LocalVideoActivity extends Activity {
   loading=true;firstFrame=false;startupAt=SystemClock.elapsedRealtime();startupReadyReported=false;
   preparation.animate().cancel();preparation.setAlpha(1f);preparation.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);
   int run=++generation;
-  worker.execute(()->{
+  Runnable resolveSource = () -> {
    try{
     org.json.JSONObject config = null;
     String address;
@@ -52,7 +52,8 @@ public final class LocalVideoActivity extends Activity {
    }catch(Exception e){main.post(()->{if(active&&run==generation){loading=false;
     failure(id.startsWith("webdav:") ? "无法读取 WebDAV 来源，请检查连接和访问权限。" : MediaFailure.local(e));
    }});}
-  });
+  };
+  worker.execute(resolveSource);
  }
  private static DefaultLoadControl startupLoadControl(){return new DefaultLoadControl.Builder().setBufferDurationsMs(30000,90000,1500,3000).setTargetBufferBytes(128*1024*1024).build();}
 
@@ -60,7 +61,10 @@ public final class LocalVideoActivity extends Activity {
   org.json.JSONObject source = davConfig;
   DataSource.Factory data = source == null ? new DefaultDataSource.Factory(this) : () -> new WebDavDataSource(source);
   player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(data)).setLoadControl(startupLoadControl()).build();player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);view.setPlayer(player);view.requestFocus();
-  player.addListener(new Player.Listener(){public void onPlaybackStateChanged(int state){if(state==Player.STATE_BUFFERING){if(remoteHint!=null)remoteHint.setVisibility(View.GONE);stalls++;waiting=SystemClock.elapsedRealtime();status.setText("正在缓冲…");if(firstFrame)status.setVisibility(View.VISIBLE);}if(state==Player.STATE_READY){if(!startupReadyReported){startupReadyReported=true;trace("STARTUP ready ms="+(SystemClock.elapsedRealtime()-startupAt));}if(waiting>0){waitTotal+=SystemClock.elapsedRealtime()-waiting;waiting=0;}status.setVisibility(View.GONE);if(remoteHint!=null&&view.isControllerFullyVisible()&&firstFrame)remoteHint.setVisibility(View.VISIBLE);if(firstFrame)revealVideo();}if(state==Player.STATE_ENDED){save();offerNext();}}public void onRenderedFirstFrame(){if(!firstFrame){trace("STARTUP first_frame ms="+(SystemClock.elapsedRealtime()-startupAt));String played = id; worker.execute(() -> new LocalVideoLibrary(LocalVideoActivity.this).opened(played));}firstFrame=true;if(player!=null&&player.getPlaybackState()==Player.STATE_READY)revealVideo();}public void onPlayerError(PlaybackException error){trace("ERROR code="+error.getErrorCodeName());failure(source == null ? MediaFailure.local(error) : "WebDAV 播放失败，请检查连接、访问权限和服务器分段读取能力。");}});
+  player.addListener(new Player.Listener(){public void onPlaybackStateChanged(int state){if(state==Player.STATE_BUFFERING){if(remoteHint!=null)remoteHint.setVisibility(View.GONE);stalls++;waiting=SystemClock.elapsedRealtime();status.setText("正在缓冲…");if(firstFrame)status.setVisibility(View.VISIBLE);}if(state==Player.STATE_READY){if(!startupReadyReported){startupReadyReported=true;trace("STARTUP ready ms="+(SystemClock.elapsedRealtime()-startupAt));}if(waiting>0){waitTotal+=SystemClock.elapsedRealtime()-waiting;waiting=0;}status.setVisibility(View.GONE);if(remoteHint!=null&&view.isControllerFullyVisible()&&firstFrame)remoteHint.setVisibility(View.VISIBLE);if(firstFrame)revealVideo();}if(state==Player.STATE_ENDED){save();offerNext();}}public void onRenderedFirstFrame(){if(!firstFrame){trace("STARTUP first_frame ms="+(SystemClock.elapsedRealtime()-startupAt));String played = id;
+    Runnable markOpened = () -> new LocalVideoLibrary(LocalVideoActivity.this).opened(played);
+    worker.execute(markOpened);
+   }firstFrame=true;if(player!=null&&player.getPlaybackState()==Player.STATE_READY)revealVideo();}public void onPlayerError(PlaybackException error){trace("ERROR code="+error.getErrorCodeName());failure(source == null ? MediaFailure.local(error) : "WebDAV 播放失败，请检查连接、访问权限和服务器分段读取能力。");}});
   player.setMediaItem(new MediaItem.Builder().setMediaId(id).setUri(path).build(),position);player.setPlaybackSpeed(PlayerRemoteKeys.validSpeed(getSharedPreferences("media_settings",0).getFloat("playback_speed",1f)));trace("STARTUP prepare ms="+(SystemClock.elapsedRealtime()-startupAt));player.prepare();player.play();try{nativeSession=new NativePlaybackSession(this,player,name,()->{cancelNext();view.showController();});}catch(RuntimeException unavailable){android.util.Log.w("YuebanLocalVideo","Native media session unavailable",unavailable);}main.post(tick);
  }catch(Exception e){failure("无法打开播放地址，请重试。");}}
  private void addQualityControl(){
@@ -100,14 +104,15 @@ public final class LocalVideoActivity extends Activity {
   // For a cold start or an invalidated index, never wait for either store on the player UI.
   int run=generation;
   String video=id;
-  worker.execute(()->{
+  Runnable loadSeries = () -> {
    if(request!=seriesRequest)return;
    if(LocalVideoLibrary.cachedSeries(video)==null)new LocalVideoLibrary(getApplicationContext()).readCatalog();
    main.post(()->{
     if(request!=seriesRequest||run!=generation||!active||isFinishing()||isDestroyed()||!video.equals(id))return;
     ready.accept(findSeries());
    });
-  });
+  };
+  worker.execute(loadSeries);
  }
  private AlertDialog showPanel(AlertDialog.Builder builder,Runnable back,boolean bottom){
   dismissPanel();cancelNext();view.hideController();

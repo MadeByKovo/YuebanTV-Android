@@ -55,8 +55,15 @@ final class PhoneRemoteHost {
     }
 
     static boolean pairedSessionEnabled(Context context) {
-        SharedPreferences pairing = context.getSharedPreferences("phone_remote_pairing", Context.MODE_PRIVATE);
-        return pairing.contains("controller") && pairing.getBoolean("enabled", true);
+        return FeatureRuntime.remoteMode(context) == FeatureRuntime.Mode.BACKGROUND;
+    }
+
+    // Read-only status must not create a host, open a socket or change pairing.
+    static boolean networkRequested() {
+        PhoneRemoteHost host;
+        synchronized (PhoneRemoteHost.class) { host = instance; }
+        if (host == null) return false;
+        synchronized (host) { return host.network != null; }
     }
 
     synchronized void openPairingScreen() {

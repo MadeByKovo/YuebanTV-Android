@@ -10,7 +10,14 @@ public final class HdmiCutout {
         StringBuilder text = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
             String line;
-            while ((line = r.readLine()) != null) text.append(line).append('\n');
+            // Window and layer dumps include every application. Retain only display metadata.
+            boolean windows = "dumpsys".equals(command[0]) && "window".equals(command[1]);
+            boolean layers = "dumpsys".equals(command[0]) && "SurfaceFlinger".equals(command[1]);
+            while ((line = r.readLine()) != null) {
+                if (windows && !line.startsWith("  Display: mDisplayId=") && !line.contains("mDisplayCutout=") && !line.contains("type=navigationBars ")) continue;
+                if (layers && !line.startsWith("RequestedLayerState{Display ")) continue;
+                text.append(line).append('\n');
+            }
         }
         if (process.waitFor() != 0) throw new IOException(command[0] + " failed");
         return text.toString();
@@ -21,31 +28,50 @@ public final class HdmiCutout {
         return "";
     }
 
-    private static String mirroredOutput(String displays) throws Exception {
-        Matcher external = Pattern.compile("(?m)^Display id (\\d+): [^\\n]*state ON,[^\\n]*type EXTERNAL, uniqueId \"local:\\d+\"[^\\n]*connectionToSinkType=[12]\\b").matcher(displays);
+    // Only the physical Samsung mirror of display 0 shares the phone camera inset.
+    // A full-window activity can consume that inset without being letterboxed.
+    static String wiredDisplay(String displays) {
+        if (!Pattern.compile("(?m)^Display id 0: [^\\n]*rotation [13], state ON,[^\\n]*type INTERNAL,").matcher(displays).find()) return null;
+        // Samsung can expose a wired monitor without EDID. Verify its local
+        // identifier against the physical port record before checking MirrorRoot.
+        Matcher external = Pattern.compile("(?m)^Display id (\\d+): [^\\n]*state ON,[^\\n]*type EXTERNAL, uniqueId \"local:(\\d+)\"[^\\n]*"
+                + "(?:connectionToSinkType=[12]\\b|address StablePhysical\\{id=\\2, port=\\d+\\}, deviceProductInfo null,)").matcher(displays);
         if (!external.find()) return null;
         String id = external.group(1);
-        String layers = run("dumpsys","SurfaceFlinger","--list");
+        return external.find() ? null : id;
+    }
+
+    static boolean mirrorsMain(String id, String layers, String windows) {
         Matcher target = Pattern.compile("(?m)^RequestedLayerState\\{Display "+id+" name=\"[^\"]*\"#(\\d+) layerStack="+id+"\\}").matcher(layers);
-        if (!target.find() || !Pattern.compile("(?m)^RequestedLayerState\\{Display 0 name=\"[^\"]*\"#\\d+\\(MirrorRoot\\)#\\d+ parentId="+target.group(1)+"\\}").matcher(layers).find()) return null;
-        String windows = run("dumpsys","window","displays");
-        if (!displayBlock(windows,id).contains("mDisplayCutout=DisplayCutout{insets=Rect(0, 0 - 0, 0)")) return null;
-        return id;
+        if (!target.find() || !Pattern.compile("(?m)^RequestedLayerState\\{Display 0 name=\"[^\"]*\"#\\d+\\(MirrorRoot\\)#\\d+ parentId="+target.group(1)+"\\}").matcher(layers).find()) return false;
+        return displayBlock(windows,id).contains("mDisplayCutout=DisplayCutout{insets=Rect(0, 0 - 0, 0)");
     }
-    private static boolean visibleCameraMargin() throws Exception {
-        String main = displayBlock(run("dumpsys","window","displays"),"0");
-        Matcher edge = Pattern.compile("mDisplayCutout=DisplayCutout\\{insets=Rect\\((\\d+), 0 - (\\d+), 0\\)").matcher(main);
-        if (!edge.find() || ("0".equals(edge.group(1)) && "0".equals(edge.group(2)))) return false;
-        String activities = run("dumpsys","activity","activities");
-        Matcher section = Pattern.compile("(?ms)^Display #0 \\(activities from top to bottom\\):(.*?)(?=^Display #|^  ResumedActivity:|\\z)").matcher(activities);
-        if (!section.find()) return false;
-        String display = section.group(1);
-        Matcher resumed = Pattern.compile("topResumedActivity=(ActivityRecord\\{[^}]+\\})").matcher(display);
-        if (!resumed.find()) return false;
-        String record = resumed.group(1);
-        Matcher history = Pattern.compile("(?ms)^([ ]*)\\* Hist +#\\d+: "+Pattern.quote(record)+"\\s*$(.*?)(?=^\\1\\S|^ *\\* Hist |\\z)").matcher(display);
-        return history.find() && Pattern.compile("(?m)^ *letterboxReason=DISPLAY_CUTOUT\\s*$").matcher(history.group(2)).find();
+
+    // +1 acquire, -1 release our override, 0 leave the display untouched.
+    static int decision(boolean owned, String displays, String layers, String windows) {
+        String id = wiredDisplay(displays);
+        if (id != null && mirrorsMain(id,layers,windows)) {
+            String main = displayBlock(windows,"0");
+            Matcher edge = Pattern.compile("mDisplayCutout=DisplayCutout\\{insets=Rect\\((\\d+), 0 - (\\d+), 0\\)").matcher(main);
+            if (edge.find()) {
+                boolean left = !"0".equals(edge.group(1)), right = !"0".equals(edge.group(2));
+                if (left != right) {
+                    // A hidden navigation source still has a frame and a side.
+                    // Wait for immersive mode before acquiring. Once the inset is
+                    // gone, transient bars must not reconfigure the whole display.
+                    for (String line : main.split("\n")) {
+                        if (line.contains("type=navigationBars ")
+                                && (line.contains("sideHint=LEFT") || line.contains("sideHint=RIGHT"))
+                                && !line.contains(" visible=false ")) return owned ? -1 : 0;
+                    }
+                    return 1;
+                }
+                if (!left) return 0;
+            }
+        }
+        return owned ? -1 : 0;
     }
+
     private static String value(String reply, String name, String format) throws IOException {
         Matcher m = Pattern.compile("(?m)^(?:Physical|Override) "+name+": ("+format+")$").matcher(reply);
         String result = null;
@@ -57,6 +83,8 @@ public final class HdmiCutout {
     private static void applyMode(int mode) throws Exception {
         String[] size = value(run("wm","size"), "size", "[0-9]+x[0-9]+").split("x");
         int density = Integer.parseInt(value(run("wm","density"), "density", "[0-9]+"));
+        if (density <= 0 || Integer.parseInt(size[0]) <= 0 || Integer.parseInt(size[1]) <= 0)
+            throw new IOException("Invalid display metrics");
         Class<?> request = Class.forName("com.samsung.android.view.MultiResolutionChangeRequestInfo");
         Class<?> builder = Class.forName(request.getName() + "$Builder");
         Object settings = builder.getConstructor(int.class).newInstance(0);
@@ -69,22 +97,39 @@ public final class HdmiCutout {
         Object wm = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface",Class.forName("android.os.IBinder")).invoke(null,binder);
         java.lang.reflect.Method change = Class.forName("android.view.IWindowManager").getMethod("setForcedDisplaySizeDensityWithInfo",request);
         Object info = builder.getMethod("build").invoke(settings);
+        // Do not replay an old HDMI canvas over a concurrent size/DPI restoration.
+        if (!value(run("wm","size"), "size", "[0-9]+x[0-9]+").equals(size[0]+"x"+size[1])
+                || !value(run("wm","density"), "density", "[0-9]+").equals(String.valueOf(density)))
+            throw new IOException("Display metrics changed");
         if (mode == 1 && !Files.exists(active)) Files.createFile(active);
         change.invoke(wm,info);
     }
+    private static void release() throws Exception {
+        if (!Files.exists(active)) return;
+        applyMode(0);
+        Files.delete(active);
+    }
+
     public static void main(String[] args) throws Exception {
         if (!"samsung".equalsIgnoreCase(run("getprop","ro.product.manufacturer").trim())) return;
-        for (;;) {
-            try {
-                String mirror = mirroredOutput(run("cmd","display","get-displays"));
-                if (mirror == null && Files.exists(active)) {
-                    applyMode(0);
-                    Files.delete(active);
-                } else if (mirror != null && visibleCameraMargin()) {
+        Path owner = Paths.get(args[0]);
+        Path parent = Paths.get("/proc",args[1]);
+        try {
+            while (Files.exists(owner) && Files.isDirectory(parent)) {
+                String displays = run("cmd","display","get-displays");
+                if (wiredDisplay(displays) == null) break;
+                int action = decision(Files.exists(active), displays,
+                        run("dumpsys","SurfaceFlinger","--list"), run("dumpsys","window","displays"));
+                if (action < 0) release();
+                if (action > 0 && Files.exists(owner) && Files.isDirectory(parent)
+                        && wiredDisplay(displays).equals(wiredDisplay(run("cmd","display","get-displays")))) {
                     applyMode(1);
                 }
-            } catch (Exception e) { System.err.println(e); }
-            Thread.sleep(2000);
+                Thread.sleep(2000);
+            }
+        } finally {
+            // On failure keep the marker. The panel monitor retries even when unplugged.
+            release();
         }
     }
 }

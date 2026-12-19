@@ -20,7 +20,7 @@ final class PosterSettingsHub {
         {"audio-output~声音输出~切换手机、电视或蓝牙设备","volume~媒体音量~调整播放音量或暂停播放","mute~静音~暂时关闭媒体声音","wifi~Wi-Fi网络~连接无线网络","bluetooth~蓝牙设备~连接手柄、遥控器或音箱"},
         {"phone-remote~手机遥控~扫码连接、暂停遥控或解除配对","remote-permission~控制其他应用~管理手机遥控的辅助功能权限","wireless-pairing~无线调试配对~为主机和外接显示功能配对","physical-remote~实体遥控器映射~学习按键，管理已保存的配置","remote-test~遥控按键检查~查看主机收到的按键信号"},
         {"pet-enable~显示桌面宠物~在首页显示法斗","pet-interact~与宠物互动~回到首页抚摸、投喂或玩耍","pet-frequency~活动频率~调整宠物在桌面上的活动频率","pet-position~宠物位置~设置宠物偏好的停留区域","pet-sound~互动音效~互动时播放提示音"},
-        {"storage~手机存储~查看设备的存储空间","system~Android系统设置~打开手机的系统设置","check-update~版本与更新~检查新版本，管理自动检查"},
+        {"storage~手机存储~查看设备的存储空间","system~Android系统设置~打开手机的系统设置","check-update~版本与更新~检查新版本，管理自动检查","feature-management~功能管理~管理按需运行、后台遥控与图片缓存"},
         {"support~支持悦伴~项目主页、分享软件、反馈建议与赞赏"}
     };
     private final MaterialStyle material;

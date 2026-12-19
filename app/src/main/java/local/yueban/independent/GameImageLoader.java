@@ -21,7 +21,15 @@ final class GameImageLoader implements AutoCloseable {
  private static final LruCache<String,Bitmap> MEMORY=new LruCache<String,Bitmap>(24*1024*1024){protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
  // Only the main thread commits results and trims caches. A pressure event
  // invalidates cache writes without discarding the image a live view still needs.
- private static int cacheGeneration;
+ private static volatile int cacheGeneration;
+ // Classic shelves keep their own placeholder identity. Track only their caches, never the host.
+ private static final Set<LruCache<String,Bitmap>> shelves =
+     Collections.newSetFromMap(new WeakHashMap<>());
+ static int shelfRequest(LruCache<String,Bitmap> art) {
+  shelves.add(art);
+  return cacheGeneration;
+ }
+ static boolean currentCache(int token) { return token==cacheGeneration; }
  static void trimMemory(int level) {
   if (trimCache(MEMORY, level)) cacheGeneration++;
  }
@@ -33,22 +41,76 @@ final class GameImageLoader implements AutoCloseable {
   // A view may still display an evicted bitmap. Never recycle it here.
   return true;
  }
- private static void remember(String id, Bitmap image, int generation) {
+ static boolean hasCache(){
+  if(MEMORY.size()!=0)return true;
+  for(LruCache<String,Bitmap> art:shelves)if(art.size()!=0)return true;
+  return false;
+ }
+ static void clearCache(){
+  cacheGeneration++;
+  MEMORY.evictAll();
+  for(LruCache<String,Bitmap> art:shelves)art.evictAll();
+ }
+ // Capture policy before the delayed grid/hero job. Only commits use the main thread.
+ // A folder refresh gets its own identity, so replacing a document cannot reuse an old visit.
+ static final class RetroRequest {
+  private final int generation=cacheGeneration;
+  private final GameImageLoader owner;
+  private final int page;
+  private RetroRequest(GameImageLoader owner){
+   this.owner=owner;
+   page=owner==null?0:owner.pageGeneration;
+  }
+  private boolean active(){
+   return currentCache(generation) && (owner==null || !owner.closed && page==owner.pageGeneration);
+  }
+  Bitmap read(String key,Callable<Bitmap> decode)throws Exception {
+   if(!active())return decode.call();
+   String id="retro/"+key;
+   Bitmap cached=MEMORY.get(id);
+   if(cached!=null && active())return cached;
+   Bitmap result=decode.call();
+   if(result!=null && active()){
+    if(owner==null)store(id,result,generation);
+    else owner.main.post(()->{if(active())owner.remember(id,result,generation);});
+   }
+   return result;
+  }
+ }
+ // Direct synchronous callers can share the same cache on the UI thread.
+ // Background capture probes do not request or populate desktop memory.
+ static RetroRequest directRetro(Context app){
+  if(Looper.myLooper()!=Looper.getMainLooper())return null;
+  return FeatureRuntime.get(app).mode(FeatureRuntime.Feature.GAME_ART_CACHE)==FeatureRuntime.Mode.OFF
+      ? null : new RetroRequest(null);
+ }
+ RetroRequest retroRequest(){
+  return runtime!=null && runtime.mode(FeatureRuntime.Feature.GAME_ART_CACHE)==FeatureRuntime.Mode.OFF
+      ? null : new RetroRequest(this);
+ }
+ private final FeatureRuntime runtime;
+ private void remember(String id, Bitmap image, int generation) {
+  if(runtime!=null && runtime.mode(FeatureRuntime.Feature.GAME_ART_CACHE)==FeatureRuntime.Mode.OFF)return;
+  store(id,image,generation);
+ }
+ private static void store(String id,Bitmap image,int generation){
   if (generation != cacheGeneration || image == null || image.getByteCount() > MEMORY.maxSize()) return;
   try { MEMORY.put(id, image); }
   catch (OutOfMemoryError unavailable) { MEMORY.evictAll(); cacheGeneration++; }
  }
  private final Source source;private final String namespace;
  private final Handler main=new Handler(Looper.getMainLooper());
- private final ExecutorService local=Executors.newFixedThreadPool(2);
+ private final ThreadPoolExecutor local=new ThreadPoolExecutor(2,2,10,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
+ {local.allowCoreThreadTimeOut(true);}
  private final Map<String,List<WeakReference<ImageView>>> pending=new HashMap<>();
  private volatile boolean closed;
  GameImageLoader(Context context) {
   Context app = context.getApplicationContext();
+  runtime = FeatureRuntime.get(app);
   namespace = context.getFilesDir().getAbsolutePath();
   source = key -> openLocal(app, key);
  }
- GameImageLoader(String namespace,Source source){this.namespace=namespace;this.source=source;}
+ GameImageLoader(String namespace,Source source){runtime=null;this.namespace=namespace;this.source=source;}
  static InputStream openLocal(Context context,String key)throws Exception{
   if(key.matches("auto-010[0-9A-F]{13}-(cover|hero)")){
    File file=new File(context.getFilesDir(),"game-metadata-v1/"+key+".jpg");

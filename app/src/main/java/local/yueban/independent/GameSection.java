@@ -99,6 +99,15 @@ final class GameSection {
     private String shelfFilter;
     private boolean restoringShelf;
     private PendingLaunch pending;
+    private GameLaunchButton launchButton;
+    private boolean checkingExit;
+    void bindLaunchButton(GameLaunchButton next){
+        if(launchButton!=null)launchButton.reset();
+        launchButton=next;
+    }
+    private GameLaunchButton buttonFor(GameLibrary.Game game){
+        return launchButton!=null && launchButton.id.equals(game.id)?launchButton:null;
+    }
     private int launchGeneration;
     private long captureStarted;
     private static final long SWITCH_CHECK_MS=3000, QUICK_RETURN_MS=6000;
@@ -155,6 +164,8 @@ final class GameSection {
         toast(stalled.title+"未切换到 "+stalled.emulator+"，请重试或单独打开模拟器检查");
     }
     void cancelLaunchCheck(){
+        checkingExit=false;
+        if(launchButton!=null)launchButton.reset();
         a.getWindow().getDecorView().removeCallbacks(checkLaunch);
     }
     private void forgetLaunch(){
@@ -332,7 +343,8 @@ final class GameSection {
             RetroArtwork art=retroArt;
             if(art!=null){
                 Uri file=Uri.parse(library.uri(game));
-                imageLoader.grid(view,()->art.thumbnail(game.platform,file,game.title));
+                GameImageLoader.RetroRequest request=imageLoader.retroRequest();
+                imageLoader.grid(view,()->art.thumbnail(game.platform,file,game.title,request));
             }
         }
     }
@@ -346,7 +358,8 @@ final class GameSection {
             if(retroArt!=null){
                 RetroArtwork current=retroArt;
                 Uri file=Uri.parse(library.uri(game));
-                imageLoader.retroHero(view,game,()->current.preview(game.platform,file,game.title));
+                GameImageLoader.RetroRequest request=imageLoader.retroRequest();
+                imageLoader.retroHero(view,game,()->current.preview(game.platform,file,game.title,request));
                 return;
             }
         }
@@ -1030,6 +1043,7 @@ final class GameSection {
     }
     private int viewGeneration;
     void detachViews() {
+        bindLaunchButton(null);
         viewGeneration++;
         if(embedded!=null){
             embedded.motion.close();
@@ -1040,6 +1054,8 @@ final class GameSection {
         }else if (background == null) return;
         savePosition();
         imageLoader.detachViews();
+        // Actual page exit only. Paging in the grid does not shrink the working set.
+        GameImageLoader.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
         background = null;
         title = english = meta = play = null;
         shelf = null;
@@ -1300,19 +1316,38 @@ final class GameSection {
 
     private void launchSelectedFrom(View source) {
         if("Switch".equals(selected.platform)){
+            if(checkingExit){
+                toast("正在检查上一局，请稍候");
+                return;
+            }
             GameLibrary.Game requested=selected;
+            GameLaunchButton button=buttonFor(requested);
             int generation=launchGeneration, page=viewGeneration;
             if(EdenExit.beforeNext(a,outcome->{
+                checkingExit=false;
                 if(closed || page!=viewGeneration || generation!=launchGeneration || a.isFinishing() || a.isDestroyed()
-                        || !a.hasWindowFocus() || selected==null || !requested.id.equals(selected.id))return;
-                if(EdenExit.cleared(outcome))launchReady(source);
-                else if("no-normal-exit".equals(outcome))
-                    toast("请从最近任务返回 Eden，保存并退出模拟后再启动");
+                        || !a.hasWindowFocus() || selected==null || !requested.id.equals(selected.id)
+                        || (button!=null && button!=launchButton)){
+                    if(button!=null && button==launchButton)button.reset();
+                    return;
+                }
+                if(EdenExit.cleared(outcome)){
+                    if(button!=null)button.reset();
+                    launchReady(source);
+                    return;
+                }
+                String reason;
+                if("no-normal-exit".equals(outcome))
+                    reason="请从最近任务返回 Eden，保存并退出模拟后再启动";
                 else if("unavailable".equals(outcome) || outcome.startsWith("no-"))
-                    toast("无法检查 Eden，请确认无线调试或 Shizuku 已连接");
-                else toast("尚未确认上一局安全退出，已保留游戏，请稍后重试");
+                    reason="无法检查 Eden，请确认无线调试或 Shizuku 已连接";
+                else reason="尚未确认上一局安全退出，已保留游戏，请稍后重试";
+                if(button!=null)button.retry(reason);
+                toast(reason);
             })){
-                toast("正在检查上一局，确认退出后自动启动");
+                checkingExit=true;
+                if(button!=null)button.loading(true);
+                else toast("正在检查上一局，确认退出后自动启动");
                 return;
             }
         }
@@ -1321,6 +1356,17 @@ final class GameSection {
 
     private void launchReady(View source) {
         if(!beginLaunch(selected))return;
+        GameLaunchButton button=buttonFor(selected);
+        if(button!=null)button.loading(false);
+        try{
+            openSelected(source);
+        }finally{
+            // Only submitted launches keep their feedback until pause or the existing stall check.
+            if(button!=null && pending==null)button.reset();
+        }
+    }
+
+    private void openSelected(View source) {
         if(RetroGames.owned(selected.id)){
             openRetro(source,selected);
             return;

@@ -73,18 +73,19 @@ public class PosterHubTest {
  }
  @Test public void directory()throws Exception{
   go("settings_all");assertEquals("settings",field("page"));assertNotNull(field("settingsHub"));
-  int total=0;
+  int total=0,added=0;
   for(int i=0;i<8;i++){
    category(i);key(22);assertTrue(focused(),focused().startsWith("setting:"));
    if(i==2||i==4||i==7)shot("Group-"+i,1920,1080);
    for(String line:PosterSettingsHub.ROWS[i]){
-    String id=line.split("~")[0];total++;
+    String id=line.split("~")[0];
+    if(id.equals("feature-management")){assertEquals(6,i);added++;}else total++;
     if(id.equals("mirror")&&DeviceCapabilities.presentationDisplay(activity)==null)continue;
     assertNotNull(id,tag("setting:"+id));
    }
    key(21);assertEquals("settings:category:"+i,focused());
   }
-  assertEquals(36,total);
+  assertEquals(36,total);assertEquals(1,added);
  }
  @Test public void nestedReturn()throws Exception{
   go("settings");key(22);key(20);key(20);key(20);assertEquals("setting:apps",focused());
@@ -580,5 +581,50 @@ public class PosterHubTest {
    bitmap.recycle();
   }
   assertTrue(colors.size()>=5);
+ }
+ @Test public void wallpaperQualityFromBothSettingsKeepsSource()throws Exception{
+  assertEquals(WallpaperMode.ORIGINAL,WallpaperMode.current(activity));
+  android.content.SharedPreferences prefs=activity.getSharedPreferences("home_scenes",0);
+  prefs.edit().putString("uploaded_video","selected.mp4").putBoolean("aerial",false).apply();
+  go("settings");category(1);selectRow(1,"wallpaper");
+  row("动态壁纸模式");assertEquals(0,popup().getListView().getCheckedItemPosition());
+  assertEquals(3,popup().getListView().getCount());item(1);
+  assertEquals(WallpaperMode.BALANCED,WallpaperMode.current(activity));
+  row("动态壁纸模式");assertEquals(1,popup().getListView().getCheckedItemPosition());
+  popup().dismiss();settle();assertEquals(WallpaperMode.BALANCED,WallpaperMode.current(activity));
+  go("background");row("动态壁纸模式");item(2);
+  assertEquals(WallpaperMode.STILL,WallpaperMode.current(activity));
+  assertFalse(VideoWallpapers.dynamic(activity));
+  assertEquals("selected.mp4",prefs.getString("uploaded_video",""));
+  row("动态壁纸模式");item(0);assertEquals(WallpaperMode.ORIGINAL,WallpaperMode.current(activity));
+ }
+ @Test public void balancedPreservesAspectAndDoesNotUpscale(){
+  assertEquals(new android.util.Size(1920,1080),WallpaperMode.target(3840,2160));
+  assertEquals(new android.util.Size(1080,1920),WallpaperMode.target(2160,3840));
+  assertEquals(new android.util.Size(1440,1080),WallpaperMode.target(2048,1536));
+  assertEquals(new android.util.Size(1920,800),WallpaperMode.target(3840,1600));
+  assertEquals(new android.util.Size(1280,720),WallpaperMode.target(1280,720));
+  assertEquals(new android.util.Size(1920,1080),WallpaperMode.target(1920,1080));
+ }
+ @Test public void invalidWallpaperModeDefaultsToOriginalAndCacheTracksReplacement()throws Exception{
+  activity.getSharedPreferences("home_scenes",0).edit().putString("wallpaper_quality","unknown").apply();
+  assertEquals(WallpaperMode.ORIGINAL,WallpaperMode.current(activity));
+  java.io.File file=java.io.File.createTempFile("test",".mp4",activity.getCacheDir());
+  android.net.Uri uri=android.net.Uri.fromFile(file);
+  String stamp=WallpaperMode.key(uri);
+  try(java.io.FileOutputStream stream=new java.io.FileOutputStream(file)){stream.write(1);}
+  assertNotEquals(stamp,WallpaperMode.key(uri));
+  assertEquals(WallpaperMode.key(uri),WallpaperMode.key(uri));
+ }
+ @Test public void stillModeNeverActivatesStaticOrDeletedVideo()throws Exception{
+  java.io.File file=new java.io.File(VideoWallpapers.directory(activity),"mode.mp4");
+  assertTrue(file.createNewFile());
+  WallpaperMode.STILL.select(activity);
+  assertEquals(VideoWallpapers.Selection.CHANGED,VideoWallpapers.selectVideo(activity,file));
+  go("settings");category(1);assertEquals("静态首帧",badge("wallpaper"));
+  assertEquals(VideoWallpapers.Removal.CURRENT,VideoWallpapers.remove(activity,file));
+  assertFalse(VideoWallpapers.dynamic(activity));
+  assertNull(VideoWallpapers.current(activity));
+  assertEquals(WallpaperMode.STILL,WallpaperMode.current(activity));
  }
 }

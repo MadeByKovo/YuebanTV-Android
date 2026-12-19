@@ -9,6 +9,11 @@ import java.util.*;
 
 /** Wraps app windows only; no global key injection or changes to control components. */
 public final class RemoteInput extends Application implements com.limelight.utils.BrowserDialogStyle {
+ private FeatureRuntime features;
+ FeatureRuntime features(){
+  if(features==null)features=new FeatureRuntime(this);
+  return features;
+ }
  @Override public void styleBrowserDialog(Activity owner,AlertDialog dialog){
   StreamWindow.dialog(owner,dialog);
   install(dialog.getWindow());

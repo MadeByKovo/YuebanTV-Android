@@ -26,9 +26,8 @@ final class RetroArtwork {
     };
     private Map<Integer,String> database;
     private final LruCache<String,String> verified=new LruCache<>(512);
-    private final LruCache<Uri,Bitmap> recent=new LruCache<Uri,Bitmap>(8*1024*1024){
-        @Override protected int sizeOf(Uri key,Bitmap value){return value.getByteCount();}
-    };
+    private static final java.util.concurrent.atomic.AtomicLong visits=new java.util.concurrent.atomic.AtomicLong();
+    private final long visit=visits.incrementAndGet();
     RetroArtwork(Context c,Uri root){context=c.getApplicationContext();folder=root;}
     static Uri initial(){
         return DocumentsContract.buildTreeDocumentUri(STORAGE,"primary:RetroArch/thumbnails");
@@ -208,13 +207,7 @@ final class RetroArtwork {
         verified.put(identity,result);
         return result;
     }
-    private final LruCache<Uri,Bitmap> thumbs=new LruCache<Uri,Bitmap>(6*1024*1024){
-        @Override protected int sizeOf(Uri key,Bitmap value){return value.getByteCount();}
-    };
     private Bitmap decode(Uri uri,boolean small)throws IOException{
-        LruCache<Uri,Bitmap> recent=small?thumbs:this.recent;
-        Bitmap previous=recent.get(uri);
-        if(previous!=null)return previous;
         try(InputStream stream=context.getContentResolver().openInputStream(uri)){
             if(stream==null)return null;
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -230,19 +223,23 @@ final class RetroArtwork {
             if(opts.outWidth<=0||opts.outHeight<=0||(long)opts.outWidth*opts.outHeight>32000000L)return null;
             opts.inJustDecodeBounds=false;opts.inSampleSize=1;
             while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>(small?384:1280))opts.inSampleSize*=2;
-            Bitmap result=android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,opts);
-            if(result!=null)recent.put(uri,result);
-            return result;
+            return android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,opts);
         }
     }
     // All file access stays on image workers, serialized per visit.
+    synchronized Bitmap preview(String platform,Uri file,String title,GameImageLoader.RetroRequest cache)throws Exception{
+        return lookup(platform,file,title,false,cache);
+    }
     synchronized Bitmap preview(String platform,Uri file,String title)throws Exception{
-        return lookup(platform,file,title,false);
+        return lookup(platform,file,title,false,GameImageLoader.directRetro(context));
     }
     synchronized Bitmap thumbnail(String platform,Uri file,String title)throws Exception{
-        return lookup(platform,file,title,true);
+        return lookup(platform,file,title,true,GameImageLoader.directRetro(context));
     }
-    private Bitmap lookup(String platform,Uri file,String title,boolean small)throws Exception{
+    synchronized Bitmap thumbnail(String platform,Uri file,String title,GameImageLoader.RetroRequest cache)throws Exception{
+        return lookup(platform,file,title,true,cache);
+    }
+    private Bitmap lookup(String platform,Uri file,String title,boolean small,GameImageLoader.RetroRequest cache)throws Exception{
         String path=RetroGames.relative(file);
         if(path==null||system(platform).isEmpty()||!folder.equals(stored(context))||!granted(context,folder))return null;
         Index index=indexes.get(platform);
@@ -261,7 +258,8 @@ final class RetroArtwork {
         for(Uri image:index.candidates(platform,key,raw.substring(0,dot),title)){
             if(!folder.equals(stored(context)))return null;
             try{
-                Bitmap result=decode(image,small);
+                Bitmap result=cache==null ? decode(image,small)
+                    : cache.read(visit+(small?"/thumb/":"/hero/")+image,()->decode(image,small));
                 if(result!=null)return folder.equals(stored(context))?result:null;
             }catch(IOException|RuntimeException broken){ /* Try the next local image. */ }
         }

@@ -495,7 +495,9 @@ final class ClassicGamesSection {
             paint.setColor(0xffef7151);canvas.drawCircle(95,49,5,paint);canvas.drawCircle(106,42,5,paint);
         }
         target.setTag(key);
-        Bitmap cached=art.get(key);
+        int epoch=GameImageLoader.shelfRequest(art);
+        boolean cache=FeatureRuntime.get(activity).mode(FeatureRuntime.Feature.GAME_ART_CACHE)!=FeatureRuntime.Mode.OFF;
+        Bitmap cached=cache?art.get(key):null;
         if(cached!=null || key.isEmpty() || key.startsWith("local:")){
             displayArt(target,cached,neutral);
             return;
@@ -534,7 +536,8 @@ final class ClassicGamesSection {
                 if (listeners == null) return;
                 // A transient allocation failure must not cache a missing cover.
                 if (outOfMemory) trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
-                else if (generation == cacheGeneration) art.put(key,result);
+                else if (cache && generation == cacheGeneration && GameImageLoader.currentCache(epoch))
+                    art.put(key,result);
                 for(Consumer<Bitmap> listener:listeners)listener.accept(result);
             });
         });

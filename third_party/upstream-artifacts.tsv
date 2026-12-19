@@ -27,7 +27,7 @@ com.squareup.okio:okio:3.6.0	8e63292e5c53bb93c4a6b0c213e79f15990fed250c1340f1c34
 dev.rikka.shizuku:aidl:13.1.5	33fe7191cdd69fcb66d649264f3b0c47acb2f3d6343afc05b98dbbff6f221963	https://repo.maven.apache.org/maven2/dev/rikka/shizuku/aidl/13.1.5/aidl-13.1.5.aar
 dev.rikka.shizuku:api:13.1.5	4def9bde498ef8626614c2fc5db9af4749c86f16f6c33e3f5658d35e70bab59b	https://repo.maven.apache.org/maven2/dev/rikka/shizuku/api/13.1.5/api-13.1.5.aar
 dev.rikka.shizuku:shared:13.1.5	4659642c9339be0a26e9c65bb8648f7ad6d8f4a465f557993ccbc78802381635	https://repo.maven.apache.org/maven2/dev/rikka/shizuku/shared/13.1.5/shared-13.1.5.aar
-org.bouncycastle:bcprov-jdk15to18:1.81	0ef9c4d9536719aaa1c92a7c694d87981fa9d4d64dd9479cc322a08aebbc651e	https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15to18/1.81/bcprov-jdk15to18-1.81.jar
+org.bouncycastle:bcprov-jdk15to18:1.87	0f1ae1e90adbdf1804f53c5bd3b5e43085ae367c0bd82f1035911a810d9e796d	https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15to18/1.87/bcprov-jdk15to18-1.87.jar
 org.conscrypt:conscrypt-android:2.5.3	551ae4e301c571760d1791e647db6ed1dcb10d34dcae7aa12b67f220f2ce98d1	https://repo.maven.apache.org/maven2/org/conscrypt/conscrypt-android/2.5.3/conscrypt-android-2.5.3.aar
 org.jetbrains.kotlin:kotlin-stdlib-common:1.9.10	cde3341ba18a2ba262b0b7cf6c55b20c90e8d434e42c9a13e6a3f770db965a88	https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar
 org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10	ac6361bf9ad1ed382c2103d9712c47cdec166232b4903ed596e8876b0681c9b7	https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.10/kotlin-stdlib-jdk7-1.9.10.jar

@@ -62,6 +62,7 @@ final class HomeWallpaperController {
 
     String summary(boolean playbackAllowed) {
         if (!videoSelected()) return store.background().isEmpty() ? "内置背景" : "固定图片";
+        if (WallpaperMode.current(activity) == WallpaperMode.STILL) return "静态首帧";
         if (store.reduceMotion()) return "视频已暂停";
         return playbackAllowed ? "动态视频" : "横屏播放视频";
     }
@@ -159,6 +160,22 @@ final class HomeWallpaperController {
                     if (result == BackgroundLibrary.Removal.DONE || result == BackgroundLibrary.Removal.MISSING
                             || result == BackgroundLibrary.Removal.RESTORE_UNCONFIRMED) activity.onBackPressed();
                 }).show();
+    }
+
+    void chooseMode() {
+        WallpaperMode[] modes = WallpaperMode.values();
+        String[] titles = new String[modes.length];
+        for (int i=0; i<modes.length; i++) titles[i] = modes[i].label + " · " + modes[i].detail;
+        SettingsUi.quickDialog(activity, true).setTitle("动态壁纸模式")
+                .setSingleChoiceItems(titles, WallpaperMode.current(activity).ordinal(), (dialog,index) -> {
+                    dialog.dismiss();
+                    if (!active() || modes[index] == WallpaperMode.current(activity)) return;
+                    modes[index].select(activity);
+                    listener.videoChanged(true);
+                    if (!videoSelected()) toast.accept("已保存，选择动态视频后生效");
+                    else if (store.reduceMotion() && modes[index] != WallpaperMode.STILL)
+                        toast.accept("关闭「减少动态效果」后可播放视频");
+                }).setNegativeButton("返回", null).show();
     }
 
     void chooseVideo(boolean fromHub) {

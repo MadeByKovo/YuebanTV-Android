@@ -12,6 +12,6 @@ android {
 }
 dependencies {
     implementation fileTree(dir:'libs',include:['*.jar'])
-    compileOnly 'org.bouncycastle:bcprov-jdk15to18:1.81'
+    compileOnly 'org.bouncycastle:bcprov-jdk15to18:1.87'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

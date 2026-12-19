@@ -39,7 +39,7 @@ public class EdenExitTest {
         String ids="14802 : 2417", state="ready";
         boolean change, restart, paused;
         String gone="gone", remaining="";
-        int saves, reads, kills;
+        int saves, reads, kills, samples;
         public String run(String cmd){
             assertFalse(cmd.contains("force-stop")||cmd.contains("pm clear")||cmd.contains("rm "));
             if(cmd.equals(EdenExit.IDS))return ids;
@@ -48,7 +48,10 @@ public class EdenExitTest {
                 reads++;
                 return paused || restart && reads>1?"":EVENTS.replace("1797573281.701",epoch(back-451)).replace("1797573282.847",epoch(back+695)).replace("1797573176.167",epoch(back-105985));
             }
-            if(cmd.equals(EdenExit.SAVES))return (change&&saves++>0?"1":"0").repeat(64)+"  -";
+            if(cmd.equals(EdenExit.SAVES)){
+                samples++;
+                return (change&&saves++>0?"1":"0").repeat(64)+"  -";
+            }
             assertTrue(cmd.startsWith(EdenExit.GUARD.replace("%PID%","14802")
                     .replace("%MIN%",Long.toString((back-8000)/1000))
                     .replace("%MAX%",Long.toString((back+6000)/1000))));
@@ -141,5 +144,135 @@ public class EdenExitTest {
         assertFalse(EdenExit.retryAtBackground("busy",12000));
         for(String s:new String[]{"absent","unconfirmed","save-changed","unknown-save","no-normal-exit","cancelled","busy","unavailable"})
             assertFalse(EdenExit.cleared(s));
+    }
+
+    @Test public void mixedReturnKeepsOriginalAnchor(){
+        long back=EdenExit.exitAnchor(0,1797665489646L);
+        String trace="1797665443.879 24685 24685 I wm_on_resume_called: [183473202,"+ACT+",RESUME_ACTIVITY,23]\n"
+            +"1797665489.533 2881 5755 I wm_finish_activity: [0,183473202,2824,dev.eden.eden_emulator/"+ACT+",app-request]\n"
+            +"1797665490.319 24685 24685 I wm_on_destroy_called: [183473202,"+ACT+",performDestroy,7]";
+        for(long now:new long[]{1797665509694L,1797665923971L,1797666099767L}){
+            assertFalse(EdenExit.normal(trace,1797665380368L,now,24685,2881));
+            back=EdenExit.exitAnchor(back,now);
+            assertTrue(EdenExit.normal(trace,1797665380368L,back,24685,2881));
+            assertTrue(EdenExit.sameGame(trace,1797665380368L,24685));
+        }
+    }
+    // 731N / 216: Eden finished at 20:07:30.053, RetroArch finished at
+    // 20:08:00.406. The second home visit was checked at 20:08:13.508.
+    @Test public void oldEdenExitOnRetroArchReturnWaitsForExplicitCheck()throws Exception{
+        Device d=new Device();
+        long latest=System.currentTimeMillis()-13102;
+        d.back=latest-30353+451; // Device reports finish 451 ms before Eden return.
+        String result=EdenExit.check(d.back-107152,latest,d,()->true);
+        assertEquals("deferred",result);
+        assertFalse(EdenExit.cleared(result));
+        assertEquals(1,d.reads);
+        assertEquals(0,d.samples);
+        assertEquals(0,d.kills);
+    }
+
+    private String visit(Device d,EdenExit.Visit v,boolean explicit){
+        return EdenExit.checkReturn(v,explicit,System.currentTimeMillis(),back->{
+            try{return EdenExit.check(v.start,back,d,()->true,explicit);}
+            catch(Exception e){throw new AssertionError(e);}
+        });
+    }
+
+    @Test public void deferredVisitRechecksOriginalGameOnQueuedClick(){
+        Device d=new Device();
+        long latest=System.currentTimeMillis()-13102;
+        d.back=latest-30353+451;
+        EdenExit.Visit v=new EdenExit.Visit(null,d.back-107152,d.back,latest);
+        assertTrue(v.begin(false));
+        int[] deliveries={0};
+        assertTrue(v.queue(x->{assertEquals("released",x);deliveries[0]++;}));
+        assertFalse(v.queue(x->fail("duplicate")));
+        String idle=visit(d,v,false);
+        assertEquals("deferred",idle);
+        assertTrue(EdenExit.needsExplicitCheck(idle,System.currentTimeMillis()-v.back));
+        assertEquals(0,d.kills);assertEquals(0,d.samples);assertEquals(0,deliveries[0]);
+        v.running=false;
+        assertTrue(v.begin(true));
+        v.complete(visit(d,v,true));
+        assertEquals(1,deliveries[0]);assertEquals(1,d.kills);assertEquals(2,d.samples);
+        assertEquals(d.back,v.back);
+    }
+    @Test public void deferredThenSaveChangesStillBlocks(){
+        Device d=new Device();d.change=true;
+        long latest=System.currentTimeMillis()-14000;
+        d.back=latest-32000;
+        EdenExit.Visit v=new EdenExit.Visit(null,d.back-107152,d.back,latest);
+        assertEquals("deferred",visit(d,v,false));
+        assertEquals("save-changed",visit(d,v,true));
+        assertEquals(2,d.samples);assertEquals(0,d.kills);
+    }
+    @Test public void realExitAfterResumingEdenStillUsesLatestReturn(){
+        Device d=new Device();
+        EdenExit.Visit v=new EdenExit.Visit(null,d.back-107152,d.back-40000,d.back);
+        assertEquals("released",visit(d,v,false));
+        assertEquals(2,d.samples);assertEquals(1,d.kills);
+    }
+    @Test public void pausedOrWrongOwnerDoesNotBecomePriorExit(){
+        Device d=new Device();
+        long latest=System.currentTimeMillis()-14000;
+        d.back=latest-32000;
+        EdenExit.Visit v=new EdenExit.Visit(null,d.back-107152,d.back,latest);
+        d.paused=true;
+        assertEquals("no-normal-exit",visit(d,v,false));
+        assertEquals("no-normal-exit",visit(d,v,true));
+        d.paused=false;d.ids="14803 : 2417";
+        assertEquals("no-normal-exit",visit(d,v,false));
+        assertEquals("no-normal-exit",visit(d,v,true));
+        assertEquals(0,d.samples);assertEquals(0,d.kills);
+    }
+    @Test public void idleDeadlineDoesNotMoveOnMixedReturns(){
+        long back=1797573282152L;
+        EdenExit.Visit v=new EdenExit.Visit(null,back-107152,back,back+15000);
+        assertEquals("busy",EdenExit.checkReturn(v,false,back+30000,x->{assertEquals(back,x);return "busy";}));
+        assertEquals("deferred",EdenExit.checkReturn(v,false,back+30001,x->{assertEquals(v.resumed,x);return "deferred";}));
+        assertEquals("busy",EdenExit.checkReturn(v,true,back+30001,x->{assertEquals(back,x);return "busy";}));
+        assertFalse(EdenExit.cleared("deferred"));
+    }
+
+    @Test public void sameBootRestoresOnlyTimes(){
+        assertTrue(EdenExit.sameSession(8,8,100,0,125));
+        assertTrue(EdenExit.sameSession(8,8,100,105,125));
+        assertFalse(EdenExit.sameSession(8,9,100,105,125));
+        assertFalse(EdenExit.sameSession(-1,-1,100,105,125));
+        assertFalse(EdenExit.sameSession(8,8,0,0,125));
+        assertFalse(EdenExit.sameSession(8,8,100,98,125));
+        assertFalse(EdenExit.sameSession(8,8,100,105,102));
+    }
+    @Test public void lateRequiresSameResume(){
+        long start=1797573175000L;
+        assertTrue(EdenExit.sameGame(EVENTS,start,14802));
+        assertFalse(EdenExit.sameGame(EVENTS,start,12345));
+        assertFalse(EdenExit.sameGame(EVENTS.replaceFirst("2980672","9988732"),start,14802));
+        assertFalse(EdenExit.sameGame(EVENTS,1797573177000L,14802));
+        assertFalse(EdenExit.sameGame(EVENTS.substring(EVENTS.indexOf('\n')+1),start,14802));
+        assertFalse(EdenExit.sameGame(EVENTS.replace("wm_on_resume_called","wm_new_intent"),start,14802));
+    }
+    private static String late(Device d)throws Exception{
+        d.back=System.currentTimeMillis()-600000;
+        return EdenExit.check(d.back-107152,d.back,d,()->true,true);
+    }
+    @Test public void manualLateRevalidates()throws Exception{
+        Device d=new Device();assertEquals("released",late(d));assertEquals(1,d.kills);assertEquals(2,d.reads);
+    }
+    @Test public void latePauseBlocks()throws Exception{
+        Device d=new Device();d.paused=true;assertEquals("no-normal-exit",late(d));assertEquals(0,d.kills);
+    }
+    @Test public void lateSaveChangeBlocks()throws Exception{
+        Device d=new Device();d.change=true;assertEquals("save-changed",late(d));assertEquals(0,d.kills);
+    }
+    @Test public void lateRestartBlocks()throws Exception{
+        Device d=new Device();d.restart=true;assertEquals("cancelled",late(d));assertEquals(0,d.kills);
+    }
+    @Test public void lateActivityBlocks()throws Exception{
+        Device d=new Device();d.state="busy";assertEquals("busy",late(d));assertEquals(0,d.kills);
+    }
+    @Test public void lateStillRequiresDeath()throws Exception{
+        Device d=new Device();d.remaining="14802";assertEquals("unconfirmed",late(d));assertEquals(1,d.kills);
     }
 }

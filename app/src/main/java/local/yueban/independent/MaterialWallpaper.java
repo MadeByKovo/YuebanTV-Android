@@ -194,6 +194,7 @@ final class MaterialWallpaper extends FrameLayout {
                 Drawable result=poster;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
                     if(generation!=requestGeneration||!isAttachedToWindow())return;
+                    if(player!=null && player.hasPoster())return;
                     image.setImageDrawable(result);
                     if(Build.VERSION.SDK_INT>=28 && result instanceof android.graphics.drawable.AnimatedImageDrawable)
                         ((android.graphics.drawable.AnimatedImageDrawable)result).setRepeatCount(android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE);
@@ -201,8 +202,8 @@ final class MaterialWallpaper extends FrameLayout {
                 });
             });
         }
-        if(active&&motion&&source.video!=null&&player==null){
-            player=new AerialWallpaper(getContext(),position);
+        if(active&&(motion||WallpaperMode.current(getContext())==WallpaperMode.STILL)&&source.video!=null&&player==null){
+            player=new AerialWallpaper(getContext(),position,image);
             addView(player,new LayoutParams(-1,-1));
         }else if(!active&&player!=null){
             position=player.stop();removeView(player);player=null;

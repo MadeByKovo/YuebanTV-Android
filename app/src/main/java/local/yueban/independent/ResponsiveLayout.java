@@ -71,7 +71,25 @@ final class ResponsiveLayout {
    android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
    return new Rect(bars.left,bars.top,bars.right,bars.bottom);
   }
-  return obscuredEdges(insets);
+  Rect safe=obscuredEdges(insets);
+  // A mirrored phone can retain a mandatory gesture strip even when the
+  // navigation bar is hidden. Keep the phone fallback until the cutout clears.
+  if(insets!=null && Build.VERSION.SDK_INT>=30 && (safe.left!=0 || safe.right!=0)
+          && owner instanceof HomeActivity && ((HomeActivity)owner).settingsSurface()
+          && owner.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE
+          && !owner.isInMultiWindowMode() && !ScreenRoute.cover(owner)
+          && owner.getWindowManager().getDefaultDisplay().getDisplayId()==android.view.Display.DEFAULT_DISPLAY
+          // Read the same Activity display as the settings header. Application
+          // display inventory can differ while the cover is also active.
+          && DeviceCapabilities.wiredMirror(DeviceCapabilities.settingsMirror(owner))){
+   android.graphics.Insets camera=insets.getInsets(WindowInsets.Type.displayCutout());
+   if(camera.left==0 && camera.right==0){
+    android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
+    safe.left=bars.left;
+    safe.right=bars.right;
+   }
+  }
+  return safe;
  }
 
  static Rect obscuredEdges(WindowInsets insets){

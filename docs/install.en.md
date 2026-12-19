@@ -1,6 +1,6 @@
 # Install and configure Yueban
 
-1. Download `Yueban-203.apk` and `SHA256SUMS` from the [same release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.33). On macOS run `shasum -a 256 Yueban-203.apk` and compare the full digest with the APK entry.
+1. Download `Yueban-217.apk` and `SHA256SUMS` from the [same release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.47). On macOS run `shasum -a 256 Yueban-217.apk` and compare the full digest with the APK entry.
 2. Back up important saves. Install over an older official build with the same package and certificate. If installation fails, keep the app and its data. A separate phone or legacy cover-screen edition uses a different package and does not migrate automatically.
 3. Allow installation from your chosen browser or file manager if prompted. After confirming installation, revoke that permission. Select “直接进入悦伴” to start. You can set up the default launcher, phone remote and game runtimes later.
 

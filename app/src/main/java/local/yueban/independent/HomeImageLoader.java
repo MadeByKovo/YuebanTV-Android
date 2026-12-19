@@ -33,7 +33,22 @@ final class HomeImageLoader {
         this.resumed = resumed;
     }
 
+    // Imported JPEGs have unique, immutable names. Borrow only a still-live binding,
+    // without making an activity, view or full-size wallpaper a cache owner.
+    private java.lang.ref.WeakReference<Bitmap> previous;
+    private String previousPath;
+    private long previousTime,previousBytes;
+    private int trimEpoch;
+    void forgetStill(){
+        previous=null;
+        previousPath=null;
+        trimEpoch++;
+    }
+
     void load(String path, ImageView view, Consumer<Bitmap> sample) {
+        int epoch=trimEpoch;
+        java.lang.ref.WeakReference<Bitmap> candidate=path.equals(previousPath)?previous:null;
+        long oldTime=previousTime,oldBytes=previousBytes;
         int token = generation.getAsInt();
         view.setTag(path);
         worker.execute(() -> {
@@ -42,6 +57,22 @@ final class HomeImageLoader {
             if (Build.VERSION.SDK_INT >= 28 && path.endsWith(".gif")) {
                 loadGif(path, view, token, sample);
             } else {
+                File file=new File(path);
+                boolean owned=path.endsWith(".jpg") && file.getName().matches(
+                        "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\.jpg")
+                        && new File(owner.getFilesDir(),"backgrounds").equals(file.getParentFile());
+                long modified=owned?file.lastModified():0,bytes=owned?file.length():0;
+                Bitmap live=candidate==null?null:candidate.get();
+                if(live!=null && !live.isRecycled() && modified>0 && bytes>0
+                        && modified==oldTime && bytes==oldBytes){
+                    // A stale delivery must never recycle a bitmap another view is drawing.
+                    owner.runOnUiThread(()->{
+                        if(!current(view,path,token))return;
+                        view.setImageBitmap(live);
+                        if(sample!=null)sample.accept(live);
+                    });
+                    return;
+                }
                 Bitmap bitmap;
                 try {
                     bitmap = BitmapFactory.decodeFile(path);
@@ -57,6 +88,12 @@ final class HomeImageLoader {
                     if (!current(view, path, token)) {
                         if (ready != null) ready.recycle();
                         return;
+                    }
+                    if(ready!=null && bytes>0 && modified>0 && epoch==trimEpoch){
+                        previousPath=path;
+                        previousTime=modified;
+                        previousBytes=bytes;
+                        previous=new java.lang.ref.WeakReference<>(ready);
                     }
                     view.setImageBitmap(ready);
                     if (ready != null && sample != null) sample.accept(ready);

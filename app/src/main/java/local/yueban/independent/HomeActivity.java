@@ -1,6 +1,8 @@
 package local.yueban.independent;
 
 import android.app.*;
+import local.yueban.independent.FeatureRuntime.Feature;
+import local.yueban.independent.FeatureRuntime.Mode;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
@@ -229,6 +231,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 if (home == null || home.activityInfo == null || "android".equals(home.activityInfo.packageName)) return "";
                 return getPackageName().equals(home.activityInfo.packageName) ? "悦伴" : "其他桌面";
             }
+            case "feature-management":return (Feature.values().length
+                    +FeatureRuntime.get(this).extensions().definitions().size())+" 项";
             case "storage": {
                 long available = getFilesDir().getUsableSpace();
                 return available > 0 ? "剩余 " + android.text.format.Formatter.formatShortFileSize(this, available) : "";
@@ -294,6 +298,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             case "wireless-pairing":HongguoDisplay.showWirelessPairing(this);break;
             case "physical-remote":openRemoteMapping();break;
             case "remote-test":showKeyCheck();break;
+            case "feature-management":showFeatures();break;
             case "storage":system(Settings.ACTION_INTERNAL_STORAGE_SETTINGS);break;
             case "system":system(Settings.ACTION_SETTINGS);break;
             case "check-update":openUpdates();break;
@@ -578,6 +583,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         return materialPalette;
     }
     void onMaterialSection(String section){
+        if(!"home".equals(section))weather.stopForecast();
         if(flipPet!=null){
             if("home".equals(section))flipPet.attach(root,resumed);
             else flipPet.detach();
@@ -641,7 +647,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         return page.equals("home") && aerialWallpaperAllowed();
     }
     private boolean aerialWallpaperAllowed() {
-        return !ScreenRoute.cover(this) && !store.reduceMotion()
+        return !ScreenRoute.cover(this) && (!store.reduceMotion() || WallpaperMode.current(this)==WallpaperMode.STILL)
                 && layout().width>layout().height
                 && aerialSelected();
     }
@@ -680,7 +686,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         getContentResolver().registerContentObserver(HomeProvider.ROOT,true,settingsObserver);
         getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.USER_ROTATION),false,settingsObserver);
         store=new HomeStore(this);
-        weather = new HomeWeatherController(info(), handler, () -> {
+        weather = new HomeWeatherController(FeatureRuntime.get(this), info(), handler, () -> {
             if (resumed && !isFinishing() && homeOverview != null) homeOverview.refreshIfAttached();
             if(resumed && materialDesktop()!=null)materialDesktop().refreshOverview();
         });
@@ -794,6 +800,24 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         View current=getCurrentFocus();if(current!=null&&current.getTag()!=null)focus.put(page,String.valueOf(current.getTag()));
         render();
     }
+    // Only attached extension pages participate. No list is created on a normal home.
+    private ArrayList<ExtensionPage<?>> extensionPages;
+    private boolean extensionResumed;
+    boolean extensionForeground(){return extensionResumed;}
+    void trackExtensionPage(ExtensionPage<?> page,boolean attach){
+        if(attach){
+            if(extensionPages==null)extensionPages=new ArrayList<>();
+            extensionPages.add(page);
+        }else if(extensionPages!=null){
+            extensionPages.remove(page);
+            if(extensionPages.isEmpty())extensionPages=null;
+        }
+    }
+    private void foregroundExtensions(boolean active){
+        extensionResumed=active;
+        if(extensionPages!=null)
+            for(ExtensionPage<?> child:new ArrayList<>(extensionPages))child.update();
+    }
     @Override protected void onResume(){
         super.onResume();
         EdenExit.returned(this);
@@ -821,6 +845,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             displayDetailsDirty=true;
             scheduleOutputRefresh();
         }else render();
+        foregroundExtensions(true);
         catalog.loadApps(false);
         handler.post(refresh);
         handler.post(this::preparePhoneEdition);
@@ -830,6 +855,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     @Override protected void onPause(){
+        foregroundExtensions(false);
         EdenExit.leaving(this);
         handler.removeCallbacks(coverCheck);
         handler.removeCallbacks(innerCheck);
@@ -848,6 +874,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         openingMirroredChild=false;
         handler.removeCallbacks(updateHubValues);
         stopAerial();
+        weather.stopForecast();
         weather.cancelSearch();
         images.pause();
         handler.removeCallbacks(hideAppsHint);
@@ -863,12 +890,23 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (classicGames != null) classicGames.trimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) trimInactiveWallpapers();
     }
     @Override public void onLowMemory() {
         super.onLowMemory();
         if (classicGames != null) classicGames.trimMemory(TRIM_MEMORY_COMPLETE);
+        trimInactiveWallpapers();
+    }
+    private void trimInactiveWallpapers(){
+        images.forgetStill();
+        // Keep the current palette for dialogs and adaptive video hysteresis.
+        for(String key:controlWallpapers.snapshot().keySet()){
+            if(!key.equals(controlWallpaperKey))controlWallpapers.remove(key);
+        }
     }
     @Override protected void onDestroy() {
+        foregroundExtensions(false);
+        extensionPages=null;
         if(systemBars!=null)systemBars.close();
         if(projected!=null)projected.dismissQuick();
         if(materialQuick!=null)materialQuick.dismiss();
@@ -1245,7 +1283,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         popup.show();
     }
 
-    private boolean settingsSurface(){return !browsePage();}
+    boolean settingsSurface(){return !browsePage();}
     private void focusStyle(View view,String tag){
         view.setId(View.generateViewId());view.setTag(tag);view.setFocusable(true);view.setDefaultFocusHighlightEnabled(false);
         if(projected!=null)CoverTv.keepFocus(view);
@@ -1582,7 +1620,34 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         if (frame != null) aerialPreview = frame;
     }
 
+    static final long GAME_WALLPAPER_GRACE_MS = 1200;
+    private Runnable pendingWallpaperRelease;
+
+    private void cancelWallpaperRelease() {
+        if (pendingWallpaperRelease == null) return;
+        handler.removeCallbacks(pendingWallpaperRelease);
+        pendingWallpaperRelease = null;
+    }
+
+    // The game page already owns a still preview. A redraw must not extend the grace period.
+    private void deferWallpaperRelease() {
+        if (pendingWallpaperRelease != null || aerial == null) return;
+        final AerialWallpaper hidden = aerial;
+        pendingWallpaperRelease = new Runnable() {
+            @Override public void run() {
+                if (pendingWallpaperRelease != this) return;
+                pendingWallpaperRelease = null;
+                if (aerial != hidden || !"games".equals(page) || !resumed
+                        || hidden.getParent() != root) return;
+                stopAerial();
+                root.removeView(hidden);
+            }
+        };
+        handler.postDelayed(pendingWallpaperRelease, GAME_WALLPAPER_GRACE_MS);
+    }
+
     private void stopAerial() {
+        cancelWallpaperRelease();
         if (aerial != null) {
             captureAerialPreview();
             aerialPosition = aerial.stop();
@@ -1650,6 +1715,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             }
             aerial.setFrameVisible(!retainBehindGames);
             aerial.setPlaybackActive(video);
+            if (retainBehindGames) deferWallpaperRelease();
+            else cancelWallpaperRelease();
         } else {
             stopAerial();
         }
@@ -1670,6 +1737,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             classicGames.detachPosterViews();
             if (posterStyle == null) classicGames = null;
         }
+        if (!page.equals("home") || (materialHome() && !"home".equals(materialPosition.section))) weather.stopForecast();
         if (!page.startsWith("settings") && !materialSettingsOpen()) weather.cancelSearch();
         gameToolbarReturn=null;
         rebuilding=true;focusRows.clear();browseScroll=null;inputStatus=null;imageGeneration++;
@@ -1698,7 +1766,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if (aerialPreview != null) wallpaper.setImageBitmap(aerialPreview);
             else paintBackground(store.background());
             if (resumed) {
-                aerial = new AerialWallpaper(this,aerialPosition);
+                aerial = new AerialWallpaper(this,aerialPosition,wallpaper);
                 root.addView(aerial,new FrameLayout.LayoutParams(-1,-1));
             }
         } else if(!materialHome() && (nativeDock() || page.equals("home") || styledPosterPage())){
@@ -1904,6 +1972,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         phoneSetting(rows, "phone-apps", "应用管理", "添加、排序或移除常用应用", () -> go("manage"));
         phoneSetting(rows, "phone-wallpaper", "壁纸", "固定图片与动态视频", () -> go("background"));
         phoneSetting(rows, "phone-overview", "总览信息", "时间、天气与设备信息", this::chooseOverviewInfo);
+        phoneSetting(rows, "phone-features", "功能管理", "按需运行、后台遥控与图片缓存", this::showFeatures);
         phoneSetting(rows, "phone-version", "版本与更新", versionLabel(), this::showPhoneVersion);
         phoneSetting(rows, "support", "支持悦伴", "项目主页、软件分享、反馈与赞赏", this::openSupport);
         restoreFocus();
@@ -1955,6 +2024,99 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         functionSheet=sheet;
         return sheet;
     }
+    private void showFeatures(){
+        if(functionSheet!=null)return;
+        LinearLayout body=sheetBody();
+        SettingsUi.padDialogBody(body);
+        AlertDialog sheet=functionDialog("功能管理",body);
+        FeatureRuntime runtime=FeatureRuntime.get(this);
+        for(Feature f:Feature.values()){
+            TextView row=featureRow(f.key);
+            updateFeatureRow(row,f,runtime.mode(f));
+            row.setOnClickListener(v->{
+                Mode old=runtime.mode(f);
+                if(f==Feature.PHONE_REMOTE && old==Mode.ON_DEMAND){
+                    sheet.dismiss();
+                    openPhonePairing();
+                    return;
+                }
+                if(f==Feature.WEATHER && old==Mode.OFF && info().getString("coords","").isEmpty()){
+                    sheet.dismiss();
+                    chooseWeatherCity(true);
+                    return;
+                }
+                if(f==Feature.PHONE_REMOTE && old==Mode.BACKGROUND){
+                    dialog().setTitle("暂停手机遥控？")
+                            .setMessage("当前手机将断开连接。保留配对，可用触屏或实体遥控器重新开启。")
+                            .setNegativeButton("取消",null)
+                            .setPositiveButton("暂停",(d,i)->{
+                                if(sheet.isShowing() && runtime.mode(f)==Mode.BACKGROUND)
+                                    runtime.setMode(f,Mode.OFF);
+                                updateFeatureRow(row,f,runtime.mode(f));
+                            }).show();
+                    return;
+                }
+                Mode next=old!=Mode.OFF?Mode.OFF:f==Feature.PHONE_REMOTE?Mode.BACKGROUND:Mode.ON_DEMAND;
+                runtime.setMode(f,next);
+                if(f==Feature.WEATHER && next==Mode.OFF)weather.cancelSearch();
+                updateFeatureRow(row,f,runtime.mode(f));
+            });
+            SettingsUi.addDialogRow(body,row);
+        }
+        PageExtensions extensions=runtime.extensions();
+        for(PageExtensions.Definition<?> item:extensions.definitions()){
+            TextView row=featureRow(item.key());
+            updateExtensionRow(row,item,extensions.mode(item));
+            row.setOnClickListener(v->{
+                Mode next=extensions.mode(item)==Mode.OFF?Mode.ON_DEMAND:Mode.OFF;
+                extensions.setMode(item,next);
+                updateExtensionRow(row,item,extensions.mode(item));
+            });
+            SettingsUi.addDialogRow(body,row);
+        }
+        sheet.setOnShowListener(d->body.getChildAt(0).requestFocusFromTouch());
+        sheet.show();
+    }
+
+    private TextView featureRow(String key){
+        TextView row=new TextView(this);
+        row.setTag("feature:"+key);
+        row.setFocusable(true);
+        SettingsUi.button(row);
+        if(materialPalette!=null)MaterialPopups.item(row,materialPalette);
+        return row;
+    }
+    private void updateExtensionRow(TextView row,PageExtensions.Definition<?> item,Mode mode){
+        featureText(row,item.title,mode==Mode.OFF?"已关闭":"按需开启",item.hint);
+    }
+    private void updateFeatureRow(TextView row,Feature f,Mode mode){
+        String title,hint;
+        String status=mode==Mode.OFF?"已关闭":"按需开启";
+        switch(f){
+            case STREAM_DISCOVERY:
+                title="电脑发现";hint="进入串流页时搜索，离开后停止";break;
+            case PHONE_REMOTE:
+                title="手机遥控";
+                if(mode==Mode.ON_DEMAND){status="未配对";hint="打开配对页，扫码连接手机";}
+                else {status=mode==Mode.OFF?"已暂停":"允许后台运行";hint="暂停后断开连接，保留配对记录";}
+                break;
+            case WEATHER:
+                title="总览天气";hint="仅在总览更新，关闭后保留城市";break;
+            case PET:
+                title="桌面宠物";hint="只在总览显示，离开后停止";break;
+            case GAME_ART_CACHE:
+                title="游戏图片缓存";hint="关闭后释放缓存，保留本地图片";break;
+            default:throw new AssertionError(f);
+        }
+        featureText(row,title,status,hint);
+    }
+    private void featureText(TextView row,String title,String status,String hint){
+        String label=title+"　·　"+status;
+        android.text.SpannableString lines=new android.text.SpannableString(label+"\n"+hint);
+        lines.setSpan(new android.text.style.RelativeSizeSpan(0.84f),label.length()+1,lines.length(),0);
+        row.setText(lines);
+    }
+
     private void showKeyCheck(){
         if(functionSheet!=null)return;
         LinearLayout body=sheetBody();
@@ -2119,6 +2281,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             setting(rows,"wifi","Wi-Fi 网络",networkSummary(),()->system(Settings.ACTION_WIFI_SETTINGS));
             setting(rows,"bluetooth","连接手柄 / 音箱","蓝牙配对与管理",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
             android.os.StatFs disk=new android.os.StatFs(getFilesDir().getAbsolutePath());
+            setting(rows,"feature-management","功能管理","按需运行、后台遥控与图片缓存",this::showFeatures);
             setting(rows,"storage","手机存储",android.text.format.Formatter.formatFileSize(this,disk.getAvailableBytes())+" 可用 · 查看容量",()->system(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
             break;
         case 1:
@@ -2296,7 +2459,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         PetSettingsRepository p=flipPet.settings;
         String[] frequencies={"安静","自然","活泼"},positions={"智能避让","优先左侧","优先右侧"};
         switch(id){
-            case "pet-enable": {p.enabled(!p.enabled());refreshSettingsValues();} break;
+            case "pet-enable": {FeatureRuntime.get(this).setMode(FeatureRuntime.Feature.PET,
+                    p.enabled()?FeatureRuntime.Mode.OFF:FeatureRuntime.Mode.ON_DEMAND);refreshSettingsValues();} break;
             case "pet-interact": {
                 if(materialDesktop()!=null){
                     if(!navigationPreferences().pages().contains("home")){toast("请先在首页栏目添加总览");return;}
@@ -3159,7 +3323,9 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         boolean[] checked = new boolean[INFO_KEYS.length];
         for (int i=0;i<checked.length;i++) checked[i]=enabledInfo(INFO_KEYS[i]);
         AlertDialog overview = dialog().setTitle("总览信息").setMultiChoiceItems(INFO_LABELS,checked,(d,i,on)->{
-            info().edit().putBoolean(INFO_KEYS[i],on).apply();
+            if ("weather".equals(INFO_KEYS[i])) FeatureRuntime.get(this).setMode(FeatureRuntime.Feature.WEATHER,
+                    on ? FeatureRuntime.Mode.ON_DEMAND : FeatureRuntime.Mode.OFF);
+            else info().edit().putBoolean(INFO_KEYS[i],on).apply();
         }).setPositiveButton("完成",(d,i)->{
             if (enabledInfo("weather") && info().getString("coords","").isEmpty()) chooseWeatherCity();
         }).setNeutralButton("天气城市",(d,i)->chooseWeatherCity()).show();
@@ -3177,7 +3343,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
 
-    private void chooseWeatherCity() {
+    private void chooseWeatherCity() { chooseWeatherCity(false); }
+    private void chooseWeatherCity(boolean fromFeatures) {
         weather.cancelSearch();
         EditText input = new EditText(this);
         input.setSingleLine(true);
@@ -3193,12 +3360,15 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                     if (!weatherDialogActive()) return;
                     if (results.labels.length == 0) {
                         toast("没有找到城市，可试试拼音");
-                        chooseWeatherCity();
+                        chooseWeatherCity(fromFeatures);
                         return;
                     }
                     dialog().setTitle("选择天气城市").setItems(results.labels, (v, n) -> {
                         weather.choose(results, n);
-                        chooseOverviewInfo();
+                        if(fromFeatures){
+                            FeatureRuntime.get(this).setMode(Feature.WEATHER,Mode.ON_DEMAND);
+                            showFeatures();
+                        }else chooseOverviewInfo();
                     }).setNegativeButton("取消", null).show();
                 }, () -> {
                     if (weatherDialogActive()) toast("城市搜索失败，请检查网络后重试");
@@ -3211,7 +3381,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private String overviewWeather() {
-        return weather.text();
+        return weather.text(resumed);
     }
 
     // After unplugging, a wide phone can have less vertical room than a TV.
@@ -3387,6 +3557,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         layer = layer.getConstantState().newDrawable(getResources()).mutate();
         int side = 96;
         Bitmap bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        Bitmap mark = null;
+        try {
         layer.setBounds(0, 0, side, side);
         layer.draw(new Canvas(bitmap));
         Rect bounds = new Rect(side, side, 0, 0);
@@ -3406,8 +3578,11 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         // Keep the original artwork for empty, dark or solid rectangular foregrounds.
         if (visible < 48 || legible < visible / 3 || visible > side * side * 0.88f)
             return artwork;
-        Bitmap mark = Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width(), bounds.height());
+        mark = Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width(), bounds.height());
         return new android.graphics.drawable.BitmapDrawable(getResources(), mark);
+        } finally {
+            if (bitmap != mark) bitmap.recycle();
+        }
     }
 
     private int cardBackgroundColor(android.graphics.drawable.Drawable art) {
@@ -3455,6 +3630,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 int save = canvas.save();
                 try {
                     canvas.translate(box.left, box.top);
+                    prepareBackground();
                     canvas.drawRect(0, 0, box.width(), side, background);
                     art.setBounds(0, 0, side, side);
                     band(canvas, 0, edge, 0, inset);
@@ -3466,7 +3642,13 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 }
             }
             final Paint background = new Paint();
-            { background.setColor(cardBackgroundColor(art)); }
+            private boolean sampled;
+            private void prepareBackground(){
+                if(!sampled){
+                    background.setColor(cardBackgroundColor(art));
+                    sampled=true;
+                }
+            }
             private void band(Canvas canvas, int start, int end, int left, int right) {
                 if (end <= start) return;
                 int save = canvas.save();
@@ -4026,11 +4208,13 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         boolean hub = page.equals("background:hub");
         String count = store.pictures().size() + (hub ? " 张图片 · 选择、导入或删除" : " 张图片 · 选择或添加");
         row(rows, "固定图片", count, () -> go("gallery"));
+        WallpaperMode quality = WallpaperMode.current(this);
         String description = hub
-                ? (wallpapers.videoSelected() && store.reduceMotion()
+                ? (wallpapers.videoSelected() && store.reduceMotion() && quality!=WallpaperMode.STILL
                     ? "关闭「减少动态效果」后可播放视频" : "选择、本地导入或删除视频")
                 : wallpapers.videoLabel();
         row(rows, "动态视频", description, this::chooseVideoWallpaper);
+        row(rows, "动态壁纸模式", quality.label + " · " + quality.detail, wallpapers::chooseMode);
         row(rows, "扫码上传壁纸", "同一 Wi-Fi 上传图片、GIF 或视频", wallpapers::openUpload);
         if (!hub) row(rows, "系统屏保", "打开系统屏保设置", () -> system(Settings.ACTION_DREAM_SETTINGS));
     }

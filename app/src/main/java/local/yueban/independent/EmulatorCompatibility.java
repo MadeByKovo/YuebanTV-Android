@@ -350,13 +350,13 @@ final class EmulatorCompatibility {
             beforeFile.run();
             boolean eden=EDEN.equals(emulator.rule.packageName);
             long request=System.currentTimeMillis();
-            if(eden)EdenExit.cancel();
+            if(eden)EdenExit.cancel(host);
             try{
                 display.launchPublic(intent,display.current());
             }catch(android.content.ActivityNotFoundException|SecurityException|IllegalStateException|IllegalArgumentException unavailable){
                 failure=launchFailure(unavailable);continue;
             }
-            if(eden)EdenExit.launched(request);
+            if(eden)EdenExit.launched(host,request);
             titleSubmitted.run();
             feedback.accept(Result.FILE,emulator.rule.name);
             return Result.FILE;

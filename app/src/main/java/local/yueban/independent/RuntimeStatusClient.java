@@ -20,7 +20,7 @@ final class RuntimeStatusClient {
   if(!BUSY.compareAndSet(false,true)){reply.complete(null,"上一次状态检查仍未返回，可以直接打开恢复控制");return;}
   Context app=context.getApplicationContext();AtomicBoolean answered=new AtomicBoolean();
   Runnable timeout=()->{if(answered.compareAndSet(false,true))reply.complete(null,"控制状态响应超时");};MAIN.postDelayed(timeout,2500);
-  WORKER.execute(()->{
+  Runnable readStatus = () -> {
    RuntimeSnapshot snapshot=null;String error="";
    try{snapshot=readSnapshot(app);}
    catch(SecurityException denied){error="控制状态身份或访问权限未通过验证";}
@@ -29,7 +29,8 @@ final class RuntimeStatusClient {
    finally{BUSY.set(false);}
    final RuntimeSnapshot result=snapshot;final String message=error;
    MAIN.post(()->{if(answered.compareAndSet(false,true)){MAIN.removeCallbacks(timeout);reply.complete(result,message);}});
-  });
+  };
+  WORKER.execute(readStatus);
  }
  static RuntimeSnapshot readSnapshot(Context context){
   verify(context);
@@ -42,7 +43,7 @@ final class RuntimeStatusClient {
   Context app=context.getApplicationContext();AtomicBoolean answered=new AtomicBoolean();
   long deadline=SystemClock.elapsedRealtime()+2500;
   Runnable timeout=()->{if(answered.compareAndSet(false,true))reply.complete(null,"恢复请求响应超时，请先检查连接状态");};MAIN.postDelayed(timeout,2500);
-  WORKER.execute(()->{
+  Runnable requestRecovery = () -> {
    android.app.PendingIntent bootstrap=null;String error="";
    try{verify(app);Bundle args=new Bundle();args.putLong("deadline",deadline);
     Bundle result=app.getContentResolver().call(Uri.parse("content://"+AUTHORITY),"recover",null,args);
@@ -54,7 +55,8 @@ final class RuntimeStatusClient {
    finally{BUSY.set(false);}
    final android.app.PendingIntent result=bootstrap;final String message=error;
    MAIN.post(()->{if(answered.compareAndSet(false,true)){MAIN.removeCallbacks(timeout);reply.complete(result,message);}});
-  });
+  };
+  WORKER.execute(requestRecovery);
  }
  static void verify(Context c){
   if(Build.VERSION.SDK_INT<28)throw new IllegalArgumentException("Runtime status requires signing identity API");

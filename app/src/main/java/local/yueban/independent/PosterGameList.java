@@ -390,6 +390,7 @@ final class PosterGameList {
     private void select(Line row){
         row.prepare();
         if(row!=active){
+            owner.bindLaunchButton(null);
             if(active!=null)active.setSelected(false);
             active=row;row.setSelected(true);
             catalog.remember((String)row.getTag());
@@ -424,6 +425,7 @@ final class PosterGameList {
             extra.setVisibility(extra.length()==0?View.GONE:View.VISIBLE);
             hint.setText("↑ ↓  选择      ←  操作      →  搜索      确认  打开"
                     +(file?"      长按确认  选项":"")+row.exitHint());
+            if(file)owner.bindLaunchButton(new GameLaunchButton(row.file.id,play,hint,style));
             if(port.initial==null)style.motion.updateHeroText(title,type,extra);
         }
         if(port.initial!=null)port.initial=row;

@@ -100,8 +100,9 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         button(controls, getIntent().getBooleanExtra("welcome", false) ? "直接进入悦伴" : "关闭", this::finish).setId(R.id.pair_close);
         toggle = button(controls, "关闭遥控", () -> {
             boolean enable = !PhoneRemoteHost.pairedSessionEnabled(this);
-            host.setEnabled(enable);
-            if (enable) PhoneRemoteService.resumePairedSession(this);
+            if (!host.paired()) { refresh(); return; }
+            FeatureRuntime.get(this).setMode(FeatureRuntime.Feature.PHONE_REMOTE,
+                    enable ? FeatureRuntime.Mode.BACKGROUND : FeatureRuntime.Mode.OFF);
             refresh();
         });
         forget = button(controls, "解除已有配对", () -> SettingsUi.quickDialog(this,false).setTitle("解除手机配对？")

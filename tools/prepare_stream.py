@@ -11,7 +11,7 @@ pins = json.loads((root / 'distribution/stream-binaries.json').read_text())
 parser = argparse.ArgumentParser()
 parser.add_argument('--jars', type=Path, help='offline JAR directory, otherwise use Maven Central')
 source = parser.add_mutually_exclusive_group(required=True)
-source.add_argument('--apk', type=Path, help='original Yueban 203 APK')
+source.add_argument('--apk', type=Path, help='Yueban 203 APK with the pinned native library')
 source.add_argument('--native', type=Path, help='local NDK rebuild of libmoonlight-core.so')
 args = parser.parse_args()
 if not (root / 'distribution/local-only.json').is_file():

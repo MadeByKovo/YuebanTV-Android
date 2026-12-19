@@ -1,9 +1,9 @@
-# YuebanTV 1.0.5-cover.33 (203)
+# YuebanTV 1.0.5-cover.47 (217)
 
-Stream from a PC running Sunshine on the same network. Open “电脑串流” on Classic or “串流” on Poster, select your PC and enter the PIN on the computer. You can also add a PC manually. Streaming requires ARM64.
+YuebanTV 217 rechecks the previous game session at launch if the background check missed a normal exit. A progress indicator shows when a check is running. Save protection stays active while data is being written or the exit is uncertain.
 
-Streaming settings, PC selection and the app list now use the full HDMI display. On Galaxy Z Flip5, this update improves landscape orientation, home screen focus and cover-screen button feedback when folded.
+HDMI layout changes improve full-screen display and centering in Settings, reduce the left margin and restore phone display settings on disconnect.
 
-Import MOV or MP4 video wallpapers up to 1 GiB each, subject to device codec support. After saving and exiting a game normally, select another title and Yueban will check that the previous session has ended.
+Choose original quality, 1080p playback or a static first frame for video wallpapers. Bouncy Castle is updated to 1.87.
 
-Back up important saves before upgrading. If cover extension 1.1 is already installed, update only the main app.
+Back up important game saves before upgrading. If cover extension 1.1 is already installed, update only the main app.

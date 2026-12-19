@@ -33,6 +33,7 @@ final class StreamPane extends LinearLayout {
     private ComputerManagerService.ComputerManagerBinder manager;
     private Thread waiting;
     private boolean visible;
+    private FeatureRuntime.Use discovery;
 
     StreamPane(HomeActivity activity,MaterialHome home,BiConsumer<View,String> focus,String previous){
         super(activity);
@@ -147,9 +148,15 @@ final class StreamPane extends LinearLayout {
     private void reset(){
         hosts.clear();selected=null;primary=null;
         shelf.removeAllViews();rows.get(1).clear();
-        button(shelf,1,"stream-add","＋ 添加电脑",()->launch(new Intent(activity,AddComputerManually.class)));
+        button(shelf,1,"stream-add","＋ 添加电脑",()->{
+            if(discoveryOff()){showDisabledHint();return;}
+            launch(new Intent(activity,AddComputerManually.class));
+        });
         actions.removeAllViews();rows.get(0).clear();
-        button(actions,0,"stream-retry","重新搜索",()->{disconnect();connect();});
+        button(actions,0,"stream-retry",discoveryOff()?"如何开启":"重新搜索",()->{
+            if(discoveryOff()){showDisabledHint();return;}
+            disconnect();connect();
+        });
         describe();
     }
     private void launch(Intent intent){
@@ -212,7 +219,19 @@ final class StreamPane extends LinearLayout {
         }
         describe();
     }
+    private void showDisabledHint(){
+        describe();
+        Toast.makeText(activity,"请在设置 → 系统与维护 → 功能管理中开启电脑发现",Toast.LENGTH_LONG).show();
+    }
+    private boolean discoveryOff(){
+        return FeatureRuntime.get(activity).mode(FeatureRuntime.Feature.STREAM_DISCOVERY)==FeatureRuntime.Mode.OFF;
+    }
     private void describe(){
+        if(discoveryOff()){
+            title.setText("电脑发现已关闭");
+            state.setText("请到设置的「系统与维护」中打开「功能管理」，开启电脑发现。");
+            return;
+        }
         ComputerDetails pc=hosts.get(selected);
         title.setText(pc==null?"寻找局域网电脑":pc.name);
         state.setText(pc==null?"请在同一网络的电脑上启动 Sunshine，或手动添加电脑。":status(pc));
@@ -227,35 +246,69 @@ final class StreamPane extends LinearLayout {
             for(List<View> row:rows)for(View v:row)if(!rows.get(2).contains(v)||v==rows.get(2).get(0))v.setEnabled(false);
             return;
         }
+        FeatureRuntime.Use use=FeatureRuntime.get(activity).acquire(
+                FeatureRuntime.Feature.STREAM_DISCOVERY,this::releaseDiscovery);
+        if(use==null){describe();return;}
+        discovery=use;
         describe();
         connection=new ServiceConnection(){
             public void onServiceConnected(ComponentName n,IBinder b){
-                if(connection!=this)return;
+                if(!use.active() || connection!=this || b==null || waiting!=null || manager!=null)return;
                 ComputerManagerService.ComputerManagerBinder local=(ComputerManagerService.ComputerManagerBinder)b;
                 waiting=new Thread(()->{
+                    Thread worker=Thread.currentThread();
                     local.waitForReady();
-                    if(Thread.currentThread().isInterrupted())return;
+                    if(!use.active() || Thread.currentThread().isInterrupted())return;
                     activity.runOnUiThread(()->{
-                        if(connection!=this || !visible)return;
+                        if(!use.active() || connection!=this || waiting!=worker || !visible)return;
                         manager=local;waiting=null;
-                        local.startPolling(pc->activity.runOnUiThread(()->{if(connection==this && manager==local)update(pc);}));
+                        local.startPolling(pc->activity.runOnUiThread(()->{if(use.active() && connection==this && manager==local)update(pc);}));
                     });
                 },"stream-view-ready");
                 waiting.start();
             }
             public void onServiceDisconnected(ComponentName n){
-                if(connection==this){manager=null;state.setText("发现服务已断开，请重新搜索");}
+                if(connection!=this)return;
+                if(waiting!=null){waiting.interrupt();waiting=null;}
+                manager=null;
+                state.setText("发现服务已断开，请重新搜索");
+            }
+            @Override public void onBindingDied(ComponentName name){
+                if(connection!=this)return;
+                use.close();
+                state.setText("发现服务已断开，请重新搜索");
+            }
+            @Override public void onNullBinding(ComponentName name){
+                onBindingDied(name);
             }
         };
         try{
             if(activity.bindService(new Intent(activity,ComputerManagerService.class),connection,Context.BIND_AUTO_CREATE))return;
-        }catch(SecurityException ignored){}
-        connection=null;state.setText("发现服务未连接，请重新搜索");
+        }catch(SecurityException ignored){
+        }catch(RuntimeException error){
+            connection=null;
+            use.close();
+            throw error;
+        }
+        connection=null;
+        use.close();
+        state.setText("发现服务未连接，请重新搜索");
     }
     private void disconnect(){
+        if(discovery!=null)discovery.close();
+    }
+    private void releaseDiscovery(){
+        discovery=null;
+        ServiceConnection previous=connection;
+        connection=null;
+        ComputerManagerService.ComputerManagerBinder polling=manager;
+        manager=null;
         if(waiting!=null){waiting.interrupt();waiting=null;}
-        if(manager!=null){manager.stopPolling();manager=null;}
-        if(connection!=null){activity.unbindService(connection);connection=null;}
+        try{
+            if(polling!=null)polling.stopPolling();
+        }finally{
+            if(previous!=null)activity.unbindService(previous);
+        }
     }
     @Override public void onVisibilityAggregated(boolean showing){
         super.onVisibilityAggregated(showing);

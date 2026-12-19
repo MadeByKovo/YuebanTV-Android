@@ -5,12 +5,12 @@ app/src/main/assets/classic-initials.txt	051e2a332640bbf05a2eb31af87ac67ff665d0b
 app/src/main/assets/game-title-index-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/game-title-index-source.txt	41476aa84acd8bc8e0f09f56af0c77c703c2938ca766d5aecf1add7975074a55	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/game-title-index.json	1cf38dd9d01dbfbfbbcd8e4052b0e191fb11f2fc5a3c623b3c5078e6cd78a68a	pending	待独立源码交付或可重建性核签；缺失时禁止制品装配。
-app/src/main/assets/hdmi-cutout.jar	731dc1e8edbc4a5142d97df7d0d7f040c8a5c25b994611401e92c319b83521a3	licensed	Source-built helper. Exact frozen SHA-256 required.
+app/src/main/assets/hdmi-cutout.jar	77dfe74c7b84d84370cf13772c6987b20f97b8ffa6ed25dc368d8e011b4496ea	licensed	Source-built helper. Exact frozen SHA-256 required.
 app/src/main/assets/hdmi-display-wrapper.jar	764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536	licensed	Source-built helper. Exact frozen SHA-256 required.
 app/src/main/assets/hdmi-physical-panel.jar	3c6d5cb07ae5941ff72cfe3d46770eb3ed607c546064d84748d4ba95a18d4ce6	licensed	Source-built helper. Exact frozen SHA-256 required.
 app/src/main/assets/hdmi_density.sh	db7e47972a124225d4a3e47ca6c5c1285b8ec2b939c483d6d367c13dbb6a9dc5	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/hdmi_density_watch.sh	60d4a784a6fa11ca609c4be7f6c83ca29c1bac7ccd1f3ddf2ff15e2a21f5c736	first-party	公开候选逐项核验记录；第一方工程输入。
-app/src/main/assets/hdmi_panel.sh	c572ff0448605a9c9cbe9b451c2de611b44b821a038605e22d1656a724bc96e7	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/hdmi_panel.sh	bc15b0ea518c117f3de4d3832567754c328fff53bf5bbf6e3146610dbef72505	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/hongguo_display.sh	22daeef8f2a163a94adad1c9a34f8e48950e5594c64148456841fd01efd10378	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/licenses/NotoSansSC-OFL.txt	6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/licenses/TitleDB-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。

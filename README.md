@@ -1,24 +1,24 @@
 # YuebanTV · 悦伴
 
-[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.33) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.33/Yueban-203.apk)
+[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.47) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.47/Yueban-217.apk)
 
 Use an Android phone as a living-room launcher. Open apps on a connected TV, organize your own media and games, or pair a second phone as a remote on your home network.
 
-**Android 8.0+ · 1.0.5-cover.33 · build 203 · `local.yueban.android`**
+**Android 8.0+ · 1.0.5-cover.47 · build 217 · `local.yueban.android`**
 
-Install [Yueban-203.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.33/Yueban-203.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.33) carries the same files and is the sole source for in-app updates.
+Install [Yueban-217.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.47/Yueban-217.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.47) carries the same files and is the sole source for in-app updates.
 
-APK SHA-256 `9b5c07dbafd84e153e69ab2af005a9ee970f35b5cdff30cd3517f96ec8249c00`
+APK SHA-256 `b557629c68ae9a68b9f1de396c61ffa831196dcb7cc17bf619136aaeedd10add`
 
-## New in build 203
+## New in build 217
 
-Stream from a PC running Sunshine on the same network. Open “电脑串流” on Classic or “串流” on Poster, select your PC and enter the PIN on the computer. You can also add a PC manually. Streaming requires ARM64.
+YuebanTV 217 rechecks the previous game session at launch if the background check missed a normal exit. A progress indicator shows when a check is running. Save protection stays active while data is being written or the exit is uncertain.
 
-Streaming settings, PC selection and the app list now use the full HDMI display. On Galaxy Z Flip5, this update improves landscape orientation, home screen focus and cover-screen button feedback when folded.
+HDMI layout changes improve full-screen display and centering in Settings, reduce the left margin and restore phone display settings on disconnect.
 
-Import MOV or MP4 video wallpapers up to 1 GiB each, subject to device codec support. After saving and exiting a game normally, select another title and Yueban will check that the previous session has ended.
+Choose original quality, 1080p playback or a static first frame for video wallpapers. Bouncy Castle is updated to 1.87.
 
-Back up important saves before upgrading. If cover extension 1.1 is already installed, update only the main app.
+Back up important game saves before upgrading. If cover extension 1.1 is already installed, update only the main app.
 
 ## Other features
 

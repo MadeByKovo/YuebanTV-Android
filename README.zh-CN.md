@@ -1,18 +1,18 @@
 # 悦伴
 
-[English](README.md) · [GitHub 发行页](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.33) · [CNB 正式发行页](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.33)
+[English](README.md) · [GitHub 发行页](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.47) · [CNB 正式发行页](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.47)
 
 悦伴是开放式家庭娱乐管理平台。你可以在电视界面管理自己的媒体、游戏和运行环境，也可以在信任的家庭局域网内配对手机遥控。第三方应用及运行资源由用户自行选择、合法取得并安装。
 
-**[下载悦伴 1.0.5-cover.33（203）](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.33/Yueban-203.apk)**
+**[下载悦伴 1.0.5-cover.47（217）](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.47/Yueban-217.apk)**
 
-悦伴 203 新增电脑串流。电脑运行 Sunshine，手机和电脑连到同一局域网，在经典桌面选「电脑串流」，或在海报桌面选「串流」。找不到电脑时可以手动添加。配对时，在电脑端输入悦伴显示的 PIN。
+悦伴 217 改进了游戏切换时的退出检查。上一局正常退出后，如果后台没能及时确认，启动下一款游戏时会再次检查。检查期间会显示进度，存档仍在写入或退出状态不明时会继续保护存档。
 
-修复连接 HDMI 后串流设置、选择电脑和应用列表的画面偏移。优化 Galaxy Z Flip5 合盖时的横屏方向、首页焦点和副屏按键反馈。
+改进 HDMI 全屏显示和设置页居中，减少左侧黑边，拔线后自动恢复手机显示设置。
 
-视频壁纸支持 MOV 和 MP4，单个文件最大 1 GiB，需要手机支持对应编码。游戏内存档完成并正常退出后，可以直接选择下一款游戏，悦伴会先检查上一次退出状态。
+动态壁纸新增三种模式。原画保留原始画质，均衡使用 1080P 视频，节能显示静态首帧。安全组件 Bouncy Castle 升级至 1.87。
 
-电脑串流需要 64 位 ARM 环境。建议升级前备份重要存档，已安装副屏扩展 1.1 的用户只需更新主应用。
+建议升级前备份重要存档。已安装副屏扩展 1.1 的用户只需更新主应用。
 
 红果优先使用播放器自带的「全屏观看」。普通打开或按遥控全屏键不会调整手机整体比例。缺少全屏入口时，可在悦伴长按红果图标，选择「红果全屏适配」。手动适配可能重开红果并短暂调整手机画面，启动后会尝试恢复原比例，无需等到选剧。
 
@@ -30,7 +30,7 @@
 
 项目自有及获准按该许可分发的代码使用 Apache License 2.0。各第三方组件、产品标识、赞赏码、游戏数据及游戏美术按各自权利范围使用。
 
-本版 APK 的 SHA-256 为 `9b5c07dbafd84e153e69ab2af005a9ee970f35b5cdff30cd3517f96ec8249c00`。
+本版 APK 的 SHA-256 为 `b557629c68ae9a68b9f1de396c61ffa831196dcb7cc17bf619136aaeedd10add`。
 
 应用内更新继续使用 CNB。GitHub 与 CNB 的同版 APK、源码附件和校验文件完全相同。
 

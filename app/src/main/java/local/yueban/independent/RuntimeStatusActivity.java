@@ -124,7 +124,9 @@ public final class RuntimeStatusActivity extends Activity {
  private String evidenceTime(RuntimeDiagnosis.Item i){long age=SystemClock.elapsedRealtime()-i.sampled;if(i.sampled<0||age<0)return "尚无有效取证时间";String t=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date(System.currentTimeMillis()-age));return t+(age>5000?"（已过期）":"");}
  private void renderDiagnosis(){
   if(overviewSummary==null)return;diagnosis=RuntimeDiagnosis.build(lastSnapshot,SystemClock.elapsedRealtime(),checking,true,controlSelected||controlWasRequired,installed212,lastError);
-  guide.update(ComponentGuide.build(inventory,diagnosis,checking),lastCheckedWall==0?"":"上次检查 "+time());
+  ComponentGuide.Result summary = ComponentGuide.build(inventory,diagnosis,checking);
+  String lastCheck = lastCheckedWall==0 ? "" : "上次检查 "+time();
+  guide.update(summary,lastCheck);
   for(RuntimeDiagnosis.Item i:diagnosis.items){Button b=rows.get(i.id);if(b!=null){b.setText(getString(R.string.diagnosis_row,i.title,stateLabel(i.state),i.summary,i.source,evidenceTime(i)));b.setTextColor(stateColor(i.state));}}
   renderDetail();
  }

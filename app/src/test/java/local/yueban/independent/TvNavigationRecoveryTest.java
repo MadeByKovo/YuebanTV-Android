@@ -890,6 +890,52 @@ public class TvNavigationRecoveryTest {
   assertArrayEquals(destination + " keeps the navigation anchor", expectedLocation, location);
  }
 
+ private AerialWallpaper wallpaper208() throws Exception {
+  AppleTvStyle.select(activity,true);
+  new HomeStore(activity).reduceMotion(false);
+  activity.getSharedPreferences("home_scenes",0).edit().putBoolean("aerial",true).commit();
+  call("render",new Class[]{}); settle();
+  assertTrue(tag("nav:home").performClick()); settle();
+  AerialWallpaper original=(AerialWallpaper)field("aerial"); assertNotNull(original);
+  assertTrue(tag("nav:games").performClick()); settle();
+  assertSame(original,field("aerial"));
+  return original;
+ }
+ @Test public void wallpaper208LongStayReleasesAndResumes() throws Exception {
+  AerialWallpaper original=wallpaper208();
+  Object gameRoot=field("root");
+  Shadows.shadowOf(Looper.getMainLooper()).idleFor(HomeActivity.GAME_WALLPAPER_GRACE_MS+50,TimeUnit.MILLISECONDS);
+  assertNull(field("aerial")); assertNull(original.getParent()); assertNull(field("pendingWallpaperRelease"));
+  assertSame(gameRoot,field("root")); assertEquals("games",field("page"));
+  assertTrue(tag("nav:home").performClick()); settle();
+  assertNotNull(field("aerial")); assertNotSame(original,field("aerial"));
+ }
+ @Test public void wallpaper208QuickReturnCancelsPendingRelease() throws Exception {
+  AerialWallpaper original=wallpaper208();
+  Runnable old=(Runnable)field("pendingWallpaperRelease"); assertNotNull(old);
+  assertTrue(tag("nav:home").performClick()); settle();
+  assertNull(field("pendingWallpaperRelease")); old.run();
+  Shadows.shadowOf(Looper.getMainLooper()).idleFor(1600,TimeUnit.MILLISECONDS);
+  assertSame(original,field("aerial")); assertSame(field("root"),original.getParent());
+ }
+ @Test public void wallpaper208RedrawKeepsDeadlineAndOldTimerCannotStopReplacement() throws Exception {
+  AerialWallpaper original=wallpaper208();
+  Runnable old=(Runnable)field("pendingWallpaperRelease"); assertNotNull(old);
+  call("render",new Class[]{}); settle();
+  assertSame(old,field("pendingWallpaperRelease"));
+  assertTrue(tag("nav:library").performClick()); settle();
+  assertNull(field("pendingWallpaperRelease")); assertNull(field("aerial"));
+  assertTrue(tag("nav:home").performClick()); settle();
+  Object replacement=field("aerial"); assertNotNull(replacement); assertNotSame(original,replacement);
+  old.run(); assertSame(replacement,field("aerial"));
+ }
+ @Test public void wallpaper208StopCancelsDeadlineAndLoadControlIsLocal() throws Exception {
+  wallpaper208(); call("stopAerial",new Class[]{});
+  assertNull(field("pendingWallpaperRelease")); assertNull(field("aerial"));
+  assertEquals(16*1024*1024,AerialWallpaper.READ_AHEAD_BYTES);
+  assertNotSame(AerialWallpaper.wallpaperLoadControl(),AerialWallpaper.wallpaperLoadControl());
+ }
+
  @Test public void posterGameTabPausesAndRetainsTheOverviewVideoSurface() throws Exception {
   AppleTvStyle.select(activity, true);
   new HomeStore(activity).reduceMotion(false);
@@ -1561,6 +1607,73 @@ public class TvNavigationRecoveryTest {
   focus("game:card:local-row");dispatchDpad(21);settle();
   assertEquals("game:play",focused());
   dispatchDpad(20);settle();assertEquals("game:card:local-row",focused());
+ }
+ private int attachSettingsMonitor() throws Exception {
+  int id=org.robolectric.shadows.ShadowDisplayManager.addDisplay("w1920dp-h1080dp-land-mdpi",2);
+  // Robolectric keeps separate Display shadows for Activity and Application.
+  for(android.content.Context context:new android.content.Context[]{activity,activity.getApplicationContext()}){
+   Display display=context.getSystemService(DisplayManager.class).getDisplay(id);
+   Shadows.shadowOf(display).setFlags(Display.FLAG_PRESENTATION);
+   Shadows.shadowOf(display).setName("HDMI");
+   Shadows.shadowOf(display).setState(Display.STATE_ON);
+  }
+  assertTrue(MonitorLayout.wiredOutput(activity));
+  assertTrue(MonitorLayout.enabled(activity));
+  route("settings");
+  assertTrue(activity.settingsSurface());
+  return id;
+ }
+ private android.view.WindowInsets sideInsets(int leftCamera,int rightCamera,int leftBar,int rightBar,boolean reverse){
+  return new android.view.WindowInsets.Builder()
+    .setInsets(android.view.WindowInsets.Type.displayCutout(),android.graphics.Insets.of(leftCamera,0,rightCamera,0))
+    .setInsets(android.view.WindowInsets.Type.navigationBars(),android.graphics.Insets.of(leftBar,0,rightBar,0))
+    .setInsets(android.view.WindowInsets.Type.systemGestures(),android.graphics.Insets.of(reverse?96:0,60,reverse?0:96,0))
+    .build();
+ }
+ @Test @Config(sdk=35)
+ public void hdmiSettingsIgnoreOnlyHiddenSideGestures() throws Exception {
+  int id=attachSettingsMonitor();
+  try {
+   for(boolean reverse:new boolean[]{false,true}){
+    android.view.WindowInsets hidden=sideInsets(0,0,0,0,reverse);
+    assertEquals(new Rect(0,60,0,0),ResponsiveLayout.obscuredEdges(activity,hidden));
+    ((View)field("root")).dispatchApplyWindowInsets(hidden);
+    android.view.ViewGroup.MarginLayoutParams lp=(android.view.ViewGroup.MarginLayoutParams)((View)field("body")).getLayoutParams();
+    assertEquals(lp.leftMargin,lp.rightMargin);
+   }
+  } finally {org.robolectric.shadows.ShadowDisplayManager.removeDisplay(id);}
+  assertEquals(new Rect(0,60,96,0),ResponsiveLayout.obscuredEdges(activity,sideInsets(0,0,0,0,false)));
+ }
+ @Test @Config(sdk=35)
+ public void hdmiSettingsFollowWindowDisplayWhenApplicationDiffers() throws Exception {
+  int id=attachSettingsMonitor();
+  try {
+   Display app=activity.getApplicationContext().getSystemService(DisplayManager.class).getDisplay(id);
+   Shadows.shadowOf(app).setFlags(0);
+   assertFalse(MonitorLayout.wiredOutput(activity));
+   Display window=activity.getSystemService(DisplayManager.class).getDisplay(id);
+   assertTrue(DeviceCapabilities.wiredMirror(DeviceCapabilities.settingsMirror(activity)));
+   android.view.WindowInsets hidden=sideInsets(0,0,0,0,false);
+   assertEquals(new Rect(0,60,0,0),ResponsiveLayout.obscuredEdges(activity,hidden));
+   ((View)field("root")).dispatchApplyWindowInsets(hidden);
+   android.view.ViewGroup.MarginLayoutParams lp=(android.view.ViewGroup.MarginLayoutParams)((View)field("body")).getLayoutParams();
+   assertEquals(0,lp.leftMargin);
+   assertEquals(0,lp.rightMargin);
+   Shadows.shadowOf(window).setState(Display.STATE_OFF);
+   assertEquals(new Rect(0,60,0,0),ResponsiveLayout.obscuredEdges(activity,hidden));
+   Shadows.shadowOf(window).setFlags(0);
+   assertEquals(new Rect(0,60,96,0),ResponsiveLayout.obscuredEdges(activity,hidden));
+  } finally {org.robolectric.shadows.ShadowDisplayManager.removeDisplay(id);}
+ }
+ @Test @Config(sdk=35)
+ public void hdmiSettingsKeepRealBarsAndPhoneFallback() throws Exception {
+  int id=attachSettingsMonitor();
+  try {
+   assertEquals(new Rect(0,60,80,0),ResponsiveLayout.obscuredEdges(activity,sideInsets(0,0,0,80,false)));
+   assertEquals(new Rect(80,60,0,0),ResponsiveLayout.obscuredEdges(activity,sideInsets(0,0,80,0,true)));
+   assertEquals(new Rect(94,60,96,0),ResponsiveLayout.obscuredEdges(activity,sideInsets(94,0,0,0,false)));
+   assertEquals(new Rect(96,60,94,0),ResponsiveLayout.obscuredEdges(activity,sideInsets(0,94,0,0,true)));
+  } finally {org.robolectric.shadows.ShadowDisplayManager.removeDisplay(id);}
  }
  @Test @Config(sdk=35)
  public void posterGameRoutingUsesSafeLandscapeBounds() {

@@ -99,6 +99,10 @@ def apk(path, update_qa=False, internal_release=False):
         issues+=inspect_eden(z,exclude_driver=True)
         names=z.namelist();baseline=set((ROOT/'distribution/baseline-entry-names.txt').read_text().splitlines())
         if len(set(names))!=len(names):issues.append('Duplicate archive path')
+        # bcprov 1.87 no longer ships the three Picnic tables present in 1.81.
+        # Keep the historical inventory intact. Reject reintroduced tables as new entries.
+        baseline -= {f'org/bouncycastle/pqc/crypto/picnic/lowmcL{level}.bin.properties'
+                     for level in (1, 3, 5)}
         new=set(names)-baseline;lost=baseline-set(names)
         if internal_release:
             issues += inspect_internal_dex(z, names, baseline, lost)
@@ -130,6 +134,16 @@ def apk(path, update_qa=False, internal_release=False):
         stream=set((ROOT/'distribution/stream-entries.txt').read_text().splitlines())
         permitted.update(stream)
         issues+=['Missing stream resource '+n for n in sorted(stream-set(names))]
+        # Pin the exact messages from bcprov and bcpkix 1.87.
+        bc_messages = {
+            'org/bouncycastle/pkix/CertPathReviewerMessages.properties': '9b25b70413de5dfb638e40852933d930d0d847432a5ab978c5d22ec9bf2f71a4',
+            'org/bouncycastle/pkix/CertPathReviewerMessages_de.properties': '91080ffd9887e266ac2034a331c2a1e9906eb8b1af37c7c87104350c0c9121da',
+            'org/bouncycastle/x509/CertPathReviewerMessages.properties': '9b25b70413de5dfb638e40852933d930d0d847432a5ab978c5d22ec9bf2f71a4',
+            'org/bouncycastle/x509/CertPathReviewerMessages_de.properties': '91080ffd9887e266ac2034a331c2a1e9906eb8b1af37c7c87104350c0c9121da',
+        }
+        for entry, digest in bc_messages.items():
+            if entry not in names or sha(z.read(entry)) != digest:
+                issues.append('Bouncy Castle resource mismatch ' + entry)
         core='lib/arm64-v8a/libmoonlight-core.so'
         pins=json.loads((ROOT/'distribution/stream-binaries.json').read_text())
         if core in names:

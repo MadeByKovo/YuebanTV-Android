@@ -24,15 +24,18 @@ final class HomeWeatherController {
     private final SharedPreferences info;
     private final Handler main;
     private final Runnable refresh;
-    private final ExecutorService forecastWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService searchWorker = Executors.newSingleThreadExecutor();
+    private final FeatureRuntime runtime;
+    private FeatureRuntime.Use forecastUse;
+    private ExecutorService forecastWorker, searchWorker;
+    private OverviewWeather.Request forecastRequest, searchRequest;
     private volatile int searchGeneration;
     private volatile City pending;
     private City last;
     private long nextTry;
     private boolean closed;
 
-    HomeWeatherController(SharedPreferences info, Handler main, Runnable refresh) {
+    HomeWeatherController(FeatureRuntime runtime, SharedPreferences info, Handler main, Runnable refresh) {
+        this.runtime = runtime;
         this.info = info;
         this.main = main;
         this.refresh = refresh;
@@ -69,25 +72,42 @@ final class HomeWeatherController {
         }
     }
 
-    String text() {
+    String text() { return text(true); }
+
+    // The home can read its existing manual forecast while it is being built.
+    // Visibility controls network refresh; the caller separately controls display.
+    String text(boolean allowRefresh) {
+        if (closed || (allowRefresh && runtime.mode(FeatureRuntime.Feature.WEATHER) == FeatureRuntime.Mode.OFF)) {
+            stopForecast();
+            return "";
+        }
         long now = SystemClock.elapsedRealtime();
         String cached;
         long age;
+        City snapshot;
         synchronized (CITY_LOCK) {
-            if (last == null || !last.matches(info)) {
-                last = new City(info);
-                pending = null;
-                nextTry = 0;
-            }
-            if (last.coords.isEmpty()) return "天气 · 请选择城市";
+            // Take one consistent snapshot, even when the remote changes the city.
+            snapshot = last != null && last.matches(info) ? last : new City(info);
             cached = info.getString("forecast", "");
             age = System.currentTimeMillis() - info.getLong("fetched", 0);
         }
-        if (!closed && (age < 0 || age >= REFRESH) && pending == null && now >= nextTry) {
+        if (snapshot != last) {
+            stopForecast(); // cancellation must run outside CITY_LOCK
+            last = snapshot;
+            nextTry = 0;
+        }
+        if (last.coords.isEmpty()) return "天气 · 请选择城市";
+        if (allowRefresh && (age < 0 || age >= REFRESH) && pending == null && now >= nextTry) {
             City request = last;
+            forecastUse = runtime.acquire(FeatureRuntime.Feature.WEATHER, this::releaseForecast);
+            if (forecastUse == null) return "";
             pending = request;
             nextTry = now + RETRY;
-            forecastWorker.execute(() -> fetch(request));
+            OverviewWeather.Request network = new OverviewWeather.Request();
+            forecastRequest = network;
+            forecastWorker = Executors.newSingleThreadExecutor();
+            forecastWorker.execute(() -> fetch(request, network));
+            forecastWorker.shutdown();
         }
         if (!cached.isEmpty() && age >= 0 && age < EXPIRE) {
             return cached + (age >= REFRESH ? "（上次更新）" : "");
@@ -95,18 +115,36 @@ final class HomeWeatherController {
         return last.name + (pending == null ? " · 天气暂不可用" : " · 正在获取天气");
     }
 
-    private void fetch(City request) {
+    void stopForecast() {
+        if (forecastUse != null) forecastUse.close();
+    }
+
+    private void releaseForecast() {
+        forecastUse = null;
+        if (pending != null) {
+            nextTry = 0;
+            last = null; // an interrupted request must never match a later visit
+        }
+        pending = null;
+        if (forecastWorker != null) forecastWorker.shutdownNow();
+        forecastWorker = null;
+        if (forecastRequest != null) forecastRequest.cancel();
+        forecastRequest = null;
+    }
+
+    private void fetch(City request, OverviewWeather.Request network) {
         if (request != pending) return;
         String value;
         try {
-            value = OverviewWeather.forecast(request.coords, request.name);
+            value = OverviewWeather.forecast(request.coords, request.name, network);
         } catch (Exception offline) {
             value = null;
         }
         String result = value;
         main.post(() -> {
-            if (request != pending) return;
+            if (request != pending || network != forecastRequest) return;
             pending = null;
+            stopForecast();
             synchronized (CITY_LOCK) {
                 if (result != null && request.matches(info)) {
                     info.edit().putString("forecast", result).putLong("fetched", System.currentTimeMillis()).apply();
@@ -134,6 +172,7 @@ final class HomeWeatherController {
         if (closed) return;
         JSONObject hit = results.hits.optJSONObject(index);
         if (saveCity(info, hit.optString("name"), hit.optDouble("latitude"), hit.optDouble("longitude"), false)) {
+            stopForecast();
             last = pending = null;
             nextTry = 0;
         }
@@ -142,11 +181,15 @@ final class HomeWeatherController {
     // A slow automatic refresh must never block a manual city search.
     void search(String query, Consumer<Matches> ready, Runnable failed) {
         if (closed) return;
-        int token = ++searchGeneration;
+        cancelSearch();
+        int token = searchGeneration;
+        OverviewWeather.Request network = new OverviewWeather.Request();
+        searchRequest = network;
+        searchWorker = Executors.newSingleThreadExecutor();
         searchWorker.execute(() -> {
             if (token != searchGeneration) return;
             try {
-                Matches results = new Matches(OverviewWeather.cities(query));
+                Matches results = new Matches(OverviewWeather.cities(query, network));
                 main.post(() -> {
                     if (token == searchGeneration) ready.accept(results);
                 });
@@ -156,17 +199,20 @@ final class HomeWeatherController {
                 });
             }
         });
+        searchWorker.shutdown();
     }
 
     void cancelSearch() {
         searchGeneration++;
+        if (searchWorker != null) searchWorker.shutdownNow();
+        searchWorker = null;
+        if (searchRequest != null) searchRequest.cancel();
+        searchRequest = null;
     }
 
     void close() {
         closed = true;
         cancelSearch();
-        pending = null;
-        searchWorker.shutdownNow();
-        forecastWorker.shutdownNow();
+        stopForecast();
     }
 }
