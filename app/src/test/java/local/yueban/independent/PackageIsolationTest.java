@@ -44,16 +44,16 @@ public class PackageIsolationTest {
         }
         assertTrue(providers.contains(id + ".home"));
         if(BuildConfig.COEXIST_TEST)assertFalse(providers.contains(id + ".advanced.apk"));
-        else assertEquals(new HashSet<>(Arrays.asList(id+".advanced.apk",id+".home",id+".shizuku",id+".stream.poster")),providers);
+        else assertEquals(new HashSet<>(Arrays.asList(id+".advanced.apk",id+".home",id+".stream.poster")),providers);
         assertFalse(providers.contains(id + ".mirror"));
         for (String authority : providers) assertTrue(authority.startsWith(id + "."));
     }
 
     @Test public void installedVersionAndPrivateIdentityMatchDistribution() throws Exception {
         PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
-        assertEquals(BuildConfig.COEXIST_TEST ? 306 : 203, info.getLongVersionCode());
+        assertEquals(BuildConfig.COEXIST_TEST ? 306 : 226, info.getLongVersionCode());
         assertEquals(BuildConfig.VERSION_CODE,info.getLongVersionCode());
-        assertEquals(BuildConfig.COEXIST_TEST ? "0.58.10-phone.71" : "1.0.5-cover.33", info.versionName);
+        assertEquals(BuildConfig.COEXIST_TEST ? "0.58.10-phone.71" : "1.0.5-cover.56", info.versionName);
         assertEquals(BuildConfig.VERSION_NAME,info.versionName);
         assertFalse((info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP) != 0);
         assertNull(info.sharedUserId);
@@ -63,7 +63,7 @@ public class PackageIsolationTest {
     @Test public void standardShellAssetTargetsOnlyItsInstalledPackage() throws Exception {
         assertFalse(Arrays.asList(app.getAssets().list("")).contains("phone-hdmi-mirror.sh"));
         PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), PackageManager.GET_PERMISSIONS);
-        assertTrue(Arrays.asList(info.requestedPermissions).contains("moe.shizuku.manager.permission.API_V23"));
+        assertFalse(Arrays.asList(info.requestedPermissions).contains("moe.shizuku.manager.permission.API_V23"));
         for (String permission : Arrays.asList("android.permission.READ_PHONE_STATE",
                 "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE",
                 "android.permission.WRITE_SETTINGS", "android.permission.SYSTEM_ALERT_WINDOW")) {

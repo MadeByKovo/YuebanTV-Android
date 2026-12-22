@@ -216,6 +216,12 @@ public class AdbConnection implements Closeable {
         this.mConnectionThread = createConnectionThread();
     }
 
+    // Configure only before connect(). Zero permits idle control links until explicitly released.
+    public void setReadTimeout(int millis) throws IOException {
+        if (millis < 0) throw new IllegalArgumentException("Invalid read timeout");
+        mSocket.setSoTimeout(millis);
+    }
+
     @GuardedBy("lock")
     @NonNull
     private InputStream getInputStream() {
@@ -288,6 +294,9 @@ public class AdbConnection implements Closeable {
                                 SSLSocket tlsSocket = (SSLSocket) sslContext.getSocketFactory()
                                         .createSocket(mSocket, mHost, mPort, true);
                                 tlsSocket.startHandshake();
+                                if (mSocket.getSoTimeout() != 8000) {
+                                    tlsSocket.setSoTimeout(mSocket.getSoTimeout());
+                                }
                                 Log.d(TAG, "Handshake succeeded.");
 
                                 synchronized (AdbConnection.this) {
@@ -499,7 +508,10 @@ public class AdbConnection implements Closeable {
     @NonNull
     public AdbStream open(@NonNull String destination)
             throws IOException, InterruptedException, AdbPairingRequiredException {
-        int localId = ++mLastLocalId;
+        final int localId;
+        synchronized (this) {
+            localId = ++mLastLocalId;
+        }
 
         if (!mConnectAttempted) {
             throw new IllegalStateException("connect() must be called first");
@@ -509,13 +521,17 @@ public class AdbConnection implements Closeable {
 
         // Add this stream to this list of half-open streams
         AdbStream stream = new AdbStream(this, localId);
-        mOpenedStreams.put(localId, stream);
+        synchronized (this) {
+            // Register before connection cleanup, or fail if cleanup already ran.
+            if (!mConnectionEstablished) throw new IOException("Connection closed");
+            mOpenedStreams.put(localId, stream);
+        }
 
-        // Send OPEN
-        sendPacket(AdbProtocol.generateOpen(localId, Objects.requireNonNull(destination)));
-
-        // Wait for the connection thread to receive the OKAY
+        // A loopback peer can reply immediately. Hold this stream's monitor
+        // until wait releases it so the reader cannot notify before we wait.
         synchronized (stream) {
+            if (stream.isClosed()) throw new IOException("Connection closed");
+            sendPacket(AdbProtocol.generateOpen(localId, Objects.requireNonNull(destination)));
             stream.wait();
         }
 

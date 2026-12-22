@@ -16,23 +16,8 @@ final class RemoteGuideState {
     // Older paired controllers can inspect the host, but cannot initiate installation,
     // service startup, wireless pairing or a permission request through this endpoint.
     static JSONObject managerStatus(Context app) throws Exception {
-        boolean installed=OfflineComponents.hasShizuku(app);
-        boolean running=false,ready=false;
-        if(installed){
-            try{
-                running=rikka.shizuku.Shizuku.pingBinder();
-                ready=running && DisplayHelper.ready();
-            }catch(RuntimeException | LinkageError unavailable){
-                // A missing or disconnected bridge cannot authorize the controller.
-                ready=false;
-            }
-        }
-        String message=!installed ? OfflineComponents.MANAGER_GUIDANCE
-                : !running ? "Shizuku 已安装，请在主机上启动服务"
-                : !ready ? "Shizuku 服务已运行，请在主机上授权悦伴"
-                : "Shizuku 已就绪";
-        return new JSONObject().put("installed",installed).put("running",running)
-                .put("ready",ready).put("canInstall",false).put("message",message);
+        return new JSONObject().put("installed",OfflineComponents.hasShizuku(app)).put("running",false)
+                .put("ready",false).put("canInstall",false).put("message","当前版本使用无线调试");
     }
 
     // Identity is created before the pairing handshake. Its presence alone proves nothing about pairing.

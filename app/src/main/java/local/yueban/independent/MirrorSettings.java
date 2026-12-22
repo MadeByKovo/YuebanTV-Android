@@ -322,7 +322,7 @@ final class MirrorSettings {
     static void repairHongguo(Context context) throws Exception {
         if (!busy.compareAndSet(false,true)) throw new PhoneSetupConfig.InputError("外接屏正在调整，请稍后再试");
         try {
-            execute(context, (ctx, client, port) -> {
+            executeOnce(context, (ctx, client, port) -> {
                 if (port == null) DisplayHelper.execute(ctx, -1, -1);
                 else client.adaptHongguo(port);
                 return "";
@@ -350,8 +350,18 @@ final class MirrorSettings {
         String run(Context context, WirelessAdbClient client, Integer port) throws Exception;
     }
 
+    // Rotation, concurrent cover and automatic mirror setup can arrive in one fold.
     static String execute(Context context, Operation operation) throws Exception {
-            if (DisplayHelper.ready()) return operation.run(context,null,null);
+        String[] result=new String[1];
+        String failure=ControlConnection.use(context,8,()->true,
+                (client,port)->result[0]=operation.run(context,client,port));
+        if(failure!=null)throw new java.io.IOException("no-pairing".equals(failure)
+                ? "请检查悦伴的配对状态" : "请检查无线调试是否开启");
+        return result[0];
+    }
+
+    // Only the long-running video repair has a separate 150-second deadline.
+    private static String executeOnce(Context context, Operation operation) throws Exception {
             WirelessDiscovery discovery=new WirelessDiscovery(context);
             try (WirelessAdbClient client=new WirelessAdbClient(context,true)) {
                 ArrayBlockingQueue<Integer> ports=new ArrayBlockingQueue<>(1);
@@ -403,7 +413,7 @@ final class MirrorSettings {
         }
         new Thread(()->{
             String result;
-            try { result = execute(context, operation);
+            try { result = execute(context,operation);
             } catch(Exception | LinkageError failure) {
                 if(automatic!=null && automatic.isValid())
                     failed(automatic.getDisplayId(),android.os.SystemClock.elapsedRealtime());

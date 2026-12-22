@@ -6,8 +6,8 @@
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
-<uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
-<queries><package android:name="moe.shizuku.privileged.api"/>
+<uses-permission android:name="moe.shizuku.manager.permission.API_V23" tools:node="remove"/>
+<queries><package android:name="moe.shizuku.privileged.api" tools:node="remove"/>
 <intent><action android:name="android.settings.SETTINGS"/></intent>
 <intent><action android:name="android.settings.INTERNAL_STORAGE_SETTINGS"/></intent>
 <intent><action android:name="android.settings.APPLICATION_SETTINGS"/></intent>
@@ -24,7 +24,8 @@
 <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove"/>
 <application android:name=".RemoteInput" android:usesCleartextTraffic="true" android:label="@string/launcher_name" android:theme="@style/AppTheme" android:allowBackup="false" android:fullBackupContent="false" android:icon="@drawable/mark" android:banner="@drawable/banner" android:dataExtractionRules="@xml/extraction">
 
-<provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+<provider android:name="rikka.shizuku.ShizukuProvider" tools:node="remove"/>
+<meta-data android:name="moe.shizuku.client.V3_SUPPORT" tools:node="remove"/>
 <activity android:name=".SupportActivity$Quick" android:exported="false" android:resizeableActivity="true"/>
 <activity android:name=".SupportActivity" android:exported="false" android:resizeableActivity="true"/>
 <activity android:name=".RemoteLearningActivity" android:exported="false" android:resizeableActivity="true"/>
@@ -35,6 +36,7 @@
   <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
   <meta-data android:name="android.accessibilityservice" android:resource="@xml/phone_remote_accessibility"/>
 </service>
+<activity android:name=".UnifiedPadActivity" android:exported="false" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"/>
 <activity android:name=".GameRecordsActivity" android:exported="false"/>
 <activity android:name=".ScreenSettingsActivity" android:exported="false" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"/>
 <activity android:name=".ScreenCalibrationActivity" android:exported="false" android:resizeableActivity="true"/>

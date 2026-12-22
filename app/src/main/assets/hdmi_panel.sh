@@ -10,9 +10,27 @@ shared_guard='
     fi
 '
 shared_allowed() { eval "$shared_guard"; }
+shared_ready() {
+    # Some Android pgrep builds miss the trailing name of a long sh -c script.
+    # The lock path is near the start. Verify ownership and this APK before reuse.
+    [ -n "${current_apk#package:}" ] || return 1
+    for pid in $(pgrep -f 'yueban-standard-hdmi-panel[.]lock'); do
+        [ "$(readlink /proc/$pid/fd/0)" = /data/local/tmp/yueban-standard-hdmi-panel.lock ] || continue
+        [ "$(readlink /proc/$pid/fd/7)" = "${current_apk#package:}" ] || continue
+        case "$(readlink /proc/$pid/fd/9)" in
+            /data/local/tmp/yueban-physical-panel.*/panel.jar) return 0;;
+        esac
+    done
+    return 1
+}
 if [ "$shared" = shared ]; then
     if ! shared_allowed; then
         echo YUEBAN_SHARED_PANEL_BUSY
+        exit 0
+    fi
+    current_apk=$(pm path local.yueban.android | head -n 1)
+    if shared_ready; then
+        echo YUEBAN_SHARED_PANEL_READY
         exit 0
     fi
 else
@@ -146,21 +164,15 @@ done
 ' yueban-ordinary-hdmi "$shared" "$shared_guard" </dev/null >/dev/null 2>&1 &
 
 if [ "$shared" = shared ]; then
-    current_apk=$(pm path local.yueban.android | head -n 1)
     for attempt in 1 2 3 4 5; do
         if ! shared_allowed; then
             echo YUEBAN_SHARED_PANEL_BUSY
             exit 0
         fi
-        for pid in $(pgrep -f yueban-ordinary-hdmi); do
-            [ "$(readlink /proc/$pid/fd/0)" = /data/local/tmp/yueban-standard-hdmi-panel.lock ] || continue
-            [ "$(readlink /proc/$pid/fd/7)" = "${current_apk#package:}" ] || continue
-            case "$(readlink /proc/$pid/fd/9)" in
-                /data/local/tmp/yueban-physical-panel.*/panel.jar)
-                    echo YUEBAN_SHARED_PANEL_READY
-                    exit 0;;
-            esac
-        done
+        if shared_ready; then
+            echo YUEBAN_SHARED_PANEL_READY
+            exit 0
+        fi
         sleep 1
     done
     exit 0

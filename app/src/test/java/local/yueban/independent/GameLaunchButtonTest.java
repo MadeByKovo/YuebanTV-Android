@@ -75,7 +75,9 @@ public class GameLaunchButtonTest {
     @Test public void unavailableExplainsConnection(){
         play.performClick();
         visit.complete("unavailable");
-        assertTrue(hint.getText().toString().contains("Shizuku"));
+        assertTrue(hint.getText().toString().contains("无线调试已开启并配对"));
+        assertFalse(hint.getText().toString().contains("Shizuku"));
+        assertNull(Shadows.shadowOf(host).getNextStartedActivity());
     }
     @Test public void changedSaveNeverStarts(){
         play.performClick();

@@ -625,6 +625,7 @@ final class GameSection {
             if(launch!=null){try{a.startActivity(launch);return;}catch(RuntimeException ignored){}}
             toast("未检测到经典游戏伴侣");
         });
+        option(ui,panel,content,"统一手柄 · Eden / RetroArch",()->openGameActivity(new Intent(a,UnifiedPadActivity.class)));
         option(ui, panel, content, "查看已保存游戏", () -> openRecords(false));
         option(ui, panel, content, "高级配置", this::advanced);
 
@@ -1331,7 +1332,7 @@ final class GameSection {
                     if(button!=null && button==launchButton)button.reset();
                     return;
                 }
-                if(EdenExit.cleared(outcome)){
+                if(EdenExit.canLaunch(outcome)){
                     if(button!=null)button.reset();
                     launchReady(source);
                     return;
@@ -1340,7 +1341,7 @@ final class GameSection {
                 if("no-normal-exit".equals(outcome))
                     reason="请从最近任务返回 Eden，保存并退出模拟后再启动";
                 else if("unavailable".equals(outcome) || outcome.startsWith("no-"))
-                    reason="无法检查 Eden，请确认无线调试或 Shizuku 已连接";
+                    reason="无法检查 Eden，请确认无线调试已开启并配对";
                 else reason="尚未确认上一局安全退出，已保留游戏，请稍后重试";
                 if(button!=null)button.retry(reason);
                 toast(reason);

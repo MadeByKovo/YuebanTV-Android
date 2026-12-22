@@ -1,24 +1,22 @@
 # YuebanTV · 悦伴
 
-[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.47) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.47/Yueban-217.apk)
+[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.56) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.56/Yueban-226.apk)
 
 Use an Android phone as a living-room launcher. Open apps on a connected TV, organize your own media and games, or pair a second phone as a remote on your home network.
 
-**Android 8.0+ · 1.0.5-cover.47 · build 217 · `local.yueban.android`**
+**Android 8.0+ · 1.0.5-cover.56 · build 226 · `local.yueban.android`**
 
-Install [Yueban-217.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.47/Yueban-217.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.47) carries the same files and is the sole source for in-app updates.
+Install [Yueban-226.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.56/Yueban-226.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.56) carries the same files and is the sole source for in-app updates.
 
-APK SHA-256 `b557629c68ae9a68b9f1de396c61ffa831196dcb7cc17bf619136aaeedd10add`
+APK SHA-256 `b23866273d025dbaa59b33f994764e125093ad0ee466becf0fa443d32aa9e54a`
 
-## New in build 217
+## New in build 226
 
-YuebanTV 217 rechecks the previous game session at launch if the background check missed a normal exit. A progress indicator shows when a check is running. Save protection stays active while data is being written or the exit is uncertain.
+YuebanTV 226 lets you set up one Android controller for player 1 in Eden and RetroArch. In Game Management, open Unified Controller (统一手柄). Match buttons by position or letter, or choose a custom layout. Apply once for both emulators.
 
-HDMI layout changes improve full-screen display and centering in Settings, reduce the left margin and restore phone display settings on disconnect.
+Save your progress and exit both emulators first. Pair wireless debugging and use native Android gamepad mode. Touch mapping mode is unsupported. YuebanTV backs up the original bindings locally so you can restore them on the same screen. Apply again if you change the controller, mode or port.
 
-Choose original quality, 1080p playback or a static first frame for video wallpapers. Bouncy Castle is updated to 1.87.
-
-Back up important game saves before upgrading. If cover extension 1.1 is already installed, update only the main app.
+Game switching and HDMI controls now reuse the wireless debugging connection to reduce repeated prompts and vibrations. Save protection and cover-screen controls remain available. If cover extension 1.1 is installed, update only the main app.
 
 ## Other features
 

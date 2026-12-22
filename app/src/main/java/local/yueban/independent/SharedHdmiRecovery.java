@@ -66,11 +66,16 @@ public final class SharedHdmiRecovery extends JobService {
         }
 
         @Override public void onDisplayAdded(int id) { onDisplayChanged(id); }
-        @Override public void onDisplayRemoved(int id) { seen.delete(id); }
+        @Override public void onDisplayRemoved(int id) {
+            if (!seen.get(id)) return;
+            seen.delete(id);
+            ControlConnection.hdmi(seen.size() > 0);
+        }
         @Override public void onDisplayChanged(int id) {
             if (id == Display.DEFAULT_DISPLAY || seen.get(id)) return;
             if (!DeviceCapabilities.panelCheckCandidate(displays.getDisplay(id))) return;
             seen.put(id, true);
+            ControlConnection.hdmi(true);
             SharedHdmiPairing.outputAdded();
             if (SharedHdmiPairing.wirelessEnabled(app)) schedule(app);
         }

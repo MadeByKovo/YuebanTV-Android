@@ -275,4 +275,69 @@ public class EdenExitTest {
     @Test public void lateStillRequiresDeath()throws Exception{
         Device d=new Device();d.remaining="14802";assertEquals("unconfirmed",late(d));assertEquals(1,d.kills);
     }
+
+    @Test public void successClosesVisitAndCannotReleaseOrLaunchTwice(){
+        for(String outcome:new String[]{"released","already-gone"}){
+            EdenExit.Visit v=new EdenExit.Visit(null,1,2);
+            int[] launches={0};
+            assertTrue(v.queue(x->launches[0]++));
+            assertTrue(v.begin(true));
+            v.complete(outcome);
+            assertFalse(v.begin(false));
+            assertFalse(v.queue(x->launches[0]++));
+            assertEquals(1,launches[0]);
+            assertTrue(new EdenExit.Visit(null,3,4).begin(false));
+        }
+    }
+    @Test public void repeatedCrashClicksCannotLaunchOrExtendCooldown(){
+        EdenExit.Visit v=new EdenExit.Visit(null,1,2);
+        v.recordCheck("no-normal-exit",100);
+        int[] blocked={0};
+        for(int i=1;i<=11;i++){
+            assertTrue(v.queue(x->{assertFalse(EdenExit.cleared(x));blocked[0]++;}));
+            assertTrue(v.begin(true));
+            assertTrue(v.throttled(100+i*900));
+            v.complete("no-normal-exit");
+            assertFalse(v.running);
+            assertNull(v.next);
+        }
+        assertEquals(11,blocked[0]);
+        assertFalse(v.throttled(10100));
+        assertFalse(new EdenExit.Visit(null,1,2,3).throttled(200));
+    }
+    @Test public void transientOrChangingSaveStillAllowsFullRecheck(){
+        EdenExit.Visit v=new EdenExit.Visit(null,1,2);
+        for(String result:new String[]{"busy","save-changed","deferred","cancelled","unavailable","unknown-save"}){
+            v.recordCheck(result,300);
+            assertFalse(v.throttled(301));
+            assertFalse(EdenExit.cleared(result));
+        }
+    }
+    @Test public void quickSwitchReusesOneLinkAndStaleTimerCannotCloseIt(){
+        ControlConnection.Lifetime link=new ControlConnection.Lifetime();
+        long old=link.arm(0);
+        assertFalse(link.expired(15224));
+        link.retain();
+        assertFalse(link.canClose(old));
+        long latest=link.arm(19500);
+        assertFalse(link.canClose(old));
+        assertTrue(link.canClose(latest));
+    }
+    @Test public void staleLinkNeverReusedEvenIfTimerDelayed(){
+        ControlConnection.Lifetime link=new ControlConnection.Lifetime();
+        link.arm(100);
+        assertFalse(link.expired(30099));
+        assertTrue(link.expired(30100));
+    }
+    @Test public void launchedGameHoldsLinkUntilReturn(){
+        ControlConnection.Lifetime link=new ControlConnection.Lifetime();
+        long old=link.arm(100);
+        link.game=true;
+        link.arm(150);
+        assertFalse(link.expired(600000));
+        assertFalse(link.canClose(old));
+        link.game=false;
+        link.arm(610000);
+        assertTrue(link.expired(640000));
+    }
 }

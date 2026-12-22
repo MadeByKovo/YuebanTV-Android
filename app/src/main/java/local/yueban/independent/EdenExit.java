@@ -7,17 +7,16 @@ import android.provider.Settings;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import java.lang.ref.WeakReference;
 import java.util.function.Consumer;
 import java.util.function.LongFunction;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** A return owns one check at a time. The main thread alone schedules and delivers launches. */
+/** Only an explicit Switch request can start a check. The main thread alone schedules and delivers launches. */
 final class EdenExit {
     private static final String TAG="YuebanEdenExit";
     private static long launch, firstReturn;
@@ -26,7 +25,8 @@ final class EdenExit {
     static final class Visit {
         final long start,back,resumed;
         final WeakReference<Activity> owner;
-        boolean running,scheduled;
+        boolean running,scheduled,finished;
+        private long retryAfter;
         Consumer<String> next;
 
         Visit(Activity host,long start,long back){
@@ -39,16 +39,24 @@ final class EdenExit {
             this.back=back;
         }
         boolean queue(Consumer<String> request){
-            if(next!=null)return false;
+            if(finished || next!=null)return false;
             next=request;
             return true;
         }
         boolean begin(boolean early){
-            if(running || (early && next==null))return false;
+            if(finished || running || (early && next==null))return false;
             running=true;
             return true;
         }
+        // Never cache permission to release a process or to launch another game.
+        boolean throttled(long now){
+            return now<retryAfter;
+        }
+        void recordCheck(String outcome,long now){
+            retryAfter="no-normal-exit".equals(outcome) ? now+10000 : 0;
+        }
         void complete(String outcome){
+            finished=canLaunch(outcome);
             running=false;
             Consumer<String> callback=next;
             next=null;
@@ -65,11 +73,13 @@ final class EdenExit {
         return Settings.Global.getInt(host.getContentResolver(),Settings.Global.BOOT_COUNT,-1);
     }
     static void cancel(Context host){
+        ControlConnection.game(false);
         visit=null;
         firstReturn=launch=0;
         session(host).edit().clear().apply();
     }
     static void launched(Context host,long request){
+        ControlConnection.game(true);
         launch=request;
         firstReturn=0;
         session(host).edit().clear().putInt("boot",boot(host)).putLong("launch",request).apply();
@@ -86,6 +96,7 @@ final class EdenExit {
         if(v!=null && v.owner.get()==host)visit=null;
     }
     static void returned(Activity host){
+        ControlConnection.game(false);
         if(Build.VERSION.SDK_INT<30 || android.os.Process.myUid()>=100000)return;
         long now=System.currentTimeMillis();
         if(launch==0){
@@ -95,8 +106,7 @@ final class EdenExit {
             launch=start;
             firstReturn=back;
         }
-        // Preserve ordinary launching on devices that have never enabled either helper.
-        if(!DisplayHelper.ready() && !WirelessAdbClient.hasSavedIdentity(host))return;
+        if(!WirelessAdbClient.hasSavedIdentity(host))return;
         long anchor=exitAnchor(firstReturn,now);
         if(firstReturn==0){
             firstReturn=anchor;
@@ -104,7 +114,8 @@ final class EdenExit {
         }
         Visit v=new Visit(host,launch,anchor,now);
         visit=v;
-        new Handler(Looper.getMainLooper()).postDelayed(()->startCheck(v,false),12500);
+        // Resuming Home also happens after RetroArch, HDMI handoff and settings.
+        // Keep only the timestamps. A game request is the sole trigger for I/O.
     }
 
     static boolean retryAtBackground(String result,long age){
@@ -112,6 +123,9 @@ final class EdenExit {
     }
     static boolean cleared(String result){
         return "released".equals(result) || "already-gone".equals(result);
+    }
+    static boolean canLaunch(String result){
+        return cleared(result) || "direct".equals(result);
     }
     private static final long IDLE_LIMIT_MS=30000;
 
@@ -131,7 +145,7 @@ final class EdenExit {
                 || (age>=27000 && ("cancelled".equals(result) || "no-normal-exit".equals(result)));
     }
 
-    // An immediate click joins a running background check or brings it forward.
+    // Only an explicit request may start a check. Never leave it waiting for an idle timer.
     // Never interpret an empty/malformed PID response as permission to start.
     static boolean beforeNext(Activity host,Consumer<String> request){
         Visit v=visit;
@@ -139,64 +153,47 @@ final class EdenExit {
         if(v.queue(request) && !v.running && !v.scheduled){
             v.scheduled=true;
             long delay=Math.max(0,2200-Math.max(0,System.currentTimeMillis()-v.resumed));
-            new Handler(Looper.getMainLooper()).postDelayed(()->startCheck(v,true),delay);
+            new Handler(Looper.getMainLooper()).postDelayed(()->startCheck(v),delay);
         }
         return true;
     }
-    private static void startCheck(Visit v,boolean early){
+    private static void startCheck(Visit v){
         Activity host=v.owner.get();
         if(visit!=v || host==null || host.isFinishing() || host.isDestroyed())return;
         v.scheduled=false;
-        if(!v.begin(early))return;
+        if(!v.begin(true))return;
+        // Deliver through the normal asynchronous callback, so the button resets.
+        if(v.throttled(SystemClock.elapsedRealtime())){
+            v.complete("no-normal-exit");
+            return;
+        }
         Context app=host.getApplicationContext();
         new Thread(()->{
-            String result=checkReturn(v,early,System.currentTimeMillis(),
-                    back->run(app,v.start,back,()->visit==v,early));
-            Log.i(TAG,(early?"switch ":"")+result);
+            String result=run(app,v);
+            Log.i(TAG,"switch "+result);
             new Handler(Looper.getMainLooper()).post(()->{
                 if(visit!=v)return;
-                // A very early request may arrive before onDestroy or the cache transition.
-                // Keep one pending launch for the normal check, never bypass a busy guard.
-                if(early && v.next!=null && retryAtBackground(result,System.currentTimeMillis()-v.resumed)){
-                    v.running=false;
-                    return;
-                }
-                // A queued click may need the explicit-only frozen-process check,
-                // or a late recheck after the automatic window expired.
-                if(!early && v.next!=null && needsExplicitCheck(result,System.currentTimeMillis()-v.back)){
-                    v.running=false;
-                    startCheck(v,true);
-                    return;
-                }
-                if(cleared(result))cancel(host);
+                v.recordCheck(result,SystemClock.elapsedRealtime());
+                if(canLaunch(result))cancel(host);
                 v.complete(result);
             });
         },"EdenExitCheck").start();
     }
 
-    private static String run(Context app,long start,long back,BooleanSupplier live,boolean early){
+    private static String run(Context app,Visit v){
+        BooleanSupplier live=()->visit==v;
         if(!live.getAsBoolean())return "cancelled";
-        String[] result={"cancelled"};
         try{
-            if(DisplayHelper.ready()){
-                DisplayHelper.call(app,helper->{
-                    if(live.getAsBoolean())result[0]=early?helper.prepareEdenSwitch(start,back):helper.finishIdleEden(start,back);
-                    return "";
-                });
-                return result[0];
-            }
-            if(!WirelessAdbClient.hasSavedIdentity(app))return "no-pairing";
-            try(WirelessDiscovery discovery=new WirelessDiscovery(app);
-                WirelessAdbClient client=new WirelessAdbClient(app,true)){
-                ArrayBlockingQueue<Integer> ports=new ArrayBlockingQueue<>(1);
-                discovery.start(false,ports::offer);
-                Integer port=ports.poll(5,TimeUnit.SECONDS);
-                if(port==null)return "no-local-port";
-                if(live.getAsBoolean())client.runDisplayOperation(port,shell->
-                    result[0]=check(start,back,shell,live,early));
-                return result[0];
-            }
+            Log.i(TAG,"check via wireless");
+            return wireless(app,v,live);
         }catch(Exception unavailable){return "unavailable";}
+    }
+
+    private static String wireless(Context app,Visit v,BooleanSupplier live) throws Exception {
+        String[] result={"cancelled"};
+        String failure=ControlConnection.use(app,5,live,(client,port)->
+                client.runDisplayOperation(port,shell->result[0]=prepareSwitch(v.start,v.back,v.resumed,shell,live)));
+        return failure==null ? result[0] : failure;
     }
 
     private static final String GAME="org.yuzu.yuzu_emu.activities.EmulationActivity";
@@ -344,6 +341,17 @@ final class EdenExit {
 
     static String check(long start,long back,WirelessAdbClient.DisplayCommand shell,BooleanSupplier live,
                         boolean early)throws Exception{
+        return check(start,back,shell,live,early,0);
+    }
+
+    static String prepareSwitch(long start,long back,long resumed,WirelessAdbClient.DisplayCommand shell,
+                                BooleanSupplier live)throws Exception{
+        if(start<=0 || back<start || resumed<back || resumed>System.currentTimeMillis())return "cancelled";
+        return check(start,back,shell,live,true,resumed);
+    }
+
+    private static String check(long start,long back,WirelessAdbClient.DisplayCommand shell,BooleanSupplier live,
+                        boolean early,long resumed)throws Exception{
         if(!live.getAsBoolean() || (!early && !fresh(back,live,false)))return "cancelled";
         String[] ids=shell.run(IDS).trim().split(" : ");
         if(ids.length==1 && ids[0].matches(": [0-9]{1,8}") && "gone".equals(shell.run(GONE).trim()))
@@ -356,17 +364,27 @@ final class EdenExit {
         if(!live.getAsBoolean())return "cancelled";
         if(ids.length!=2 || !ids[0].matches("[0-9]{1,8}") || !ids[1].matches("[0-9]{1,8}"))return "absent";
         int pid=Integer.parseInt(ids[0]), system=Integer.parseInt(ids[1]);
-        // After task switching, a pending freeze alone is insufficient. Require fresh,
-        // ordered teardown markers from this exit as well as both save snapshots.
+        if(pid<=1 || system<=1 || pid==system)return "absent";
+        String evidence=shell.run(EVENTS);
+        // Match both possible return times against ONE snapshot. A stale time
+        // never authorizes reclaim and never requires a second connection.
+        boolean matched=normal(evidence,start,back,pid,system);
+        if(resumed>back && !matched
+                && normal(evidence,start,resumed,pid,system)){
+            matched=true;
+            back=resumed;
+            delayed=checked-back>=27000;
+            if(!delayed && !fresh(back,live,true))return "cancelled";
+        }
+        if(!matched || (delayed && !sameGame(evidence,start,pid))){
+            if(!early && earlierExit(evidence,start,back,pid,system))return "deferred";
+            if(resumed>0)return verifyDirect(pid,evidence,shell,live,checked,0);
+            return "no-normal-exit";
+        }
+        // Keep all existing release guards, including the two save snapshots.
         String guard=GUARD.replace("%PID%",Integer.toString(pid))
                 .replace("%MIN%",Long.toString(Math.max(start,back-8000)/1000))
                 .replace("%MAX%",Long.toString((back+6000)/1000));
-        String evidence=shell.run(EVENTS);
-        if(!normal(evidence,start,back,pid,system)){
-            if(!early && earlierExit(evidence,start,back,pid,system))return "deferred";
-            return "no-normal-exit";
-        }
-        if(delayed && !sameGame(evidence,start,pid))return "no-normal-exit";
         String verdict=shell.run(guard+" || echo busy").trim();
         boolean silent=verdict.matches("verify-stop\\r?\\nbusy");
         if(silent){
@@ -376,7 +394,12 @@ final class EdenExit {
             guard=guard.replace("silentFinish=0","silentFinish="+finishSecond);
             // Reuse the full guard including the PID check before sampling saves.
             if(!"ready".equals(shell.run(guard+" || echo busy").trim()))return "busy";
-        }else if(!"ready".equals(verdict))return "busy";
+        }else if(!"ready".equals(verdict)){
+            // The reclaim guard also checks audio and GPU teardown. A missing
+            // log marker alone must not block a new intent after a confirmed exit.
+            if(resumed>0 && "busy".equals(verdict))return verifyDirect(pid,evidence,shell,live,checked,start);
+            return "busy";
+        }
         String first=shell.run(SAVES).trim();
         if(!first.matches("[a-f0-9]{64}  -"))return "unknown-save";
         Thread.sleep(2500);
@@ -390,6 +413,82 @@ final class EdenExit {
                 +" && sleep 0.5 && echo remaining=$(pidof dev.eden.eden_emulator)");
         return result.trim().matches("ready\\r?\\nremaining=")
                 && "gone".equals(shell.run(GONE).trim())?"released":"unconfirmed";
+    }
+
+    // Read-only alternative for a stale session. An actual task on ANY screen
+    // blocks switching, except Eden's library. Samsung retains a detached,
+    // finished (t-1 f) record even after destroying the game window.
+    static final String DIRECT="""
+        (
+        pkg=dev.eden.eden_emulator
+        test "$(am get-current-user)" = 0 || exit 1
+        screens=$(dumpsys activity activities) || exit 1
+        echo "$screens" | grep -q 'topResumedActivity=ActivityRecord{[^}]* u0 local[.]yueban[.]android/local[.]yueban[.]independent[.]HomeActivity ' || exit 1
+        mode=$(echo "$screens" | awk '
+            /ActivityRecord[{].*dev[.]eden[.]eden_emulator\\// {
+                if ($1=="mLastPausedActivity:" && / u0 dev[.]eden[.]eden_emulator\\/org[.]yuzu[.]yuzu_emu[.]activities[.]EmulationActivity t-1 f[}]/) {detached=1;next}
+                if ($0 !~ / u0 dev[.]eden[.]eden_emulator\\/org[.]yuzu[.]yuzu_emu[.]ui[.]main[.]MainActivity t[0-9]+/) exit 1
+                menu=1
+            }
+            END {print menu?"menu":(detached?"detached":"idle")}') || exit 1
+        state=$(dumpsys activity processes "$pkg") || exit 1
+        test "$(echo "$state" | grep -Fc '*APP* UID ')" = 1 || exit 1
+        echo "$state" | grep -Fq ' %PID%:dev.eden.eden_emulator/u0a' || exit 1
+        services=$(dumpsys activity services "$pkg") || exit 1
+        if test "$(echo "$services" | tail -1)" != '  (nothing)'; then
+            test "$mode" = idle || exit 1
+            test "$(echo "$services" | grep -Fc '* ServiceRecord{')" = 1 || exit 1
+            echo "$services" | grep -q 'ServiceRecord{[^}]* u0 dev[.]eden[.]eden_emulator/org[.]yuzu[.]yuzu_emu[.]utils[.]ForegroundService ' || exit 1
+            echo "$services" | grep -Fq ' %PID%:dev.eden.eden_emulator/u0a' || exit 1
+            echo "$services" | grep -Fq 'createdFromFg=false' || exit 1
+            mode=service
+        elif test "$mode" != menu; then
+            echo "$state" | grep -Eq '^    (cached=true |curProcState=18 mRepProcState=18 setProcState=18 )' || exit 1
+        fi
+        test "$(pidof "$pkg")" = %PID% || exit 1
+        echo "$mode")
+        """.trim();
+
+    private static String verifyDirect(int pid,String evidence,WirelessAdbClient.DisplayCommand shell,
+                                       BooleanSupplier live,long checked,long matchedStart)throws Exception{
+        boolean afterBusy=matchedStart>0;
+        String blocked=afterBusy?"busy":"no-normal-exit";
+        if(!live.getAsBoolean())return "cancelled";
+        String probe=DIRECT.replace("%PID%",Integer.toString(pid))+" || echo blocked";
+        String mode=shell.run(probe).trim();
+        switch(mode){
+            case "menu": case "detached": break;
+            case "idle":
+                // On 731N a normally finished game can remain cached, pending
+                // freeze. Match its resume to the same task using this snapshot.
+                if(afterBusy && !sameGame(evidence,matchedStart,pid))return blocked;
+                break;
+            case "service":
+                if(afterBusy || !previousProcess(evidence,pid))return blocked;
+                break;
+            default: return blocked;
+        }
+        String first=shell.run(SAVES).trim();
+        if(!first.matches("[a-f0-9]{64}  -"))return "unknown-save";
+        Thread.sleep(2500);
+        if(!live.getAsBoolean() || !first.equals(shell.run(SAVES).trim()))return "save-changed";
+        if(!evidence.equals(shell.run(EVENTS)) || !mode.equals(shell.run(probe).trim())
+                || !inTime(true,checked,0,live,true))return "cancelled";
+        return "direct";
+    }
+
+    private static boolean previousProcess(String events,int pid){
+        boolean resumed=false;
+        for(String raw:events.trim().split("\\r?\\n")){
+            Matcher row=LINE.matcher(raw.trim());
+            if(!row.matches() || Integer.toString(pid).equals(row.group(3)))return false;
+            if("wm_on_resume_called".equals(row.group(4))){
+                String[] args=row.group(5).split(",",-1);
+                if(args.length!=4 || !GAME.equals(args[1]) || !args[0].matches("[0-9]+"))return false;
+                resumed=true;
+            }
+        }
+        return resumed;
     }
 
     private static boolean inTime(boolean delayed,long checked,long back,BooleanSupplier live,boolean early){

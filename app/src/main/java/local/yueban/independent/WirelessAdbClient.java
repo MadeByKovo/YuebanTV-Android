@@ -154,18 +154,58 @@ final class WirelessAdbClient implements AutoCloseable {
 
     interface DisplayOperation { void run(DisplayCommand shell) throws Exception; }
 
+    // Only the saved loopback identity can open a shared control link.
+    private int controlPort;
+    private ScheduledFuture<?> idleExpiry;
+
+    static WirelessAdbClient forControl(Context app,int port) throws Exception {
+        validatePort(port);
+        WirelessAdbClient client=new WirelessAdbClient(app,true);
+        client.controlPort=port;
+        return client;
+    }
+    int controlPort(){return controlPort;}
+
+    private void connectDisplay(int port) throws Exception {
+        checkOpen();
+        connection = new AdbConnection.Builder("127.0.0.1", port).setApi(Build.VERSION.SDK_INT)
+                .setPrivateKey(privateKey).setCertificate(certificate).setDeviceName(DEVICE_NAME).build();
+        if(controlPort!=0)connection.setReadTimeout(0);
+        if(!connection.connect(8,TimeUnit.SECONDS,true))throw new IOException("无线调试连接失败");
+        checkOpen();
+    }
+
+    // Called once by the owner, before other users can open a stream.
+    void connectControl() throws Exception {
+        validatePort(controlPort);
+        ScheduledFuture<?> deadline=watchdog.schedule(this::close,25,TimeUnit.SECONDS);
+        try {
+            connectDisplay(controlPort);
+            android.util.Log.i("YuebanControl","wireless connection opened");
+        } finally { deadline.cancel(false); }
+    }
+
     void runDisplayOperation(int port, DisplayOperation operation) throws Exception {
         validatePort(port);
         checkOpen();
         ScheduledFuture<?> deadline = watchdog.schedule(this::close, 25, TimeUnit.SECONDS);
         try {
-            connection = new AdbConnection.Builder("127.0.0.1", port).setApi(Build.VERSION.SDK_INT)
-                .setPrivateKey(privateKey).setCertificate(certificate).setDeviceName(DEVICE_NAME).build();
-            if (!connection.connect(8, TimeUnit.SECONDS, true)) throw new IOException("无线调试连接失败");
+            if(controlPort==0)connectDisplay(port);
+            else if(port!=controlPort || !connectedForControl())throw new IOException("无线调试连接已断开");
             operation.run(command -> permissionShell(connection, command));
         } finally {
             deadline.cancel(false);
         }
+    }
+
+    boolean connectedForControl() {
+        AdbConnection active=connection;
+        return controlPort!=0 && !closed && active!=null && active.isConnected() && active.isConnectionEstablished();
+    }
+
+    void expireControlConnection(Runnable expire,long millis) {
+        if(idleExpiry!=null)idleExpiry.cancel(false);
+        idleExpiry=watchdog.schedule(expire,millis,TimeUnit.MILLISECONDS);
     }
 
     interface DisplayCommand { String run(String command) throws Exception; }
@@ -635,7 +675,12 @@ final class WirelessAdbClient implements AutoCloseable {
         }
     }
     @Override public void close() {
-        closed=true;PairingConnectionCtx p=pairing;if(p!=null)p.close();
+        synchronized(this){
+            if(closed)return;
+            closed=true;
+        }
+        if(controlPort!=0)android.util.Log.i("YuebanControl","wireless connection closed");
+        PairingConnectionCtx p=pairing;if(p!=null)p.close();
         AdbConnection c=connection;if(c!=null)try{c.close();}catch(IOException ignored){}
         watchdog.shutdownNow();
     }

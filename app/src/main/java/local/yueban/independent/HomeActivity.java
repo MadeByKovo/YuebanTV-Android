@@ -2279,6 +2279,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         switch(category){
         case 0:
             setting(rows,"wifi","Wi-Fi 网络",networkSummary(),()->system(Settings.ACTION_WIFI_SETTINGS));
+            setting(rows,"gamepad","统一手柄","Eden 与 RetroArch 的玩家 1",()->startActivity(new Intent(this,UnifiedPadActivity.class)));
             setting(rows,"bluetooth","连接手柄 / 音箱","蓝牙配对与管理",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));
             android.os.StatFs disk=new android.os.StatFs(getFilesDir().getAbsolutePath());
             setting(rows,"feature-management","功能管理","按需运行、后台遥控与图片缓存",this::showFeatures);

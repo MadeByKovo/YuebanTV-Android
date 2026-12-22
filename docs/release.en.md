@@ -1,9 +1,7 @@
-# YuebanTV 1.0.5-cover.47 (217)
+# YuebanTV 1.0.5-cover.56 (226)
 
-YuebanTV 217 rechecks the previous game session at launch if the background check missed a normal exit. A progress indicator shows when a check is running. Save protection stays active while data is being written or the exit is uncertain.
+YuebanTV 226 lets you set up one Android controller for player 1 in Eden and RetroArch. In Game Management, open Unified Controller (统一手柄). Match buttons by position or letter, or choose a custom layout. Apply once for both emulators.
 
-HDMI layout changes improve full-screen display and centering in Settings, reduce the left margin and restore phone display settings on disconnect.
+Save your progress and exit both emulators first. Pair wireless debugging and use native Android gamepad mode. Touch mapping mode is unsupported. YuebanTV backs up the original bindings locally so you can restore them on the same screen. Apply again if you change the controller, mode or port.
 
-Choose original quality, 1080p playback or a static first frame for video wallpapers. Bouncy Castle is updated to 1.87.
-
-Back up important game saves before upgrading. If cover extension 1.1 is already installed, update only the main app.
+Game switching and HDMI controls now reuse the wireless debugging connection to reduce repeated prompts and vibrations. Save protection and cover-screen controls remain available. If cover extension 1.1 is installed, update only the main app.

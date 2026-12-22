@@ -8,8 +8,6 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -19,7 +17,7 @@ final class SharedHdmiPairing {
     private static final String PREFS = "shared_hdmi_pairing";
     private static final long STATUS_TTL_MS = 15000;
     private static boolean starting;
-    private static long wirelessGeneration;
+    private static volatile long wirelessGeneration;
     private static long checkedAt;
     private static String state = "waiting";
 
@@ -39,6 +37,7 @@ final class SharedHdmiPairing {
     // Keep the single-flight guard until any running attempt actually exits.
     static synchronized void wirelessChanged() {
         wirelessGeneration++;
+        ControlConnection.disconnect();
         MirrorSettings.connectionChanged();
         checkedAt = 0;
         state = "waiting";
@@ -74,7 +73,7 @@ final class SharedHdmiPairing {
         new Thread(() -> {
             String result = "waiting";
             try {
-                if (wirelessEnabled(app)) result = connect(app);
+                if (wirelessEnabled(app)) result = connect(app,generation);
             } catch (Exception | LinkageError error) {
                 android.util.Log.w("YuebanPanel", "Shared HDMI monitor could not start", error);
             } finally {
@@ -114,18 +113,14 @@ final class SharedHdmiPairing {
         return Settings.Global.getInt(app.getContentResolver(), WIRELESS_SETTING, -1) != 0;
     }
 
-    private static String connect(Context app) throws Exception {
-        WirelessDiscovery discovery = new WirelessDiscovery(app);
-        try (WirelessAdbClient client = new WirelessAdbClient(app, true)) {
-            ArrayBlockingQueue<Integer> ports = new ArrayBlockingQueue<>(1);
-            discovery.start(false, ports::offer);
-            Integer port = ports.poll(8, TimeUnit.SECONDS);
-            if (port == null) return "waiting";
-            String result = client.startSharedHdmiPanel(port);
+    private static String connect(Context app,long generation) throws Exception {
+        String[] result={"waiting"};
+        String failure=ControlConnection.use(app,8,()->generation==wirelessGeneration,
+                (client,port)->result[0]=client.startSharedHdmiPanel(port));
+        synchronized(SharedHdmiPairing.class){
+            if(failure!=null || generation!=wirelessGeneration)return "waiting";
             app.getSharedPreferences("wireless_status", 0).edit().putBoolean("verified", true).apply();
-            return result;
-        } finally {
-            discovery.close();
+            return result[0];
         }
     }
 

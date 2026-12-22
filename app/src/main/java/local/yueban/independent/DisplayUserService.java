@@ -28,8 +28,23 @@ public final class DisplayUserService extends IDisplayHelper.Stub {
     }
 
     public String prepareEdenSwitch(long launched,long returned) {
-        try { return EdenExit.check(launched,returned,DisplayUserService::shell,()->true,true); }
+        try { return EdenExit.prepareSwitch(launched,returned,returned,DisplayUserService::shell,()->true); }
         catch(Exception unavailable) { return "unavailable"; }
+    }
+
+    @Override public String prepareEdenVisit(long launch,long back,long resumed,IEdenVisit visit) {
+        return checkVisit(launch,back,resumed,visit,DisplayUserService::shell);
+    }
+
+    static String checkVisit(long launch,long back,long resumed,IEdenVisit visit,
+                             WirelessAdbClient.DisplayCommand command) {
+        if(visit==null)return "cancelled";
+        try {
+            return EdenExit.prepareSwitch(launch,back,resumed,command,()->{
+                try { return visit.isCurrent(); }
+                catch(android.os.RemoteException | RuntimeException gone) { return false; }
+            });
+        } catch(Exception unavailable) { return "shizuku-unavailable"; }
     }
 
     public String hongguo() { return runAsset("hongguo_display.sh"); }

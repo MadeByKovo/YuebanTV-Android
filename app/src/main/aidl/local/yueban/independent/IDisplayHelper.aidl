@@ -1,5 +1,7 @@
 package local.yueban.independent;
+import local.yueban.independent.IEdenVisit;
 interface IDisplayHelper {
+    String prepareEdenVisit(long launched,long returned,long resumed,IEdenVisit visit) = 12;
     String finishIdleEden(long launched, long returned) = 10;
     String prepareEdenSwitch(long launched, long returned) = 11;
     void destroy() = 16777114;
