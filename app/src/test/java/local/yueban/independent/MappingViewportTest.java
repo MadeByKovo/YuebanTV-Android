@@ -22,7 +22,9 @@ public class MappingViewportTest {
  private ActivityController<RemoteLearningActivity> launch(){
   Intent intent=new Intent(RuntimeEnvironment.getApplication(),RemoteLearningActivity.class)
        .putExtra("poster-control-glass",true);
-  return Robolectric.buildActivity(RemoteLearningActivity.class,intent).setup().visible().windowFocusChanged(true);
+  ActivityController<RemoteLearningActivity> c=Robolectric.buildActivity(RemoteLearningActivity.class,intent).setup().visible().windowFocusChanged(true);
+  c.get().getWindow().getDecorView().findViewWithTag("map-edit").performClick();
+  return c;
  }
  private ViewGroup draw(RemoteLearningActivity activity,int w,int h,String name)throws Exception{
   Shadows.shadowOf(Looper.getMainLooper()).idle();
@@ -118,7 +120,9 @@ public class MappingViewportTest {
   try(ActivityController<RemoteLearningActivity> c=launch()){
    ViewGroup root=draw(c.get(),1080,2400,null);
    assertEquals(android.widget.LinearLayout.VERTICAL,((android.widget.LinearLayout)root).getOrientation());
-   for(int i=0;i<15;i++)assertNotNull(root.findViewWithTag("map-key:"+i));
+   for(int i=0;i<15;i++){
+    visible(root,"map-key:"+i);visible(root,"map-row:"+i);
+   }
   }
  }
 }

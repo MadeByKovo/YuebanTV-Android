@@ -56,13 +56,7 @@ final class BackgroundLibrary {
                     if(append(dest,select))added++;
                     continue;
                 }
-                options.inSampleSize=1;
-                while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>2048)options.inSampleSize*=2;
-                options.inJustDecodeBounds=false;
-                try(InputStream in=context.getContentResolver().openInputStream(uri)) {
-                    if (importsCancelled) break;
-                    bitmap=BitmapFactory.decodeStream(in,null,options);
-                }
+                bitmap=decodeStill(uri,options);
                 if (importsCancelled) break;
                 if(bitmap==null)continue;
                 int orientation=ExifInterface.ORIENTATION_NORMAL;
@@ -80,6 +74,46 @@ final class BackgroundLibrary {
         }
         return added;
     }
+
+    // Keep the original sample if it already covers Full HD. Otherwise decode one
+    // step finer and downscale during decoding, without retaining a second bitmap.
+    static void planStill(BitmapFactory.Options options) {
+        int longest=Math.max(options.outWidth,options.outHeight);
+        int sample=1;
+        while(longest/sample>2048)sample*=2;
+        options.inJustDecodeBounds=false;
+        options.inSampleSize=sample;
+        options.inDensity=options.inTargetDensity=0;
+        if(sample==1 || longest/sample>=1920)return;
+        int finer=sample/2;
+        long width=(options.outWidth-1L+finer)/finer;
+        long height=(options.outHeight-1L+finer)/finer;
+        // Bound the intermediate decode, including odd dimensions and square photos.
+        if(width*height>3840L*2160 || Math.min(width,height)<2)return;
+        options.inSampleSize=finer;
+        options.inScaled=true;
+        options.inDensity=longest;
+        options.inTargetDensity=1920*finer;
+    }
+
+    private Bitmap decodeStill(Uri uri,BitmapFactory.Options options) throws IOException {
+        planStill(options);
+        try(InputStream in=context.getContentResolver().openInputStream(uri)) {
+            if(importsCancelled)return null;
+            Bitmap image=BitmapFactory.decodeStream(in,null,options);
+            if(image!=null || options.inTargetDensity==0)return image;
+        } catch(OutOfMemoryError lowMemory) {
+            if(options.inTargetDensity==0)throw lowMemory;
+        }
+        // A constrained decoder can still import at the previous bounded sample.
+        if(importsCancelled)return null;
+        BitmapFactory.Options fallback=new BitmapFactory.Options();
+        fallback.inSampleSize=options.inSampleSize*2;
+        try(InputStream in=context.getContentResolver().openInputStream(uri)) {
+            return importsCancelled ? null : BitmapFactory.decodeStream(in,null,fallback);
+        }
+    }
+
     @android.annotation.TargetApi(28)
     static android.graphics.drawable.Drawable decodeGif(File file) throws IOException {
         return android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(file),

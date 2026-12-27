@@ -1,11 +1,15 @@
 package local.yueban.independent;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -20,7 +24,7 @@ final class HomeStore {
         } catch (Exception ignored) { }
         return items;
     }
-    private void changed(){context.getContentResolver().notifyChange(HomeProvider.ROOT,null);}
+    void changed(){context.getContentResolver().notifyChange(HomeProvider.ROOT,null);}
     private void list(String key,List<String> value) { prefs.edit().putString(key,new JSONArray(value).toString()).commit(); changed(); }
     List<String> media(){return list("media");}
     void media(String id){List<String> items=media();if(!items.remove(id))items.add(id);list("media",items);}
@@ -37,14 +41,103 @@ final class HomeStore {
         } catch(org.json.JSONException | ClassCastException malformed) { /* Keep legacy order. */ }
         return times;
     }
-    void recordLaunch(String id){
+    private static final String GAME_HISTORY="recent_games_v1";
+    private static final int GAME_LIMIT=12;
+    private static final Object HISTORY_LOCK=new Object();
+
+    // Use the same package identity as the game cards. Missing legacy dates stay unknown.
+    private Map<String,Long> legacyGames(Set<String> eligible){
+        Map<String,Long> result=new LinkedHashMap<>();
         Map<String,Long> times=recentTimes();
-        List<String> items=recent();items.remove(id);items.add(0,id);
-        while(items.size()>12)items.remove(items.size()-1);
-        times.put(id,System.currentTimeMillis());
-        times.keySet().retainAll(items);
-        prefs.edit().putString("recent",new JSONArray(items).toString())
-                .putString("recent_times_v1",new org.json.JSONObject(times).toString()).apply();
+        for(String id:recent()){
+            ComponentName component=ComponentName.unflattenFromString(id);
+            if(component!=null && eligible.contains(component.getPackageName()))
+                result.putIfAbsent(component.getPackageName(),times.getOrDefault(id,0L));
+        }
+        return result;
+    }
+    private Map<String,Long> storedGames(){
+        if(!prefs.contains(GAME_HISTORY))return null;
+        try{
+            JSONArray rows=new JSONArray(prefs.getString(GAME_HISTORY,"[]"));
+            Map<String,Long> result=new LinkedHashMap<>();
+            for(int i=0;i<rows.length() && result.size()<GAME_LIMIT;i++){
+                JSONArray row=rows.optJSONArray(i);
+                if(row==null || !(row.opt(0) instanceof String))continue;
+                String pkg=row.optString(0);
+                if(!pkg.isEmpty())result.putIfAbsent(pkg,Math.max(0L,row.optLong(1,0L)));
+            }
+            return result;
+        }catch(org.json.JSONException | ClassCastException malformed){return null;}
+    }
+    Map<String,Long> recentGames(Set<String> eligible){
+        synchronized(HISTORY_LOCK){
+            // Preserve launches made just before an app was manually added to the library.
+            Map<String,Long> result=legacyGames(eligible);
+            Map<String,Long> saved=storedGames();
+            if(saved!=null)for(Map.Entry<String,Long> row:saved.entrySet()){
+                if(result.size()>=GAME_LIMIT)break;
+                if(eligible.contains(row.getKey()))result.putIfAbsent(row.getKey(),row.getValue());
+            }
+            return result;
+        }
+    }
+    // The home list is newest first. Keep the launch position and original time
+    // when an existing entry is classified as a game, even if dates are unknown.
+    private Map<String,Long> withManualGames(Map<String,Long> saved,List<String> manual){
+        Set<String> eligible=new HashSet<>(saved.keySet());
+        for(String id:manual){
+            ComponentName c=ComponentName.unflattenFromString(id);
+            if(c!=null && !NavigationPreferences.hiddenCompanion(c.getPackageName()))eligible.add(c.getPackageName());
+        }
+        Map<String,Long> merged=legacyGames(eligible);
+        for(Map.Entry<String,Long> entry:saved.entrySet())merged.putIfAbsent(entry.getKey(),entry.getValue());
+        return merged;
+    }
+    private static String gameRows(Map<String,Long> saved,String newest,long now){
+        JSONArray rows=new JSONArray();
+        if(newest!=null)rows.put(new JSONArray().put(newest).put(now));
+        for(Map.Entry<String,Long> row:saved.entrySet()){
+            if(rows.length()>=GAME_LIMIT)break;
+            if(!row.getKey().equals(newest))rows.put(new JSONArray().put(row.getKey()).put(row.getValue()));
+        }
+        return rows.toString();
+    }
+    void recordLaunch(String id){recordLaunch(id,null,Collections.emptyList());}
+    void recordLaunch(AppCatalog.Entry app,Iterable<AppCatalog.Entry> catalog){
+        recordLaunch(app.id(),app,catalog);
+    }
+    private void recordLaunch(String id,AppCatalog.Entry app,Iterable<AppCatalog.Entry> catalog){
+        synchronized(HISTORY_LOCK){
+            long now=System.currentTimeMillis();
+            List<String> manual=games();
+            boolean game=app!=null && MaterialGames.visibleShortcut(app)
+                    && (SectionApps.matchesGame(app) || manual.contains(id));
+            SharedPreferences.Editor edit=prefs.edit();
+            List<String> items=recent();
+            // A pre-264 manual entry can still be present only in the home list.
+            boolean evictManual=items.size()>=12 && !items.contains(id) && manual.contains(items.get(items.size()-1));
+            if(game || evictManual || !prefs.contains(GAME_HISTORY)){
+                Map<String,Long> saved=storedGames();
+                if(saved==null){
+                    // Seed before the first ordinary launch can evict the oldest game.
+                    Set<String> eligible=new HashSet<>();
+                    for(AppCatalog.Entry item:catalog)
+                        if(MaterialGames.visibleShortcut(item)
+                                && (SectionApps.matchesGame(item) || manual.contains(item.id())))
+                            eligible.add(item.component.getPackageName());
+                    saved=legacyGames(eligible);
+                }else if(evictManual)saved=withManualGames(saved,manual);
+                edit.putString(GAME_HISTORY,gameRows(saved,game?app.component.getPackageName():null,now));
+            }
+            Map<String,Long> times=recentTimes();
+            items.remove(id);items.add(0,id);
+            while(items.size()>12)items.remove(items.size()-1);
+            times.put(id,now);
+            times.keySet().retainAll(items);
+            edit.putString("recent",new JSONArray(items).toString())
+                    .putString("recent_times_v1",new org.json.JSONObject(times).toString()).apply();
+        }
     }
     int homeOrientation(){return Math.max(0,Math.min(2,prefs.getInt("home_orientation",0)));}
     void homeOrientation(int value){
@@ -57,7 +150,23 @@ final class HomeStore {
     boolean reduceMotion(){return prefs.getBoolean("reduce_motion",false);}
     void reduceMotion(boolean value){prefs.edit().putBoolean("reduce_motion",value).commit();changed();}
     List<String> games() { return list("games"); }
-    void game(String id) { List<String> items=games();if(!items.remove(id))items.add(id);list("games",items); }
+    void game(String id) {
+        synchronized(HISTORY_LOCK){
+            List<String> items=games();
+            SharedPreferences.Editor edit=prefs.edit();
+            if(!items.remove(id)){
+                items.add(id);
+                if(recent().contains(id)){
+                    Map<String,Long> saved=storedGames();
+                    // With no independent history yet, the next launch seeds it
+                    // from the full catalog, including other pre-upgrade games.
+                    if(saved!=null)edit.putString(GAME_HISTORY,gameRows(withManualGames(saved,items),null,0L));
+                }
+            }
+            edit.putString("games",new JSONArray(items).toString()).commit();
+        }
+        changed();
+    }
     private static boolean hiddenPin(String id){
         android.content.ComponentName c=android.content.ComponentName.unflattenFromString(id);
         return NavigationPreferences.hiddenCompanion(c==null?id:c.getPackageName());
@@ -82,11 +191,15 @@ final class HomeStore {
     boolean initialized() { return prefs.contains("pins"); }
     // The phone and TV use separate HomeStore instances in the same process.
     // Serialize each read-modify-write with whole-list saves, then notify outside the lock.
-    private static final Object PIN_LOCK = new Object();
+    static final Object PIN_LOCK = new Object();
+
+    boolean writePinsLocked(List<String> value) {
+        return prefs.edit().putString("pins",storedPins(value).toString()).commit();
+    }
 
     void pins(List<String> value) {
         synchronized (PIN_LOCK) {
-            prefs.edit().putString("pins",storedPins(value).toString()).commit();
+            writePinsLocked(value);
         }
         changed();
     }
@@ -112,6 +225,15 @@ final class HomeStore {
         }
         changed();
         return true;
+    }
+
+    boolean movePinIfUnchanged(List<String> expected,String id,int delta) {
+        return editPins(true,items -> {
+            int index=items.indexOf(id), target=index+delta;
+            if(!items.equals(expected)||index<0||target<0||target>=items.size()||target==index)return false;
+            items.add(target,items.remove(index));
+            return true;
+        });
     }
 
     void toggle(String id) {

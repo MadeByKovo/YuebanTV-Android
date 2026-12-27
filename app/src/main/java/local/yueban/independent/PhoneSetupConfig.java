@@ -58,6 +58,7 @@ final class PhoneSetupConfig {
             case "progress": return withDraftStatus(new JSONObject().put("message", progress()));
             case "home": saveHome(data); break;
             case "apps": saveApps(data); break;
+            case "appIcons": return new PhoneAppOrder(context,home).icons(data);
             case "cities": return cities(data);
             case "weather": saveWeather(data); break;
             case "dav":
@@ -73,12 +74,9 @@ final class PhoneSetupConfig {
         NavigationPreferences visible = AppleTvStyle.classic(context) ? NavigationPreferences.material(context) : navigation;
         for (String id : visible.options())
             pages.put(new JSONObject().put("id", id).put("name", visible.displayName(id)));
-        JSONArray apps = new JSONArray();
-        for (AppCatalog.Entry app : AppCatalog.labels(context))
-            apps.put(new JSONObject().put("id", app.id()).put("name", app.title));
-        return new JSONObject().put("pageOptions", pages).put("pages", new JSONArray(visible.pages()))
-            .put("startup", visible.startup()).put("style", AppleTvStyle.wireId(AppleTvStyle.selected(context)))
-            .put("reduceMotion", home.reduceMotion()).put("apps", apps).put("pins", new JSONArray(home.pins()))
+        return new PhoneAppOrder(context,home).snapshot().put("pageOptions",pages)
+            .put("pages",new JSONArray(visible.pages())).put("startup",visible.startup())
+            .put("reduceMotion",home.reduceMotion())
             .put("city", info.getString("city", ""));
     }
 
@@ -148,18 +146,46 @@ final class PhoneSetupConfig {
             pages.remove("classic");
             if (!pages.isEmpty()) NavigationPreferences.material(context).replace(pages, NavigationPreferences.resolveStartup(pages, startup));
         } else navigation.replace(pages, startup);
-        AppleTvStyle.choose(context,template);
+        // Saving pages alone must not replace a temporarily hidden desktop preference.
+        if(template!=AppleTvStyle.selected(context))AppleTvStyle.choose(context,template);
         home.reduceMotion(data.getBoolean("reduceMotion"));
     }
 
+    JSONObject appStyle(JSONObject input) throws Exception {
+        PhoneAppOrder edit=new PhoneAppOrder(context,home);
+        JSONObject result;
+        synchronized(HomeStore.PIN_LOCK){
+            edit.check(input);
+            edit.appearance(input);
+            result=edit.saved();
+        }
+        home.changed();
+        return result;
+    }
+
     private void saveApps(JSONObject data) throws Exception {
-        Set<String> available = new HashSet<>();
-        for (AppCatalog.Entry app : AppCatalog.labels(context)) available.add(app.id());
-        // Previously configured apps can be temporarily absent during a package update.
-        Set<String> existing = new HashSet<>(available);
-        existing.addAll(home.pins());
-        List<String> pins = choices(data, "pins", existing);
-        home.pins(pins);
+        saveApps(data,false);
+    }
+
+    JSONObject saveApps(JSONObject data,boolean paired) throws Exception {
+        PhoneAppOrder edit=new PhoneAppOrder(context,home);
+        JSONObject result;
+        synchronized(HomeStore.PIN_LOCK){
+            JSONObject order=edit.check(data);
+            Set<String> existing=edit.installed();
+            existing.addAll(home.pins());
+            List<String> pins=choices(data,"pins",existing);
+            List<String> slots=edit.positions(data,order);
+            if(data.has("appearance")){
+                if(!paired || data.optJSONObject("appearance")==null)throw new InputError("请使用已配对的手机设置外观");
+                edit.appearance(data.getJSONObject("appearance"));
+            }
+            if(!home.writePinsLocked(pins))throw new InputError("常用应用保存失败，请检查主机存储空间并刷新");
+            if(slots!=null)new TvDesktop(context).reorder(slots);
+            result=edit.saved();
+        }
+        home.changed();
+        return result;
     }
 
     private List<String> choices(JSONObject data, String key, Set<String> allowed) throws Exception {

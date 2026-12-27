@@ -10,7 +10,9 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -43,7 +45,8 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
     private final Handler main = new Handler(Looper.getMainLooper());
     private PhoneRemoteHost host;
     private ImageView code;
-    private Button forget, wifi, toggle;
+    private Button forget, wifi, toggle, close;
+    private boolean tvPair;
     private TextView message;
     private String displayed;
     private long generation;
@@ -97,7 +100,8 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
             catch (RuntimeException unavailable) { message.setText("请在主机的系统设置中连接网络。"); }
         });
-        button(controls, getIntent().getBooleanExtra("welcome", false) ? "直接进入悦伴" : "关闭", this::finish).setId(R.id.pair_close);
+        close = button(controls, getIntent().getBooleanExtra("welcome", false) ? "直接进入悦伴" : "关闭", this::finish);
+        close.setId(R.id.pair_close);
         toggle = button(controls, "关闭遥控", () -> {
             boolean enable = !PhoneRemoteHost.pairedSessionEnabled(this);
             if (!host.paired()) { refresh(); return; }
@@ -114,6 +118,7 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         wifi.setId(R.id.pair_wifi);
         toggle.setId(R.id.pair_toggle);
         forget.setId(R.id.pair_forget);
+        tvPair=TvSettingsPopup.enabled(this);
         fitPair=viewport::requestLayout;
         viewport.sizePanel=(w,h)->{
             ResponsiveLayout window = ResponsiveLayout.from(this);
@@ -129,7 +134,9 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
             int panelHeight = Math.max(1, Math.min(height - 2*gap, dp(sideBySide ? 330 : 510)));
             int qr = Math.max(1, Math.min(panelWidth-2*gap,
                     Math.min(dp(sideBySide ? 200 : 180), sideBySide ? panelWidth*2/5 : panelHeight/2)));
-            if(skin!=null && skin.desktop!=null){
+            // Measure after the current status, visible actions and TV margins are applied.
+            // A fixed 330dp viewport cuts off the paired device's last action.
+            if(tvPair || (skin!=null && skin.desktop!=null)){
                 int controlsWidth=Math.max(1,panelWidth-2*gap-(sideBySide?qr:0));
                 controls.measure(android.view.View.MeasureSpec.makeMeasureSpec(controlsWidth,android.view.View.MeasureSpec.EXACTLY),
                         android.view.View.MeasureSpec.makeMeasureSpec(0,android.view.View.MeasureSpec.UNSPECIFIED));
@@ -145,8 +152,56 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
             controls.setLayoutParams(new LinearLayout.LayoutParams(sideBySide ? 0 : -1, -2, sideBySide ? 1 : 0));
             scroll.setLayoutParams(new FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.CENTER));
         };
+        if(tvPair){
+            // The backdrop and the ScrollView are not actions.
+            layout.setFocusable(false);
+            scroll.setFocusable(false);
+            scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            scroll.setClipToOutline(true);
+            for(Button action:new Button[]{wifi,close,toggle,forget})action.setFocusable(true);
+            close.setFocusedByDefault(true);
+            TvSettingsPopup.panel(this,getWindow(),scroll);
+            for(int i=1;i<controls.getChildCount();i++){
+                View child=controls.getChildAt(i);
+                if(child instanceof Button && child.getLayoutParams() instanceof LinearLayout.LayoutParams)
+                    ((LinearLayout.LayoutParams)child.getLayoutParams()).topMargin=dp(6);
+            }
+        }
         setContentView(viewport);
         getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+    }
+
+    private void ensurePairFocus(){
+        if(!tvPair || isFinishing())return;
+        View current=getCurrentFocus();
+        if(current instanceof Button && current.isShown() && current.isEnabled())return;
+        close.requestFocusFromTouch();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)ensurePairFocus();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        int key=event.getKeyCode();
+        if(tvPair && (key==KeyEvent.KEYCODE_DPAD_UP || key==KeyEvent.KEYCODE_DPAD_DOWN)){
+            if(event.getAction()==KeyEvent.ACTION_DOWN){
+                View current=getCurrentFocus();
+                if(!(current instanceof Button)){
+                    ensurePairFocus();
+                    return true;
+                }
+                ViewGroup actions=(ViewGroup)close.getParent();
+                int step=key==KeyEvent.KEYCODE_DPAD_DOWN?1:-1;
+                for(int i=actions.indexOfChild(current)+step;i>=0 && i<actions.getChildCount();i+=step){
+                    View next=actions.getChildAt(i);
+                    if(next instanceof Button && next.isShown() && next.isEnabled() && next.requestFocusFromTouch())break;
+                }
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private int dp(int value) { return SettingsUi.dp(this, value); }
@@ -174,6 +229,8 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             refresh();
+            // A connectivity change can remove the focused button. Keep a valid choice on each poll.
+            if(hasWindowFocus())ensurePairFocus();
             if (!isFinishing()) main.postDelayed(this, 700);
         }
     };

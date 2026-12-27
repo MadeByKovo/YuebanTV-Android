@@ -104,7 +104,7 @@ public class CoverExtensionTest {
         assertEquals("denied",focus("before",home,idle.replace(y,"com.android.settings/.Settings"),y));
         assertEquals("denied",focus("before",home,idle.replace("mode=fullscreen","mode=freeform"),y));
     }
-    @Test @Config(qualifiers="w880dp-h360dp-land-xxhdpi")
+    @Test @Config(qualifiers="w880dp-h360dp-land-xxhdpi",shadows=VisiblePosterDesktop.class)
     public void shortPosterOverviewKeepsPhoneInsetsAndNavigation(){
         AppleTvStyle.select(c,true);
         try(var ctl=Robolectric.buildActivity(HomeActivity.class).setup()){

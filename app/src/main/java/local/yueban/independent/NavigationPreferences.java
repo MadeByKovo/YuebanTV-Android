@@ -12,7 +12,7 @@ final class NavigationPreferences {
  static final String STORE="home_navigation";
  static final List<String> PAGE_IDS=Collections.unmodifiableList(Arrays.asList("home","games","classic","pcstream","library"));
  static final String RETIRED_STREAMING = "streaming";
- private static final Object LOCK=new Object();
+ static final Object LOCK=new Object();
  private final SharedPreferences prefs;
  // The shared IDs remain readable by classic, cover and phone setup.
  private static final String MEDIA=PosterMediaSection.PAGE;
@@ -86,14 +86,14 @@ final class NavigationPreferences {
   return options;
  }
  private boolean accepts(String id){return (PAGE_IDS.contains(id)&&!(hideClassic&&"classic".equals(id)))||(poster&&MEDIA.equals(id));}
- void rename(String id,String name){
+ void rename(String id,String name){synchronized(LOCK){
   if(!accepts(id))return;
   String value=name.trim();
   SharedPreferences.Editor editor=prefs.edit();
   if(value.isEmpty()||value.equals(label(id)))editor.remove("name."+id);
   else editor.putString("name."+id,value);
   editor.apply();
- }
+ }}
  private String read(String key,String fallback){
   try{return prefs.getString(key,fallback);}catch(ClassCastException invalid){return fallback;}
  }
@@ -135,13 +135,17 @@ final class NavigationPreferences {
   return resolveStartup(pages,selected);
  }}
  private void save(List<String> pages,String startup){
+  editedPages(pages,startup).apply();
+ }
+ // Let a confirmed transfer commit names and pages in one write, retaining hidden pages.
+ SharedPreferences.Editor editedPages(List<String> pages,String startup){
   SharedPreferences.Editor edit=prefs.edit();
   if(hideClassic){
    ArrayList<String> previous=sharedPages();
    int slot=previous.indexOf("classic");
    if(slot>=0){
     // Do not persist a synthetic home page when phone setup echoes a classic-only layout.
-    if(previous.size()==1 && pages.equals(Collections.singletonList("home")))return;
+    if(previous.size()==1 && pages.equals(Collections.singletonList("home")))return edit;
     if("classic".equals(read("startup",null))){
      edit.putString(MATERIAL_START,resolveStartup(pages,startup));
      startup="classic";
@@ -160,14 +164,17 @@ final class NavigationPreferences {
     startup=read("startup",null);
    }else edit.remove(MEDIA_START);
    // If only media remains, retain a valid last shared page for non-poster displays.
-   if(shared.isEmpty()){edit.apply();return;}
+   if(shared.isEmpty())return edit;
    pages=shared;
   }
-  saveShared(edit,pages,startup);
+  return pageValues(edit,pages,startup);
  }
  private void saveShared(SharedPreferences.Editor edit,List<String> pages,String startup){
-  edit.putString("pages",String.join(",",pages))
-   .putString("startup",resolveStartup(pages,startup)).apply();
+  pageValues(edit,pages,startup).apply();
+ }
+ private SharedPreferences.Editor pageValues(SharedPreferences.Editor edit,List<String> pages,String startup){
+  return edit.putString("pages",String.join(",",pages))
+   .putString("startup",resolveStartup(pages,startup));
  }
  void replace(List<String> pages,String startup){synchronized(LOCK){
   if(pages.isEmpty()||!pages.contains(startup))throw new IllegalArgumentException();

@@ -187,7 +187,7 @@ public class AmbientControlGlassTest {
         }
     }
 
-    @Test public void sliderSavesRemoteInputAndCanReturnToTheDefault() {
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void sliderSavesRemoteInputAndCanReturnToTheDefault() {
         AppleTvStyle.select(RuntimeEnvironment.getApplication(), true);
         try (ActivityController<HomeActivity> home = Robolectric.buildActivity(HomeActivity.class).setup().visible()) {
             HomeActivity activity = home.get();
@@ -275,7 +275,7 @@ public class AmbientControlGlassTest {
         }
     }
 
-    @Test public void settingsChildrenShareWallpaperAndPaletteAcrossActivityRecreation() {
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void settingsChildrenShareWallpaperAndPaletteAcrossActivityRecreation() {
         AppleTvStyle.select(RuntimeEnvironment.getApplication(), true);
         try (ActivityController<HomeActivity> home = Robolectric.buildActivity(HomeActivity.class).setup()) {
             int previous = AmbientStyle.selection(home.get());

@@ -11,14 +11,14 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Shared settings routes, independent theme and navigation state. Item IDs, rather than row positions, survive conditional visibility. */
-final class PosterSettingsHub {
+final class PosterSettingsHub extends DesktopSettings {
     static final String[] GROUPS = {"桌面与导航","外观与壁纸","画面与显示","声音与连接","遥控与配对","桌面宠物","系统与维护","关于悦伴"};
     static final String[][] ROWS = {
-        {"interface-style~界面风格~选择经典桌面或海报桌面","navigation~首页栏目~调整栏目顺序、名称和启动页","overview-info~总览信息~设置时间、天气和设备信息","apps~常用应用~添加、替换或重新排列应用","launcher~默认桌面~选择按主页键时打开的桌面"},
+        {"interface-style~界面风格~选择卡片桌面或极简桌面","navigation~首页栏目~调整栏目顺序、名称和启动页","overview-info~总览信息~设置时间、天气和设备信息","apps~常用应用~添加、替换或重新排列应用","launcher~默认桌面~选择按主页键时打开的桌面"},
         {"poster-palette~海报配色~选择桌面和菜单的配色","frost-strength~磨砂强度~调整背景纹理的清晰程度","wallpaper~首页壁纸~选择图片、视频或扫码上传","screensaver~系统屏保~打开 Android 屏保设置","motion~减少动态效果~减少切换和焦点动画"},
         {"scale~界面大小~调整文字和按钮的大小","margin~画面安全边距~画面边缘被裁切时增加留白","direction~悦伴界面方向~设置悦伴应用的显示方向","mirror~外接屏幕~调整镜像分辨率和外接屏方向","system-bars~"+SystemBarsSettings.BARS+"~适用于所有应用，断开外接屏后仍生效","calibration~画面校准~检查画面边缘和显示比例","reset-screen~恢复大小与边距~界面大小恢复至 100%，边距恢复至 3%"},
         {"audio-output~声音输出~切换手机、电视或蓝牙设备","volume~媒体音量~调整播放音量或暂停播放","mute~静音~暂时关闭媒体声音","wifi~Wi-Fi网络~连接无线网络","bluetooth~蓝牙设备~连接手柄、遥控器或音箱"},
-        {"phone-remote~手机遥控~扫码连接、暂停遥控或解除配对","remote-permission~控制其他应用~管理手机遥控的辅助功能权限","wireless-pairing~无线调试配对~为主机和外接显示功能配对","physical-remote~实体遥控器映射~学习按键，管理已保存的配置","remote-test~遥控按键检查~查看主机收到的按键信号"},
+        {"phone-remote~手机遥控~扫码连接、暂停遥控或解除配对","remote-permission~控制其他应用~管理手机遥控的辅助功能权限","wireless-pairing~无线调试配对~为主机和外接显示功能配对","physical-remote~实体遥控器~检测按键，按需自定义","remote-test~遥控按键检查~查看主机收到的按键信号"},
         {"pet-enable~显示桌面宠物~在首页显示法斗","pet-interact~与宠物互动~回到首页抚摸、投喂或玩耍","pet-frequency~活动频率~调整宠物在桌面上的活动频率","pet-position~宠物位置~设置宠物偏好的停留区域","pet-sound~互动音效~互动时播放提示音"},
         {"storage~手机存储~查看设备的存储空间","system~Android系统设置~打开手机的系统设置","check-update~版本与更新~检查新版本，管理自动检查","feature-management~功能管理~管理按需运行、后台遥控与图片缓存"},
         {"support~支持悦伴~项目主页、分享软件、反馈建议与赞赏"}

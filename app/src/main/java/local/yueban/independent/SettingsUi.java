@@ -47,6 +47,7 @@ final class SettingsUi {
   StateListDrawable d=new StateListDrawable();d.addState(new int[]{-android.R.attr.state_enabled},surface(c,0xFF18212D,0xFF18212D));d.addState(new int[]{android.R.attr.state_focused},surface(c,0xFF263D56,GlassMenu.OUTLINE));d.addState(new int[]{android.R.attr.state_pressed},surface(c,0xFF304965,GlassMenu.OUTLINE));d.addState(new int[]{android.R.attr.state_selected},surface(c,0xFF263D56,0xFF567797));d.addState(new int[]{},surface(c,0xFF1D2939,0xFF1D2939));return d;}
  static void button(TextView v){Context c=v.getContext();v.setBackground(states(c));v.setBackgroundTintList(null);v.setTextColor(new android.content.res.ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,TEXT}));v.setTextSize(17);v.setAllCaps(false);v.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);v.setPadding(dp(c,16),dp(c,13),dp(c,16),dp(c,13));v.setMinHeight(dp(c,54));v.setDefaultFocusHighlightEnabled(false);AmbientControlGlass.Skin skin=AmbientControlGlass.from(c);if(skin!=null)skin.control(v,AmbientControlGlass.buttonRadius(c));}
  static void decorate(AlertDialog dialog){
+  if(dialog.getWindow().getDecorView().findViewWithTag("tv:popup")!=null)return;
   for(int id:new int[]{AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL}){
    TextView button=dialog.getButton(id);
    if(button!=null){
@@ -75,13 +76,26 @@ final class SettingsUi {
   int theme=light
     ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK;
   return new AlertDialog.Builder(c,theme){
+  private CharSequence heading;
+  private View custom;
+  private boolean[] initialChecks;
+  @Override public AlertDialog.Builder setMultiChoiceItems(CharSequence[] labels,boolean[] checked,android.content.DialogInterface.OnMultiChoiceClickListener listener){
+   initialChecks=checked;
+   return super.setMultiChoiceItems(labels,checked,listener);
+  }
+  @Override public AlertDialog.Builder setTitle(CharSequence title){heading=title;return super.setTitle(title);}
+  @Override public AlertDialog.Builder setView(View view){custom=view;return super.setView(view);}
   @Override public AlertDialog create(){
    AlertDialog dialog=super.create();
    // Inflate the real controls before measuring, while the window is still off screen.
    dialog.create();
-   decorate(dialog);
    Window window=dialog.getWindow();
    RemoteInput.install(window);
+   if(c instanceof Activity && material==null && TvSettingsPopup.enabled((Activity)c)){
+    TvSettingsPopup.apply((Activity)c,dialog,heading,custom,initialChecks);
+    return dialog;
+   }
+   decorate(dialog);
    if(material!=null)MaterialPopups.alert(dialog,material);
    else if(skin==null)GlassMenu.styleWindow(c,window,true);
    else {
@@ -154,7 +168,13 @@ final class SettingsUi {
   }
   // Message-only confirmations (reset, unpair, install) stay on the safe action.
   View cancel=dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-  if(cancel!=null && cancel.getVisibility()==View.VISIBLE && cancel.isEnabled())cancel.requestFocusFromTouch();
+  if(cancel!=null && cancel.getVisibility()==View.VISIBLE && cancel.isEnabled()){
+   cancel.requestFocusFromTouch();
+  }else if(dialog.getWindow().getDecorView().findViewWithTag("tv:popup")!=null){
+   // Informational prompts may only offer an acknowledgement.
+   View ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+   if(ok!=null && ok.isShown() && ok.isEnabled())ok.requestFocusFromTouch();
+  }
  }
  private static View firstControl(View view,AlertDialog dialog){
   if(view.getVisibility()!=View.VISIBLE || !view.isEnabled())return null;

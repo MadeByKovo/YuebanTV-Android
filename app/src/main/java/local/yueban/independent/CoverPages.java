@@ -270,7 +270,7 @@ final class CoverPages {
                 if(CoverHost.television(owner)!=null)return;
                 owner.startActivity(local,ActivityOptions.makeBasic().setLaunchDisplayId(CoverExtension.COVER).toBundle());
                 submitted=true;
-                store.recordLaunch(entry.id());
+                store.recordLaunch(entry,catalog.values());
                 return;
             }
             if (tv == null || !tv.isValid() || !DeviceCapabilities.wiredMirror(tv) || tv.getDisplayId() <= 1) {
@@ -301,7 +301,7 @@ final class CoverPages {
             // A generic app launch would target the cover activity's display.
             owner.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(target).toBundle());
             submitted = true;
-            store.recordLaunch(entry.id());
+            store.recordLaunch(entry,catalog.values());
             toRemote.run();
             status.accept("已请求在电视打开" + entry.title);
         } catch (PackageManager.NameNotFoundException | RuntimeException denied) {

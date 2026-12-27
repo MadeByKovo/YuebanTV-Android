@@ -51,8 +51,12 @@ public class ProjectedHomeTest {
     private void start(boolean poster) throws Exception {
         var ctx=RuntimeEnvironment.getApplication();
         AppleTvStyle.select(ctx,poster);
-        new HomeStore(ctx).reduceMotion(true);
         initial=poster?"nav:home":"material:nav-home";
+        startProjection();
+        assertEquals(initial,screen.findFocus().getTag());
+    }
+    private void startProjection() throws Exception {
+        new HomeStore(RuntimeEnvironment.getApplication()).reduceMotion(true);
         cover=ShadowDisplayManager.addDisplay("w748dp-h720dp-land-mdpi",1);
         id=ShadowDisplayManager.addDisplay("w1920dp-h1080dp-land-mdpi",2);
         controller=Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true);
@@ -71,7 +75,6 @@ public class ProjectedHomeTest {
         visibility(screen,View.VISIBLE);
         assertFalse(home.hasWindowFocus());
         assertEquals(id,screen.getDisplay().getDisplayId());
-        assertEquals(initial,screen.findFocus().getTag());
     }
     @After public void close(){
         if(controller!=null){
@@ -203,12 +206,46 @@ public class ProjectedHomeTest {
         assertEquals(home.getWindow().getDecorView().getDisplay().getDisplayId(),local.getWindow().getDecorView().getDisplay().getDisplayId());
         local.dismiss();
     }
+    @Test public void minimalQuickAboutStaysOnPresentationAndReturnsHome() throws Exception {
+        var ctx=RuntimeEnvironment.getApplication();
+        AppleTvStyle.choose(ctx,AppleTvStyle.TELEVISION);
+        UpdateCenter.prefs(ctx).edit().putBoolean("auto",false).commit();
+        startProjection();
+        assertTrue(AppleTvStyle.television(home));
+        press(KeyEvent.KEYCODE_MENU);
+        View panel=tv.quickRoot();
+        assertNotNull(panel);
+        assertEquals(id,panel.getDisplay().getDisplayId());
+        visibility(panel,View.VISIBLE);
+        View about=panel.findViewWithTag("tv:quick:关于悦伴");
+        assertNotNull(about);
+        Dialog previousAlert=ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(about.performClick());
+        settle();
+        layout(screen,1920,1080);
+        assertNull(tv.quickRoot());
+        assertSame(previousAlert,ShadowAlertDialog.getLatestAlertDialog());
+        assertEquals("about",ReflectionHelpers.getField(home,"page"));
+        for(String tag:new String[]{"setting:check-update","setting:support"}){
+            View row=screen.findViewWithTag(tag);
+            assertNotNull(tag,row);
+            assertEquals(id,row.getDisplay().getDisplayId());
+            assertTrue(tag,row.isShown() && row.isEnabled() && row.isClickable());
+        }
+        press(KeyEvent.KEYCODE_BACK);
+        settle();
+        layout(screen,1920,1080);
+        assertEquals("home",ReflectionHelpers.getField(home,"page"));
+        assertNotNull(screen.findViewWithTag("nav:settings"));
+        assertNull(screen.findViewWithTag("setting:check-update"));
+        assertSame(screen,target());
+    }
     @Test public void classicWakeAndHome()throws Exception{wake(false);}
-    @Test public void posterWakeAndHome()throws Exception{wake(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterWakeAndHome()throws Exception{wake(true);}
     @Test public void classicAutoRecovery()throws Exception{recover(false);}
-    @Test public void posterAutoRecovery()throws Exception{recover(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterAutoRecovery()throws Exception{recover(true);}
     @Test public void classicDialogAndKeys()throws Exception{panel(false);}
-    @Test public void posterDialogAndKeys()throws Exception{panel(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterDialogAndKeys()throws Exception{panel(true);}
     @Test public void classicDetachToLocal()throws Exception{detach(false);}
-    @Test public void posterDetachToLocal()throws Exception{detach(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterDetachToLocal()throws Exception{detach(true);}
 }

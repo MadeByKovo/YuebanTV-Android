@@ -480,7 +480,7 @@ header.settings-head{justify-content:flex-start}
   </dialog>
 </section>
 <section class="detail" id="hostPanel" hidden aria-live="polite"></section>
-<section class="detail" id="stylePage" hidden><label for="style">界面风格</label><select id="style"><option value="material">经典桌面</option><option value="apple">海报桌面</option></select>
+<section class="detail" id="stylePage" hidden><label for="style">界面风格</label><select id="style"><option value="material">卡片桌面</option><option value="tv_poster" selected>极简桌面</option></select>
 <button class="save" id="styleSave">保存界面风格</button></section>
 <section class="detail" id="navigation" hidden><label>首页页面与顺序</label><div id="pages"></div>
 <div class="row"><select id="pagePick" aria-label="可添加的首页页面"></select><button id="pageAdd">添加</button></div>
@@ -488,9 +488,14 @@ header.settings-head{justify-content:flex-start}
 <label><input type="checkbox" id="motion"> 减少动态效果</label>
 <button class="save" id="homeSave">保存首页设置</button></section>
 <section class="detail" id="defaultHome" hidden><button data-action="launcher">在主机上选择默认桌面</button></section>
-<section class="detail" id="apps" hidden><div id="pins"></div>
+<section class="detail" id="apps" hidden><!--PHONE_ORDER--><div id="pins"></div>
 <div class="row"><select id="appPick" aria-label="可添加的应用"></select><button id="appAdd">添加</button></div>
-<button class="save" id="appsSave">保存应用设置</button></section>
+<button class="save" id="appsSave">保存应用设置</button>
+<details hidden id="artEdit"><summary>极简桌面 · 应用名称与图标</summary>
+<div class="row"><select id="artApp" aria-label="选择要更换图标的应用"></select></div>
+<div class="row"><input id="artName" maxlength="24" aria-label="显示名称" placeholder="留空使用原名"></div>
+<p id="artHint"></p><input id="artFile" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择图标图片">
+<div class="row"><button id="artReset">恢复原名和图标</button><button id="artSave">保存外观</button></div></details></section>
 <section class="detail" id="weather" hidden><p id="currentCity"></p>
 <form class="row" id="cityForm"><input id="query" aria-label="城市名称或拼音" placeholder="城市名称或拼音" required maxlength="80"><button>搜索</button></form>
 <div class="choices" id="cities"></div></section>
@@ -847,10 +852,74 @@ function renderPages() {
 function renderPins() {
   editList('pins',pins,id=>state.apps.find(item=>item.id===id)?.name || id,renderPins,0);
   picker('appPick','appAdd',state.apps.filter(item=>!pins.includes(item.id)),id=>{pins.push(id);renderPins();});
+  if(state.order)phoneOrder.render();
 }
+function showAppArt(){
+  const app=state.apps.find(item=>item.id===el('artApp').value);
+  artId=el('artApp').value;artBaseline=app?.alias || '';el('artName').value=artBaseline;
+  el('artName').placeholder=app?.original || '留空使用原名';
+  el('artHint').textContent=(app?.customIcon?'使用自选图标':'使用原图标')+' · 选图后将等比例缩小；不选图则保留当前图标。';
+  el('artFile').value='';
+  el('artSave').disabled=el('artReset').disabled=!app;
+}
+let artId='',artBaseline='';
+el('artApp').onchange=()=>{
+ if((el('artName').value!==artBaseline||el('artFile').files.length>0)&&!confirm('放弃当前应用未保存的名称或图标？')){el('artApp').value=artId;return;}
+ showAppArt();
+};
+async function iconData(file){
+  if(file.size>16*1024*1024)throw Error('图片请小于 16 MB');
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();image.src=url;
+    await image.decode();
+    const canvas=document.createElement('canvas');
+    const ratio=Math.min(1,256/Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    let encoded=canvas.toDataURL('image/png').split(',')[1];
+    if(encoded.length<=40000)return encoded;
+    ctx.globalCompositeOperation='destination-over';
+    ctx.fillStyle='#26354b';ctx.fillRect(0,0,canvas.width,canvas.height);
+    for(const quality of [.9,.75,.55,.4]){
+      encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1];
+      if(encoded.length<=40000)return encoded;
+    }
+    throw Error('图片太复杂，请选择其他图标');
+  }finally{URL.revokeObjectURL(url);}
+}
+function changeAppArt(reset){
+  const id=el('artApp').value;
+  if(!id)return;
+  const file=el('artFile').files[0], name=el('artName').value.trim();
+  return perform(el(reset?'artReset':'artSave'),async()=>{
+    const data={id,name:reset?'':name};
+    if(reset)data.icon='';
+    else if(file)data.icon=await iconData(file);
+    if(state.order)data.version=state.order.version;
+    const reply=await request('appStyle',data).catch(e=>phoneOrder.error(e));
+    if(state.order){
+      confirmSettings({});
+      state.order.version=reply.version;
+      const app=state.apps.find(a=>a.id===id);
+      app.alias=data.name;app.name=data.name||app.original;
+      if(data.icon!==undefined)app.customIcon=!!data.icon;
+      showAppArt();
+      phoneOrder.artPreview(id);
+    }
+    await loadSettings();
+    if(el('artApp').value===id)showAppArt();
+  },reset?'已恢复原名和图标。':'应用外观已保存。');
+}
+el('artSave').onclick=()=>changeAppArt(false);
+el('artReset').onclick=()=>{if(confirm('恢复原名和图标？'))return changeAppArt(true);};
 function navigationDraft(){
   return {pages:pages.slice(),startup:el('startup').value,reduceMotion:el('motion').checked};
 }
+// Keep a cached order and its revision together. Map retired styles only for display and home writes.
+function desktopStyle(value){return value==='material'?'material':'tv_poster';}
 function sameOrder(a,b){return a.length===b.length && a.every((value,i)=>value===b[i]);}
 function sameNavigation(a,b){
   return sameOrder(a.pages,b.pages) && a.startup===b.startup && a.reduceMotion===b.reduceMotion;
@@ -881,12 +950,22 @@ async function loadSettings() {
   const draft=navigationDraft();
   const keepNavigation=state && (savingSettings.has('navigation') || !sameNavigation(draft,state));
   const keepPins=state && (savingSettings.has('apps') || !sameOrder(pins,state.pins));
+  const keepOrder=next.order&&state&&state.order&&(keepPins||phoneOrder.dirty());
+  if(next.order)phoneOrder.accept(next,keepOrder);
   state=next;
+  el('artEdit').hidden=state.style!=='tv_poster';
+  if(!el('artEdit').hidden){
+    options(el('artApp'),state.apps,state.apps.some(app=>app.id===artId)?artId:undefined);
+    if(!artId || el('artApp').value!==artId || !keepOrder)showAppArt();
+  }else{
+    el('artEdit').open=false;
+    el('artFile').value='';
+  }
   if(!keepNavigation){
     pages=state.pages.slice();el('startup').replaceChildren();el('motion').checked=state.reduceMotion;
   }
   if(!keepPins)pins=state.pins.slice();
-  renderPages();renderPins();el('style').value=state.style;
+  renderPages();renderPins();el('style').value=desktopStyle(state.style);
   el('stylePageValue').textContent=el('style').selectedOptions[0].textContent;
   const startup=state.pageOptions.find(option=>option.id===state.startup);
   el('navigationValue').textContent=(startup?startup.name+' · ':'')+state.pages.length+' 个页面';
@@ -933,17 +1012,81 @@ function renderRoute(){
   if(settings || guide)el('pageTitle').focus({preventScroll:true});
 }
 let panelRequest=0;
+async function readHostPanel(panel,active){
+  const first=await request('hostPanel',{panel});
+  if(panel==='style'){
+    const selected=first.options.find(item=>item.selected)?.id;
+    const options=first.options.filter(item=>item.id==='material'||item.id==='tv_poster')
+      .map(item=>({...item,label:item.id==='material'?'卡片桌面':'极简桌面',
+        selected:item.id===(selected==='material'?'material':'tv_poster')}));
+    return {...first,options};
+  }
+  if(panel!=='mirror-picture')return first;
+  // The host can return HTTP 200 and a current mode list even when sampling timed out.
+  // Freeze that response's own choices so a replaced display never inherits the old list.
+  const freeze=data=>({...data,options:data.options.map(item=>({...item,enabled:false}))});
+  if(first.diagnosisUnavailable)return freeze(first);
+  if(!first.hdmi?.checking||!active())return first;
+  // One fresh read for a newly opened or renegotiated sink. No control request or background timer.
+  await new Promise(resolve=>setTimeout(resolve,350));
+  if(!connected||!active())return first;
+  try{
+    const latest=await request('hostPanel',{panel});
+    return latest.diagnosisUnavailable?freeze(latest):latest;
+  }
+  catch(error){
+    // Keep only this read's options, never a previous display's cached choices.
+    if(!connected||!active())throw error;
+    await request('status');
+    if(!connected||!active())throw error;
+    return freeze({...first,hdmi:{...first.hdmi,unverified:true}});
+  }
+}
+function mirrorReadOnly(data){return data?.diagnosisUnavailable||data?.hdmi?.unverified;}
+function showHdmi(host,data,expanded=false){
+  const info=data.hdmi;
+  if(!info){
+    if(data.diagnosisUnavailable)guideNode('p','暂时读不到 HDMI 输出，请刷新。',host);
+    return;
+  }
+  const p=line=>guideNode('p',line,host,'panel-status');
+  p(info.current);
+  p(info.saved);
+  p(info.canvas);
+  p(info.unverified?'复核失败，暂时显示首次读数。重新核对前仅可查看。':info.checking?'正在核对输出，请保持连接。':info.hint);
+  if(!info.unverified&&!data.options.some(x=>x.enabled))p('仅查看。切换需 Android 11 或更新系统并完成无线调试配对。');
+  const details=guideNode('details','',host,'hdmi-details');
+  details.open=expanded;
+  guideNode('summary','输出诊断和支持的信号',details);
+  for(const line of [info.route,...info.window.split('\n'),info.note,...info.rates.split('\n')])
+    guideNode('p',line,details,'panel-status');
+}
+function mirrorConfirmed(data,value,display,wasHdmi){
+  if(mirrorReadOnly(data)||display!==data.display)return false;
+  if(!data.options.some(x=>x.id===value&&x.selected))return false;
+  if(value==='auto'||value==='system'||value.startsWith('rotation:'))return true;
+  if(!wasHdmi&&!data.hdmi&&!data.diagnosisUnavailable)return true;
+  return !!data.hdmi?.unique&&!data.hdmi.checking&&data.hdmi.actual===value;
+}
 async function loadHostPanel(panel,change={}) {
+  if(panel==='style'&&change.value!==undefined&&!['material','tv_poster'].includes(change.value))return;
   const box=el('hostPanel'), id=++panelRequest;
-  const active=()=>id===panelRequest && history.state?.remotePage==='panel/'+panel;
+  const generation=sessionGeneration;
+  const active=()=>id===panelRequest && history.state?.remotePage==='panel/'+panel
+    && (panel!=='mirror-picture'||generation===sessionGeneration);
   box.textContent=change.value===undefined?'正在读取主机设置…':'正在应用设置…';
   try {
     if(change.value!==undefined) await request('hostPanel',{panel,...change});
     if(!active())return;
-    const data=await request('hostPanel',{panel});
+    const data=await readHostPanel(panel,active);
     if(!active())return;
     box.replaceChildren();
-    if(data.message && panel!=='wallpaper-panel')guideNode('p',data.message,box,'panel-status');
+    if(panel==='mirror-picture'){
+      showHdmi(box,data);
+      if(change.value!==undefined&&(data.hdmi||data.diagnosisUnavailable)&&!mirrorConfirmed(data,change.value,change.display,true))
+        guideNode('p','主机尚未确认更改，已显示当前状态',box,'panel-status');
+    }
+    if(data.message && !data.hdmi && panel!=='wallpaper-panel')guideNode('p',data.message,box,'panel-status');
     if(data.volume!==undefined){
       const card=guideNode('div','',box,'volume-box');
       const label=guideNode('label','播放音量',card);
@@ -959,6 +1102,7 @@ async function loadHostPanel(panel,change={}) {
     for(const item of data.options){
       let title;
       switch(panel){
+        case 'style': title='界面风格';break;
         case 'home-orientation': title='界面方向';break;
         case 'audio-picker': title=item.selected?'正在使用':'可切换设备';break;
         case 'mirror-picture': title=item.id.startsWith('rotation:')?'外接屏方向':'镜像分辨率';break;
@@ -974,7 +1118,10 @@ async function loadHostPanel(panel,change={}) {
       const button=guideNode('button',item.label,groups.get(title),'panel-choice');
       if(panel!=='media-volume')button.setAttribute('aria-pressed',String(item.selected));
       button.disabled=!item.enabled;
-      button.onclick=()=>loadHostPanel(panel,{value:item.id,display:data.display});
+      button.onclick=()=>{
+        if(panel==='mirror-picture'&&(!active()||button.disabled))return;
+        return loadHostPanel(panel,{value:item.id,display:data.display});
+      };
     }
   } catch(e){if(!active())return;box.textContent=e.message;}
   if(active())guideNode('button','刷新状态',box,'panel-refresh').onclick=()=>loadHostPanel(panel);
@@ -1353,10 +1500,16 @@ window.visualViewport?.addEventListener('resize',sheetViewport);
 window.visualViewport?.addEventListener('scroll',sheetViewport);
 function openSetting(key,title,button){
  sheetKey=key;sheetTrigger=button;sheetY=window.scrollY;
+ if(key==='mirror-picture'){
+   const field=quickFields.get(key);
+   field.visit={};
+   if(mirrorReadOnly(field.data))field.data=null;
+ }
  sheet.classList.toggle('large',key in editors);list.replaceChildren();list.inert=false;el('sheetTitle').textContent=title;
  el('sheetStatus').textContent='';sheetViewport();
  if(key in editors){
    const node=el(key);parked=document.createComment(key);node.before(parked);list.append(node);node.hidden=false;
+   if(key==='apps'&&state?.order)phoneOrder.open();
    if(key==='wallpapers'){wallControls();readWallpapers();}
  }else{
    const source=key==='dream'?'wallpaper-panel':key;
@@ -1375,10 +1528,10 @@ function dismissSetting(){
 }
 function canLeaveSetting(){
  if(!state)return true;
- const draft=sheetKey==='navigation'&&!sameNavigation(navigationDraft(),state)||sheetKey==='apps'&&!sameOrder(pins,state.pins);
+ const draft=sheetKey==='navigation'&&!sameNavigation(navigationDraft(),state)||sheetKey==='apps'&&(state.order?phoneOrder.dirty():!sameOrder(pins,state.pins));
  if(!draft)return true;
  if(!confirm('放弃未保存的更改？'))return false;
- if(sheetKey==='apps'){pins=state.pins.slice();renderPins();}
+ if(sheetKey==='apps'){pins=state.pins.slice();if(state.order){phoneOrder.reset();showAppArt();}renderPins();}
  else{pages=state.pages.slice();el('startup').replaceChildren();el('motion').checked=state.reduceMotion;renderPages();}
  return true;
 }
@@ -1405,16 +1558,20 @@ function renderQuick(key){
   const dream=opts.find(x=>x.selected&&x.id.startsWith('dream-'));
   let summary=picked?.label||'未知';
   if(key==='media-volume'&&data)summary=data.volume+' / '+data.max;
-  if(key==='mirror-picture')summary=data?.message?.split(' · ')[0]||summary;
+  if(key==='mirror-picture')summary=data?.hdmi?.unverified?'待复核':data?.message?.split(' · ')[0]||summary;
   if(key==='wallpaper-panel'){
     summary=opts.find(x=>x.selected&&!x.id.startsWith('dream-'))?.label||'未知';
     el('dreamRow').querySelector('small').textContent=dream?(dream.id==='dream-on'?'开启':'关闭'):'未知';
   }
   field.metric.textContent=summary;
   if(sheetKey!==key&&!(sheetKey==='dream'&&key==='wallpaper-panel'))return;
+  const expanded=key==='mirror-picture' && list.querySelector('.hdmi-details')?.open;
   const scroll=list.scrollTop;list.replaceChildren();list.dataset.kind=key;
   const section=()=>guideNode('div','',list,'quick-options');
-  const write=value=>quickUpdate(key,value);
+  const write=value=>{
+    if(key==='mirror-picture'&&(mirrorReadOnly(data)||field.data!==data||sheetKey!==key))return;
+    return quickUpdate(key,value);
+  };
   function choice(parent,item,label=item.label){
     const b=quickButton(parent,label,()=>write(item.id),!connected||!item.enabled);
     b.className='sheet-option';b.setAttribute('aria-pressed',String(item.selected));return b;
@@ -1442,6 +1599,7 @@ function renderQuick(key){
   }else if(sheetKey==='dream'){
     for(const item of opts.filter(x=>x.id.startsWith('dream-')))choice(list,item,item.id==='dream-on'?'开启':'关闭');
   }else if(key==='mirror-picture'){
+    showHdmi(list,data,expanded);
     for(const rotation of [false,true]){
       const items=opts.filter(x=>x.id.startsWith('rotation:')===rotation);
       if(!items.length)continue;
@@ -1449,12 +1607,16 @@ function renderQuick(key){
       for(const item of items)choice(list,item);
     }
   }
-  if(data.message)guideNode('p',data.message,list);
+  if(data.message&&!data.hdmi)guideNode('p',data.message,list);
   list.scrollTop=scroll;
 }
 async function quickUpdate(key,value){
+  if(key==='style'&&value!==undefined&&!['material','tv_poster'].includes(value))return;
   const f=quickFields.get(key);
   if(!connected||f.busy)return;
+  const mirror=key==='mirror-picture',visit=f.visit,generation=sessionGeneration;
+  if(mirror&&value!==undefined&&mirrorReadOnly(f.data))return;
+  const current=()=>!mirror||(generation===sessionGeneration&&f.visit===visit);
   f.busy=true;
   const sheet=el('sheetChoices');
   if((sheetKey===key||sheetKey==='dream'&&key==='wallpaper-panel')){sheet.inert=true;el('sheetStatus').textContent='处理中…';}
@@ -1465,20 +1627,34 @@ async function quickUpdate(key,value){
       try{await request('hostPanel',{panel:key,value,display:f.data?.display});}
       catch(e){failure=e.message;}
     }
-    const next=await request('hostPanel',{panel:key});
+    const before=f.data;
+    if(!current())return;
+    const next=await readHostPanel(key,()=>sheetKey===key&&!document.hidden&&current());
+    if(!current())return;
     if(value!==undefined || JSON.stringify(next)!==JSON.stringify(f.data)){f.data=next;renderQuick(key);}
     if(value!==undefined && !failure){
       const confirmed=key==='media-volume' ? value==='mute' || f.data.volume===Number(value)
+        : key==='mirror-picture' ? mirrorConfirmed(f.data,value,before?.display,!!before?.hdmi||before?.diagnosisUnavailable)
         : f.data.options.some(item=>item.id===value && item.selected);
       if(!confirmed)failure='主机尚未确认更改，已显示当前状态';
     }
-    if(key==='style' && state)state.style=f.data.options.find(x=>x.selected)?.id || state.style;
+    if(key==='style' && state){
+      const selected=f.data.options.find(x=>x.selected)?.id;
+      if(selected && selected!==state.style){
+        // Apps, slot order and the save revision belong to the same style snapshot.
+        if(state.order)await loadSettings();
+        else state.style=selected;
+      }
+    }
   }catch(e){
+    if(!current())return;
     failure=failure||e.message;f.data=null;renderQuick(key);
     try{await request('status');}catch(disconnected){connection(false);note(disconnected.message,true);}
   }finally{
     f.busy=false;
-    if(sheetKey===key||sheetKey==='dream'&&key==='wallpaper-panel'){
+    // A reopen can have waited on the previous visit's read or write. Only reread.
+    if(!current()&&connected&&sheetKey===key&&!document.hidden)quickUpdate(key);
+    else if(sheetKey===key||sheetKey==='dream'&&key==='wallpaper-panel'){
       sheet.inert=!connected;
       el('sheetStatus').textContent=connected?failure:linkReason;
     }
@@ -1551,16 +1727,33 @@ async function perform(button,action,success) {
 }
 function saveHome(button,changes,message){
   return perform(button,async()=>{
-    const payload={pages:state.pages,startup:state.startup,style:state.style,reduceMotion:state.reduceMotion,...changes};
-    await saveSettings(changes.pages?'navigation':'style','home',payload,changes);
+    const payload={pages:state.pages,startup:state.startup,style:desktopStyle(state.style),reduceMotion:state.reduceMotion,...changes};
+    await saveSettings(changes.pages?'navigation':'style','home',payload,changes.style && state.order ? {} : changes);
   },message);
 }
 el('homeSave').onclick=()=>saveHome(el('homeSave'),navigationDraft(),'首页设置已保存。');
-el('styleSave').onclick=()=>saveHome(el('styleSave'),{style:el('style').value},'界面风格已保存。');
+el('styleSave').onclick=()=>saveHome(el('styleSave'),{style:desktopStyle(el('style').value)},'界面风格已保存。');
 el('appsSave').onclick=()=>perform(el('appsSave'),()=>{
+  if(state.order)return savePhoneOrder();
   const changes={pins:pins.slice()};
   return saveSettings('apps','apps',changes,changes);
 },'应用设置已保存。');
+el('artName').oninput=()=>{if(state.order)phoneOrder.render();};
+el('artFile').onchange=()=>{if(state.order)phoneOrder.artPreview();};
+el('artApp').addEventListener('change',()=>{if(state.order)phoneOrder.artPreview();});
+async function savePhoneOrder(){
+  savingSettings.add('apps');
+  el('apps').inert=true;
+  try{
+    const payload=await phoneOrder.payload();
+    const result=await request('apps',payload);
+    confirmSettings({pins:payload.pins});
+    phoneOrder.saved(payload,result);
+    el('appsValue').textContent=pins.length+' 个常用';
+  }catch(e){phoneOrder.error(e);}
+  finally{savingSettings.delete('apps');el('apps').inert=false;}
+  await loadSettings();
+}
 let wallRead=0,wallUpload=null,wallSelection=null,wallFile=null,wallObjectUrl='',wallUploadId='',wallWorking=false;
 function wallpaperStatus(text,error=false){
   const node=el('wallStatus');node.textContent=text;node.classList.toggle('error',error);

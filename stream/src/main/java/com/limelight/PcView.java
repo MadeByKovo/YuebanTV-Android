@@ -11,6 +11,7 @@ import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.PcGridAdapter;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
@@ -63,7 +64,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private RelativeLayout noPcFoundLayout;
     private PcGridAdapter pcGridAdapter;
     private ShortcutHelper shortcutHelper;
-    private ComputerManagerService.ComputerManagerBinder managerBinder;
+    private volatile ComputerManagerService.ComputerManagerBinder managerBinder;
     private boolean freezeUpdates, runningPolling, inForeground, completeOnCreateCalled;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
@@ -313,6 +314,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     public void onDestroy() {
+        if (pairing != null) pairing.cancel();
         if(pinDialog!=null){pinDialog.dismiss();pinDialog=null;}
         super.onDestroy();
 
@@ -342,6 +344,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     protected void onStop() {
+        if (isFinishing() && pairing != null) pairing.cancel();
         super.onStop();
 
         Dialog.closeDialogs();
@@ -415,7 +418,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     private android.app.AlertDialog pinDialog;
-    private volatile boolean dismissedPairing;
+    private volatile PairingAttempt pairing;
 
     private void showMaterialPin(String hostname,String pin){
         if(isFinishing() || isDestroyed())return;
@@ -441,8 +444,13 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     private void cancelMaterialPairing(){
-        dismissedPairing=true;
         finish();
+    }
+
+    @Override public void finish() {
+        PairingAttempt current = pairing;
+        if (current != null) current.cancel();
+        super.finish();
     }
 
     private void doPair(final ComputerDetails computer) {
@@ -450,26 +458,41 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             Toast.makeText(PcView.this, getResources().getString(R.string.pair_pc_offline), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (managerBinder == null) {
+        final ComputerManagerService.ComputerManagerBinder binder = managerBinder;
+        if (binder == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_manager_not_running), Toast.LENGTH_LONG).show();
             return;
         }
 
         final boolean material=getIntent().getBooleanExtra("material_stream",false);
+        if (isFinishing() || isDestroyed()) return;
+        final PairingAttempt attempt = pairing == null ? PairingAttempt.begin(computer.uuid) : null;
+        if (attempt == null) {
+            Toast.makeText(this, R.string.pair_already_in_progress, Toast.LENGTH_LONG).show();
+            if (pairing == null) {
+                if (material && getIntent().getBooleanExtra("material_direct_open", false)) finish();
+                else startComputerUpdates();
+            }
+            return;
+        }
+        pairing = attempt;
         Toast.makeText(PcView.this, getResources().getString(R.string.pairing), Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override
             public void run() {
                 NvHTTP httpConn;
+                java.security.cert.X509Certificate pairedCert = null;
                 String message;
                 boolean success = false;
                 try {
                     // Stop updates and wait while pairing
-                    stopComputerUpdates(true);
+                    if (attempt.active()) stopComputerUpdates(true);
+                    if (!attempt.active() || binder != managerBinder) throw new IOException();
 
                     httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
-                            computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
+                            computer.httpsPort, binder.getUniqueId(), computer.serverCert,
                             PlatformBinding.getCryptoProvider(PcView.this));
+                    if (!attempt.attach(httpConn::cancelPendingRequests)) throw new IOException();
                     if (httpConn.getPairState() == PairState.PAIRED) {
                         // Don't display any toast, but open the app list
                         message = null;
@@ -480,7 +503,9 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
                         // Spin the dialog off in a thread because it blocks
                         if(material){
-                            runOnUiThread(()->showMaterialPin(computer.name,pinStr));
+                            runOnUiThread(() -> {
+                                if (attempt.active() && pairing == attempt) showMaterialPin(computer.name, pinStr);
+                            });
                         }else{
                             Dialog.displayDialog(PcView.this,getString(R.string.pair_pairing_title),
                                     getString(R.string.pair_pairing_msg)+" "+pinStr+"\n\n"+getString(R.string.pair_pairing_help),false);
@@ -508,12 +533,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                             message = null;
                             success = true;
 
-                            // Pin this certificate for later HTTPS use
-                            managerBinder.getComputer(computer.uuid).serverCert = pm.getPairedCert();
-
-                            // Invalidate reachability information after pairing to force
-                            // a refresh before reading pair state again
-                            managerBinder.invalidateStateForComputer(computer.uuid);
+                            pairedCert = pm.getPairedCert();
                         }
                         else {
                             // Should be no other values
@@ -524,21 +544,44 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     message = getResources().getString(R.string.error_unknown_host);
                 } catch (FileNotFoundException e) {
                     message = getResources().getString(R.string.error_404);
+                } catch (HostHttpResponseException e) {
+                    message = e.getErrorCode() == 409 ? getString(R.string.pair_already_in_progress) : e.getMessage();
                 } catch (XmlPullParserException | IOException e) {
-                    e.printStackTrace();
                     message = e.getMessage();
+                } catch (RuntimeException e) {
+                    message = getString(R.string.pair_fail);
                 }
 
-                Dialog.closeDialogs();
+                final java.security.cert.X509Certificate resultCert = pairedCert;
 
+                final ComputerDetails current = attempt.active() && managerBinder == binder
+                        ? binder.getComputer(computer.uuid) : null;
                 final String toastMessage = message;
                 final boolean toastSuccess = success;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if(material){
-                            if(pinDialog!=null){pinDialog.dismiss();pinDialog=null;}
-                            if(dismissedPairing || isFinishing() || isDestroyed())return;
+                        // Cancel, finish and publication run on the same UI queue. A late
+                        // response cannot change the certificate or open another activity.
+                        boolean publish = pairing == attempt && attempt.active() && !isFinishing() && !isDestroyed();
+                        if (pairing == attempt) pairing = null;
+                        attempt.release();
+                        if (!publish) return;
+                        if (material) {
+                            if (pinDialog != null) { pinDialog.dismiss(); pinDialog = null; }
+                        } else {
+                            Dialog.closeDialogs();
+                        }
+                        if (current == null || managerBinder != binder) {
+                            Toast.makeText(PcView.this, R.string.error_manager_not_running, Toast.LENGTH_LONG).show();
+                            if (material && getIntent().getBooleanExtra("material_direct_open", false)) finish();
+                            else startComputerUpdates();
+                            return;
+                        }
+                        if (toastSuccess && resultCert != null) {
+                            current.serverCert = resultCert;
+                            // Invalidation takes the polling network lock. Keep it off the main thread.
+                            new Thread(() -> binder.invalidateStateForComputer(computer.uuid), "RefreshPairedPC").start();
                         }
                         if (toastMessage != null) {
                             Toast.makeText(PcView.this, toastMessage, Toast.LENGTH_LONG).show();

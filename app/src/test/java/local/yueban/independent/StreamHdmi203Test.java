@@ -115,21 +115,21 @@ public class StreamHdmi203Test {
             ShadowDisplayManager.removeDisplay(cover);
         }
     }
-    @Test @Config(qualifiers="w412dp-h915dp-port-mdpi")
+    @Test @Config(qualifiers="w412dp-h915dp-port-mdpi",shadows=VisiblePosterDesktop.class)
     public void portraitLibraryRestoresInsets(){exercise(AppView.class,true,true);}
     @Test public void classicDirectPcStaysTransparent(){exercise(PcView.class,false,true,true);}
-    @Test public void unthemedSettingsKeepsDefaults(){exercise(StreamSettings.class,true,false);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void unthemedSettingsKeepsDefaults(){exercise(StreamSettings.class,true,false);}
     @Test public void classicSettings(){exercise(StreamSettings.class,false,true);}
-    @Test public void posterSettings(){exercise(StreamSettings.class,true,true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterSettings(){exercise(StreamSettings.class,true,true);}
     @Test public void classicLibrary(){exercise(AppView.class,false,true);}
-    @Test public void posterLibrary(){exercise(AppView.class,true,true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterLibrary(){exercise(AppView.class,true,true);}
     @Test @Config(qualifiers="w412dp-h915dp-port-mdpi")
     public void portraitPhoneRestoresInsets(){exercise(StreamSettings.class,false,true);}
     @Test public void unthemedLibraryKeepsDefaults(){exercise(AppView.class,false,false);}
     @Test public void classicPc(){exercise(PcView.class,false,true);}
-    @Test public void posterPc(){exercise(PcView.class,true,true);}
-    @Test @Config(qualifiers="w412dp-h915dp-port-mdpi")
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterPc(){exercise(PcView.class,true,true);}
+    @Test @Config(qualifiers="w412dp-h915dp-port-mdpi",shadows=VisiblePosterDesktop.class)
     public void portraitPcRestoresInsets(){exercise(PcView.class,true,true);}
     @Test public void unthemedPcKeepsDefaults(){exercise(PcView.class,false,false);}
-    @Test public void directPcStaysTransparent(){exercise(PcView.class,true,true,true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void directPcStaysTransparent(){exercise(PcView.class,true,true,true);}
 }

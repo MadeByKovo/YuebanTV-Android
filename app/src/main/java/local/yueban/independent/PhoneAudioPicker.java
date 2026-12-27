@@ -95,7 +95,12 @@ final class PhoneAudioPicker {
         if (skin == null) scroll.setBackground(SettingsUi.surface(activity, SettingsUi.BACKGROUND, 0xFF354154));
         dialog.setContentView(scroll);
         Window window = dialog.getWindow();
-        GlassMenu.centerPicker(activity, window);
+        boolean wide=TvSettingsPopup.enabled(activity);
+        if(wide){
+            RemoteInput.install(window);
+            new TvSettingsPopup(activity,window).routes(scroll,box,title,status,close,options);
+        }
+        else GlassMenu.centerPicker(activity, window);
         MaterialStyle material=MaterialPopups.current(activity);
         if(material!=null){
             scroll.setBackgroundColor(android.graphics.Color.TRANSPARENT);
@@ -109,6 +114,13 @@ final class PhoneAudioPicker {
             router.unregisterControllerCallback(controller);
             router.unregisterTransferCallback(transfers);
         });
+        if(wide){
+            refresh();
+            Button first=close;
+            for(Button option:options)if(option.isEnabled()){first=option;break;}
+            first.setFocusableInTouchMode(true);
+            first.setFocusedByDefault(true);first.requestFocus();
+        }
         dialog.show();
         router.registerRouteCallback(activity.getMainExecutor(), routes, new RouteDiscoveryPreference.Builder(
                 Collections.singletonList(MediaRoute2Info.FEATURE_LIVE_AUDIO), false).build());

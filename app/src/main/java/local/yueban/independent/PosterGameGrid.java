@@ -68,11 +68,11 @@ final class PosterGameGrid extends LinearLayout {
         if(games.isEmpty()){
             position.setText("0 / 0");
             page.addView(text(catalog.empty(),LIST_LABEL,TITLE_WEIGHT),-1,-1);
-            footer.setText("favorites".equals(catalog.filter)?"长按确定可将游戏加入收藏":"");
+            footer.setText(catalog.control!=0?catalog.controlHint():"favorites".equals(catalog.filter)?"长按确定可将游戏加入收藏":"");
             return;
         }
         String anchor=catalog.state.anchors.get(catalog.filter);
-        if(anchor==null && !"recent".equals(catalog.filter) && initial!=null)anchor="game:card:"+initial.id;
+        if(anchor==null && catalog.control==0 && !"recent".equals(catalog.filter) && initial!=null)anchor="game:card:"+initial.id;
         int n=0;
         for(int i=0;i<games.size();i++)if(key(games.get(i)).equals(anchor)){n=i;break;}
         rows.add(tiles);
@@ -110,7 +110,7 @@ final class PosterGameGrid extends LinearLayout {
         if(card.file!=null)owner.consoleSelect(card.file);
         position.setText((card.index+1)+" / "+games.size());
         footer.setText("第 "+(start/capacity+1)+" / "+((games.size()+capacity-1)/capacity)
-                +" 页      方向键  选择      确定  打开      长按确定  选项      返回  栏目"+card.exitHint());
+                +" 页      方向键  选择      确定  打开      长按确定  "+(catalog.control==0?"选项":"标记操作方式")+"      返回  栏目"+card.exitHint());
     }
     private View tile(int index){
         PosterGameCatalog.Row row=games.get(index);
@@ -118,11 +118,11 @@ final class PosterGameGrid extends LinearLayout {
         String name=file?row.file.title:row.app.title;
         String platform=file?row.file.platform:SectionApps.isEmulator(PosterGameCatalog.pkg(row.app))?"模拟器":"本机游戏";
         boolean star=file?owner.library.favorite(row.file):catalog.favorite(row.app);
-        TextView source=text((star?"♥  ":"")+platform,CAPTION,NORMAL_WEIGHT);
+        TextView source=text((star?"♥  ":"")+(catalog.control==0?platform:catalog.status(row.file,row.app)),CAPTION,NORMAL_WEIGHT);
         source.setTextColor(style.palette.textSecondary);
         PosterGameList.Line card=new PosterGameList.Line(host,index,row.file,row.app,source);
         decorate.accept(card,key(row));
-        card.setContentDescription(name+"，"+platform+(star?"，已收藏":""));
+        card.setContentDescription(name+"，"+platform+(catalog.control==0?"":"，"+catalog.status(row.file,row.app))+(star?"，已收藏":""));
         card.setBackground(style.states(style.palette.isClassicGame()?style.palette.surface:translucent(style.palette.surface,GALLERY_IDLE)));
         int gap=t.px(GAME_INSET);
         card.setPadding(gap,gap,gap,gap);
@@ -135,8 +135,8 @@ final class PosterGameGrid extends LinearLayout {
                 super.setImageDrawable(drawable);
                 setVisibility(drawable==null?GONE:VISIBLE);
                 label.setMaxLines(drawable==null?2:1);
-                source.setVisibility(drawable==null?VISIBLE:GONE);
-                label.setText((drawable!=null&&star?"♥  ":"")+name);
+                source.setVisibility(drawable==null || catalog.control!=0?VISIBLE:GONE);
+                label.setText((catalog.control==0&&drawable!=null&&star?"♥  ":"")+name);
             }
         };
         art.setVisibility(GONE);art.setScaleType(ImageView.ScaleType.FIT_CENTER);

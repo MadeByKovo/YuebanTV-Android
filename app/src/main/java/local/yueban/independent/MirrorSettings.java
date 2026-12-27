@@ -6,12 +6,14 @@ import android.hardware.display.DisplayManager;
 import android.content.Context;
 import android.os.Build;
 import android.view.Display;
+import android.view.View;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 final class MirrorSettings {
     private static final AtomicBoolean busy = new AtomicBoolean();
@@ -38,6 +40,7 @@ final class MirrorSettings {
     }
 
     static synchronized void removed(int id) {
+        HdmiDiagnostics.disconnected();
         if(id==failedDisplay)connectionChanged();
         if (id == appliedDisplay) appliedDisplay = Display.INVALID_DISPLAY;
     }
@@ -192,25 +195,28 @@ final class MirrorSettings {
             Toast.makeText(activity, "外接屏已断开", Toast.LENGTH_SHORT).show();
             return;
         }
+        boolean hdmi = HdmiDiagnostics.wired(display);
         if (Build.VERSION.SDK_INT < 30 || (!DisplayHelper.ready() && !WirelessAdbClient.hasSavedIdentity(activity))) {
+            if (hdmi) { diagnose(activity,display,false); return; }
             Toast.makeText(activity,"请先在 Android 11 或更新系统的悦伴主机设置中完成无线调试配对",Toast.LENGTH_LONG).show();
             return;
         }
         LinkedHashMap<String,Display.Mode> choices = choices(display);
         ArrayList<String> labels = new ArrayList<>();
         ArrayList<Display.Mode> modes = new ArrayList<>(choices.values());
+        String preference=activity.getSharedPreferences("mirror_output",0).getString(key(display),"auto");
         int selected = -1;
         for (Display.Mode mode : modes) {
             int w=mode.getPhysicalWidth(), h=mode.getPhysicalHeight();
             int a=w, b=h;
             while (b!=0) { int remainder=a%b; a=b; b=remainder; }
-            if (display.getMode().getPhysicalWidth()==w && display.getMode().getPhysicalHeight()==h)
+            if (hdmi ? signature(mode).equals(preference)
+                    : display.getMode().getPhysicalWidth()==w && display.getMode().getPhysicalHeight()==h)
                 selected=labels.size();
-            labels.add((w/a)+":"+(h/a)+"　"+w+" × "+h);
+            labels.add((w/a)+":"+(h/a)+"　"+(hdmi ? HdmiDiagnostics.label(mode) : w+" × "+h));
         }
         labels.add(0,"自动匹配显示器（最高分辨率）");
-        String preference=activity.getSharedPreferences("mirror_output",0).getString(key(display),"auto");
-        selected="auto".equals(preference)?0:"system".equals(preference)?labels.size():selected+1;
+        selected="auto".equals(preference)?0:"system".equals(preference)?labels.size():hdmi && selected<0?-1:selected+1;
         labels.add("恢复系统默认尺寸");
         AlertDialog.Builder picker = SettingsUi.quickDialog(activity,true).setTitle("外接屏幕镜像比例")
             .setSingleChoiceItems(labels.toArray(new String[0]),selected,(dialog,index)->{
@@ -218,6 +224,11 @@ final class MirrorSettings {
                 Display.Mode choice=index==0?automatic(display):index<=modes.size()?modes.get(index-1):null;
                 apply(activity,display,choice,index==0?"auto":choice==null?"system":signature(choice));
             }).setNegativeButton("取消",null);
+        if (hdmi) {
+            // Touching the picker can clear the settings row before the next dialog opens.
+            View origin = activity.getCurrentFocus();
+            picker.setPositiveButton("输出诊断",(dialog,which)->diagnose(activity,display,true,origin));
+        }
         if (DeviceCapabilities.wiredMirror(display))
             picker.setNeutralButton("外接屏方向", (dialog, which) -> chooseRotation(activity, display));
         showForDisplay(activity, display, picker);
@@ -243,14 +254,62 @@ final class MirrorSettings {
         showForDisplay(activity, display, picker);
     }
 
+    private static void diagnose(Activity activity, Display display, boolean ready) {
+        diagnose(activity,display,ready,activity.getCurrentFocus());
+    }
+
+    private static void diagnose(Activity activity, Display display, boolean ready, View origin) {
+        if (activity.isFinishing() || activity.isDestroyed() || !HdmiDiagnostics.wired(display)) return;
+        // Refresh hands the original focus to the replacement dialog. Only the last one restores it.
+        AtomicReference<View> returnTo = new AtomicReference<>(origin);
+        org.json.JSONObject first = HdmiDiagnostics.read(activity,display);
+        AlertDialog dialog = SettingsUi.quickDialog(activity,true).setTitle("HDMI 输出诊断")
+                .setMessage(HdmiDiagnostics.text(first,ready,false))
+                .setNegativeButton("关闭",null)
+                .setPositiveButton("刷新",(ignored,which)->diagnose(activity,display,ready,returnTo.getAndSet(null))).create();
+        // The TV popup reparents the system message into a non-focusable scroll view.
+        // Scroll only the report. Keep horizontal button navigation and Back untouched.
+        dialog.setOnKeyListener((ignored,code,event)->{
+            if (event.getAction()!=android.view.KeyEvent.ACTION_DOWN ||
+                    (code!=android.view.KeyEvent.KEYCODE_DPAD_UP && code!=android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+                return false;
+            android.view.View message=dialog.findViewById(android.R.id.message);
+            if (message==null) return false;
+            for (android.view.ViewParent p=message.getParent(); p!=null; p=p.getParent()) {
+                if (p instanceof android.widget.ScrollView) {
+                    android.widget.ScrollView area=(android.widget.ScrollView)p;
+                    int direction=code==android.view.KeyEvent.KEYCODE_DPAD_UP?-1:1;
+                    if (!area.canScrollVertically(direction)) return false;
+                    area.smoothScrollBy(0,direction*Math.max(1,area.getHeight()/3));
+                    return true;
+                }
+            }
+            return false;
+        });
+        showForDisplay(activity,display,dialog,returnTo);
+        dialog.getWindow().getDecorView().postDelayed(()->{
+            if (!dialog.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
+            if (!HdmiDiagnostics.wired(display)) { dialog.dismiss(); return; }
+            dialog.setMessage(HdmiDiagnostics.text(HdmiDiagnostics.read(activity,display),ready,true));
+        },350);
+    }
+
     private static void showForDisplay(Activity activity, Display display, AlertDialog.Builder picker) {
+        showForDisplay(activity,display,picker.create());
+    }
+
+    private static void showForDisplay(Activity activity, Display display, AlertDialog dialog) {
+        showForDisplay(activity,display,dialog,null);
+    }
+
+    private static void showForDisplay(Activity activity, Display display, AlertDialog dialog,
+                                       AtomicReference<View> returnTo) {
         DisplayManager manager = activity.getSystemService(DisplayManager.class);
         int displayId = display.getDisplayId();
         // Invalidate the old choices if the sink renegotiates its supported modes.
         // A wired sink reporting logical OFF alone is still available for mirroring.
         Display.Mode[] modes = display.getSupportedModes();
         boolean wired = DeviceCapabilities.wiredMirror(display);
-        AlertDialog dialog = picker.create();
         DisplayManager.DisplayListener listener = new DisplayManager.DisplayListener() {
             @Override public void onDisplayRemoved(int id) {
                 if (id == displayId) dialog.dismiss();
@@ -264,7 +323,20 @@ final class MirrorSettings {
             }
             @Override public void onDisplayAdded(int id) {}
         };
-        dialog.setOnDismissListener(ignored -> manager.unregisterDisplayListener(listener));
+        dialog.setOnDismissListener(ignored -> {
+            manager.unregisterDisplayListener(listener);
+            View target = returnTo == null ? null : returnTo.getAndSet(null);
+            if (target == null || !target.isAttachedToWindow()) return;
+            View decor = activity.getWindow().getDecorView();
+            decor.post(() -> {
+                if (activity.isFinishing() || activity.isDestroyed() || !display.isValid()
+                        || !HdmiDiagnostics.wired(display) || !java.util.Arrays.equals(modes,display.getSupportedModes())
+                        || target.getRootView() != decor || !target.isAttachedToWindow()
+                        || target.getWindowVisibility() != View.VISIBLE || !target.isShown()
+                        || !target.isEnabled() || !target.isFocusable()) return;
+                target.requestFocusFromTouch();
+            });
+        });
         dialog.show();
         manager.registerDisplayListener(listener, null);
         listener.onDisplayChanged(displayId);

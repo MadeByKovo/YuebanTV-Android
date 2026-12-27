@@ -1,6 +1,7 @@
 package local.yueban.independent;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -8,6 +9,7 @@ import android.content.pm.ProviderInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.provider.Settings;
 import android.view.View;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -22,6 +24,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowToast;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -96,8 +99,30 @@ public class PublicManagerAcquisitionTest {
     @Test public void hostActivationWithMissingManagerExplainsSelfInstallation() {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
             DisplayHelper.activate(controller.get());
-            assertEquals(OfflineComponents.MANAGER_GUIDANCE, ShadowToast.getTextOfLatestToast());
-            assertNull(shadowOf(controller.get()).getNextStartedActivity());
+            // Host activation now opens wireless pairing. Legacy install guidance is checked above.
+            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dialog);
+            try {
+                assertTrue(dialog.isShowing());
+                assertEquals("无线调试配对", shadowOf(dialog).getTitle().toString());
+                assertEquals("配对", dialog.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+                assertEquals("打开设置", dialog.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+                assertNull(shadowOf(controller.get()).getNextStartedActivity());
+
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                assertEquals("请检查端口和六位配对码", ShadowToast.getTextOfLatestToast());
+                assertTrue(dialog.isShowing());
+                assertNull(shadowOf(controller.get()).getNextStartedActivity());
+
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+                Intent settings = shadowOf(controller.get()).getNextStartedActivity();
+                assertNotNull(settings);
+                assertEquals(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, settings.getAction());
+                assertNull(shadowOf(controller.get()).getNextStartedActivity());
+                assertFalse(new File(app.getFilesDir(), "advanced-components").exists());
+            } finally {
+                dialog.dismiss();
+            }
         }
     }
 

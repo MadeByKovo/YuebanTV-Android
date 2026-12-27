@@ -40,7 +40,7 @@ final class RemoteMappingBoard extends LinearLayout {
         super.dispatchDraw(canvas);
         int active=selected;
         if(active<0)for(int i=0;i<cards.length;i++){
-            if(cards[i]!=null&&(cards[i].isFocused()||caps[i].isFocused())){active=i;break;}
+            if(cards[i]!=null&&(cards[i].isFocused()||caps[i].isFocused()||caps[i].isActivated())){active=i;break;}
         }
         for(int i=0;i<cards.length;i++)if(i!=active)drawLink(canvas,i,false,active>=0);
         if(active>=0)drawLink(canvas,active,true,true);

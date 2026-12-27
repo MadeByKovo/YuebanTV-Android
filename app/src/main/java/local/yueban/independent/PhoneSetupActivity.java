@@ -212,6 +212,7 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         SettingsUi.button(done);
         info.addView(done, -2, -2);
         done.setOnClickListener(v -> finish());
+        focusWallpaperAction(done);
         Runnable fit = () -> {
             int available = body.getWidth() - body.getPaddingLeft() - body.getPaddingRight();
             if (available <= 0) return;
@@ -242,12 +243,21 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         startActivity(server.wizard.mark(intent));
     }
 
+    // Both results replace a non-interactive loading label after the first layout.
+    private void focusWallpaperAction(Button action) {
+        if (!wallpaper() || !TvSettingsPopup.enabled(this)) return;
+        ((ScrollView)body.getParent()).setFocusable(false);
+        action.setFocusedByDefault(true);
+        action.requestFocusFromTouch();
+    }
+
     private void failed(int attempt, String message) {
         if (destroyed || generation != attempt) return;
         body.removeAllViews();
         label(message, 17);
-        button("重新生成二维码", this::open);
+        Button retry = button("重新生成二维码", this::open);
         button("返回", this::finish);
+        focusWallpaperAction(retry);
     }
 
     private void checkSession() {

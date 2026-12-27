@@ -29,7 +29,7 @@ button:disabled{opacity:.45;cursor:default}.secondary,.item button{background:#e
 <button hidden id="retry" class="secondary">重新连接</button></section>
 <main hidden id="main">
 <details open><summary>首页与导航</summary>
-<label for="style">界面风格</label><select id="style"><option value="material">经典桌面</option><option value="apple">海报桌面</option></select>
+<label for="style">界面风格</label><select id="style"><option value="material">卡片桌面</option><option value="tv_poster" selected>极简桌面</option></select>
 <label>首页页面与顺序</label><div id="pages"></div>
 <div class="group capsule"><select id="pagePick" aria-label="可添加的首页页面"></select><button class="secondary" id="pageAdd">添加</button></div>
 <label for="startup">启动页</label><select id="startup"></select>
@@ -37,7 +37,7 @@ button:disabled{opacity:.45;cursor:default}.secondary,.item button{background:#e
 <button class="save" id="homeSave">保存首页设置</button><p class="feedback" id="homeMsg" role="status"></p>
 </details>
 <details><summary>常用应用</summary>
-<div id="pins"></div><div class="group capsule"><select id="appPick" aria-label="可添加的应用"></select><button class="secondary" id="appAdd">添加</button></div>
+<!--PHONE_ORDER--><div id="pins"></div><div class="group capsule"><select id="appPick" aria-label="可添加的应用"></select><button class="secondary" id="appAdd">添加</button></div>
 <button class="save" id="appsSave">保存应用设置</button><p class="feedback" id="appsMsg" role="status"></p>
 </details>
 <details><summary>天气城市</summary><p id="currentCity" class="hint"></p>
@@ -104,6 +104,7 @@ function renderPages(){
 function renderPins(){
   listEditor('pins',pins,installed,renderPins,0);
   addPicker('appPick','appAdd',state.apps.filter(a=>!pins.includes(a.id)),id=>{pins.push(id);renderPins();});
+  if(state.order)phoneOrder.render();
 }
 function renderSources(selected=''){
   options(el('source'),[{id:'',name:'添加新来源'},...state.sources],selected);sourceChange();
@@ -125,8 +126,22 @@ async function perform(button,msg,work,success){
   const b=el(button);b.disabled=true;note(msg,'正在处理…');
   try{const result=await work();note(msg,typeof result==='string'?result:success);}catch(e){note(msg,failure(e),true);}finally{b.disabled=button==='davSave' && !!state.sourcesError;}
 }
-el('homeSave').onclick=()=>perform('homeSave','homeMsg',()=>api('home',{pages,startup:el('startup').value,style:el('style').value,reduceMotion:el('motion').checked}),'首页设置已保存。');
-el('appsSave').onclick=()=>perform('appsSave','appsMsg',()=>api('apps',{pins}),'应用设置已保存。');
+function desktopStyle(value){return value==='material'?'material':'tv_poster';}
+el('homeSave').onclick=()=>perform('homeSave','homeMsg',()=>api('home',{pages,startup:el('startup').value,style:desktopStyle(el('style').value),reduceMotion:el('motion').checked}),'首页设置已保存。');
+const appDetails=el('appsSave').closest('details');
+appDetails.addEventListener('toggle',()=>{if(appDetails.open)phoneOrder.open();});
+el('appsSave').onclick=()=>perform('appsSave','appsMsg',async()=>{
+  appDetails.inert=true;
+  try{
+    const data=await phoneOrder.payload();
+    await api('apps',data);
+    const next=await api('state');
+    phoneOrder.reset();
+    Object.assign(state,{pins:next.pins,apps:next.apps,order:next.order,style:next.style});
+    pins=state.pins.slice();renderPins();
+  }catch(e){phoneOrder.error(e);}
+  finally{appDetails.inert=false;}
+},'应用设置已保存。');
 el('source').onchange=sourceChange;
 el('davForm').onsubmit=e=>{
   e.preventDefault();
@@ -239,7 +254,7 @@ async function load(){
   el('retry').hidden=true;
   try{
     state=await api('state');pages=state.pages.slice();pins=state.pins.slice();
-    renderPages();renderPins();el('style').value=state.style;el('motion').checked=state.reduceMotion;
+    renderPages();renderPins();el('style').value=desktopStyle(state.style);el('motion').checked=state.reduceMotion;
     el('currentCity').textContent=state.city?'当前城市 · '+state.city:'尚未指定城市';
     el('mediaSources').hidden=!state.mediaEnabled;
     if(state.mediaEnabled)renderSources();

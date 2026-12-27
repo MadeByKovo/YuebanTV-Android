@@ -1,6 +1,6 @@
 # 游戏名称索引与版权声明 · Game title index and attribution
 
-悦伴普通版 190 号 · YuebanTV 1.0.5-cover.20 (build 190) · [English](#english) · [校验值 / Checksums](#checksums)
+悦伴 267 沿用 190 号索引 · YuebanTV 267 uses the same index as build 190 · [English](#english) · [校验值 / Checksums](#checksums)
 
 ## 中文
 

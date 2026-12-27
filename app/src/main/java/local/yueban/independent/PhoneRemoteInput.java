@@ -41,8 +41,8 @@ import java.util.concurrent.TimeoutException;
 final class PhoneRemoteInput {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<Window> WINDOWS = Collections.newSetFromMap(new WeakHashMap<>());
-    // Multiple displays can have resumed activities simultaneously. Only the cover
-    // controller uses this registry; phone remotes follow the last resumed activity.
+    // Multiple displays can have resumed activities simultaneously. The phone
+    // remote follows content, never the concurrent cover-only controller.
     private static final Map<Activity, Boolean> ACTIVITIES = new WeakHashMap<>();
     private static Activity resumed;
     private static int contentDisplay = Display.DEFAULT_DISPLAY;
@@ -51,6 +51,17 @@ final class PhoneRemoteInput {
         application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             public void onActivityResumed(Activity activity) {
                 ACTIVITIES.put(activity, true);
+                if (activity instanceof CoverRemoteActivity) {
+                    // A manual handoff can leave the launcher on display 1 as the
+                    // last owner. Concurrent HDMI mirrors display 0. Only recover
+                    // a visible, resumed window there; external apps still use
+                    // the existing accessibility path.
+                    if (contentDisplay == CoverExtension.COVER) {
+                        contentDisplay = Display.DEFAULT_DISPLAY;
+                        resumed = televisionActivity(contentDisplay, false);
+                    }
+                    return;
+                }
                 resumed = activity;
                 contentDisplay = activity.getWindowManager().getDefaultDisplay().getDisplayId();
             }
@@ -161,6 +172,11 @@ final class PhoneRemoteInput {
                     && panel.getDisplay().getDisplayId()==id?panel:null;
         }
         return top;
+    }
+
+    // For an on-demand HDMI read only. Never pass the Activity to a worker.
+    static Activity hdmiOwner() {
+        return Looper.myLooper() == Looper.getMainLooper() ? resumed : null;
     }
 
     static boolean coverReady(int displayId) {

@@ -31,3 +31,16 @@ res/layout/material_stream_library.xml
 res/layout/material_stream_settings.xml
 res/layout-land/activity_pc_view.xml
 res/values/styles.xml
+
+Yueban 267, 2026-12-27. The following files changed since release 226.
+Paths are relative to stream/src/main. The Yueban project added checks
+before resuming a stream, cancellation of pending pairing and connection
+requests, and safeguards against late callbacks. The streaming native
+libraries are unchanged from release 226.
+
+java/com/limelight/Game.java
+java/com/limelight/PairingAttempt.java
+java/com/limelight/PcView.java
+java/com/limelight/nvstream/NvConnection.java
+java/com/limelight/nvstream/http/NvHTTP.java
+java/com/limelight/nvstream/http/PendingRequests.java

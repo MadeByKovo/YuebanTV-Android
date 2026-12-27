@@ -91,3 +91,12 @@ android.applicationVariants.all { variant ->
 }
 
 apply from: rootProject.file('distribution/stage-a.gradle')
+
+// Resolve the default rules after stage-a selects the internal build directory.
+if (providers.gradleProperty('approvedInternalRelease').orNull == 'true') {
+    android.buildTypes.release {
+        minifyEnabled true
+        shrinkResources false
+        proguardFiles android.getDefaultProguardFile('proguard-android.txt'), 'ordinary-shrink.pro'
+    }
+}

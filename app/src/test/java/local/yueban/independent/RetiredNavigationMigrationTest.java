@@ -66,6 +66,7 @@ public class RetiredNavigationMigrationTest {
         return config.handle("state", new JSONObject());
     }
 
+    @Config(shadows=VisiblePosterDesktop.class)
     @Test public void remoteMigratesOldPageChoicesAndRejectsUnrelatedInvalidUpdates() throws Exception {
         PhoneSetupConfig config = new PhoneSetupConfig(context);
         JSONObject state = save(config, "streaming", "games", "streaming", "library");
@@ -85,6 +86,7 @@ public class RetiredNavigationMigrationTest {
         assertEquals("home", new NavigationPreferences(context).startup());
     }
 
+    @Config(shadows=VisiblePosterDesktop.class)
     @Test public void bothDesktopStylesDiscardRetiredFocusOnAnOtherwiseValidPage() {
         for (boolean apple : new boolean[]{false, true}) {
             AppleTvStyle.select(context, apple);
@@ -112,6 +114,7 @@ public class RetiredNavigationMigrationTest {
     }
 
     @Test public void restoredActivityAndRemoteIntentCannotReopenRetiredPage() {
+        AppleTvStyle.choose(context,AppleTvStyle.CLASSIC);
         seedNavigation("streaming,library", "streaming");
         Bundle old = new Bundle();
         old.putString("page", "streaming");

@@ -77,6 +77,12 @@ public class NvHTTP {
 
     private int httpsPort;
     
+    private final PendingRequests pending = new PendingRequests();
+
+    public void cancelPendingRequests() {
+        pending.cancel();
+    }
+
     private OkHttpClient httpClientLongConnectTimeout;
     private OkHttpClient httpClientLongConnectNoReadTimeout;
     private OkHttpClient httpClientShortConnectTimeout;
@@ -173,6 +179,7 @@ public class NvHTTP {
         };
 
         httpClientLongConnectTimeout = new OkHttpClient.Builder()
+                .eventListener(pending)
                 .connectionPool(new ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)

@@ -35,6 +35,7 @@ public class AppPickerTest {
  private View tag(String tag){return activity.getWindow().getDecorView().findViewWithTag(tag);}
  private String id(int index){return fixture.get(index).id();}
  @Before public void setup()throws Exception{
+  AppleTvStyle.choose(RuntimeEnvironment.getApplication(),AppleTvStyle.CLASSIC);
   new NavigationPreferences(RuntimeEnvironment.getApplication()).reset();
   controller=Robolectric.buildActivity(HomeActivity.class).create().start().visible();activity=controller.get();
   Shadows.shadowOf(Looper.getMainLooper()).idle();

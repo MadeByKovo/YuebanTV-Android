@@ -128,6 +128,11 @@ def apk(path, update_qa=False, internal_release=False):
         # Additional notices are sourced directly from the supplied editable distribution.
         notices=ROOT/'third_party/notices'
         permitted={'assets/'+p.relative_to(notices).as_posix() for p in notices.rglob('*') if p.is_file()}
+        permitted.add('assets/phone-order.html')
+        for page in ['phone-order.html','phone-setup.html','phone-remote.html']:
+            entry='assets/'+page
+            if entry not in names or z.read(entry)!=(ROOT/'app/src/main/assets'/page).read_bytes():
+                issues.append('Phone settings asset differs '+page)
         # Exact paths from Media3 UI 1.8.0, transitive AndroidX AARs and generated profiles.
         media_entries=ROOT/'distribution/ambient-media-ui-entries.txt'
         permitted.update(media_entries.read_text().splitlines())

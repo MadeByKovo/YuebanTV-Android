@@ -48,6 +48,7 @@ public class SettingsPanelTest {
  private void key(int code)throws Exception{activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));settle();}
  private void category(int i)throws Exception{focus("settings:category:"+i);settle();}
  @Before public void start()throws Exception{
+  AppleTvStyle.choose(RuntimeEnvironment.getApplication(),AppleTvStyle.CLASSIC);
   RuntimeEnvironment.getApplication().getSharedPreferences("screen_adaptation",0).edit().clear().commit();
   controller=Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true);activity=controller.get();settle();
   call("go",new Class[]{String.class},"settings_all");settle();
@@ -61,7 +62,7 @@ public class SettingsPanelTest {
  }
 
 
- @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+ @Test @Config(shadows=VisiblePosterDesktop.class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
  public void posterRowsCannotDrawAboveOrBelowTheScrolledViewport()throws Exception{
   AppleTvStyle.select(activity,true);
   call("render",new Class[]{});
@@ -213,6 +214,7 @@ public class SettingsPanelTest {
  }
  @Test public void directionalNavigationStaysInItsColumnAndRestoresContentItem()throws Exception{
   category(0);key(KeyEvent.KEYCODE_DPAD_RIGHT);assertEquals("setting:wifi",focused());
+  key(KeyEvent.KEYCODE_DPAD_DOWN);assertEquals("setting:gamepad",focused());
   key(KeyEvent.KEYCODE_DPAD_DOWN);assertEquals("setting:bluetooth",focused());
   key(KeyEvent.KEYCODE_DPAD_LEFT);assertEquals("settings:category:0",focused());
   key(KeyEvent.KEYCODE_DPAD_RIGHT);assertEquals("setting:bluetooth",focused());

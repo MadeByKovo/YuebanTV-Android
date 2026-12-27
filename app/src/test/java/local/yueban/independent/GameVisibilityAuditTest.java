@@ -41,7 +41,7 @@ public class GameVisibilityAuditTest {
         } finally {c.stop().destroy();}
     }
     @Test @Config(qualifiers="w360dp-h780dp-port-mdpi") public void classicPortrait() throws Exception {check(false);}
-    @Test @Config(qualifiers="w360dp-h780dp-port-mdpi") public void applePortrait() throws Exception {check(true);}
+    @Test @Config(qualifiers="w360dp-h780dp-port-mdpi",shadows=VisiblePosterDesktop.class) public void applePortrait() throws Exception {check(true);}
     @Test @Config(qualifiers="w960dp-h540dp-land-mdpi") public void classicWide() throws Exception {check(false);}
-    @Test @Config(qualifiers="w960dp-h540dp-land-mdpi") public void appleWide() throws Exception {check(true);}
+    @Test @Config(qualifiers="w960dp-h540dp-land-mdpi",shadows=VisiblePosterDesktop.class) public void appleWide() throws Exception {check(true);}
 }

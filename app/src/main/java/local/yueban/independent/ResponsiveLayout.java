@@ -66,8 +66,16 @@ final class ResponsiveLayout {
 
  // Keep window measurement and the actual content frame in the same coordinates.
  // TV safety padding is applied separately. Retain visible system bars.
+ private static boolean televisionHdmi(Activity owner){
+  // A wired mirror still reports the handset's hidden gesture regions.
+  // Use the same output bounds in the layout metrics and the content listener.
+  return (owner instanceof HomeActivity || owner instanceof PosterSettingsActivity)
+          && AppleTvStyle.television(owner)
+          && owner.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE
+          && MonitorLayout.wiredOutput(owner);
+ }
  static Rect obscuredEdges(Activity owner,WindowInsets insets){
-  if(insets!=null && Build.VERSION.SDK_INT>=30 && MonitorLayout.materialHdmi(owner)){
+  if(insets!=null && Build.VERSION.SDK_INT>=30 && (MonitorLayout.materialHdmi(owner) || televisionHdmi(owner))){
    android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
    return new Rect(bars.left,bars.top,bars.right,bars.bottom);
   }

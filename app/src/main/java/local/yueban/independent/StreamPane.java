@@ -6,6 +6,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import com.limelight.PcView;
+import com.limelight.Game;
+import com.limelight.nvstream.http.NvApp;
+import com.limelight.utils.ServerHelper;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager.PairState;
@@ -27,8 +30,11 @@ final class StreamPane extends LinearLayout {
     private final boolean portrait;
     final List<List<View>> rows=Arrays.asList(new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
     private final Map<String,ComputerDetails> hosts=new LinkedHashMap<>();
+    private final Map<String,Integer> runningApps=new HashMap<>();
     private String selected,restoreTag;
-    private TextView primary;
+    private TextView primary,resume;
+    private String resumeHost;
+    private int resumeApp;
     private ServiceConnection connection;
     private ComputerManagerService.ComputerManagerBinder manager;
     private Thread waiting;
@@ -49,6 +55,7 @@ final class StreamPane extends LinearLayout {
         if(previous!=null && previous.startsWith(tag("stream-pc-")))restoreTag=previous;
 
         ScrollView scroll=new ScrollView(activity);
+        if(home==null && activity.tvFocusColumn())scroll.setTag("browse:viewport");
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
         addView(scroll,new LayoutParams(-1,-1));
@@ -146,14 +153,14 @@ final class StreamPane extends LinearLayout {
         return v;
     }
     private void reset(){
-        hosts.clear();selected=null;primary=null;
+        hosts.clear();runningApps.clear();selected=null;primary=null;resume=null;resumeHost=null;resumeApp=0;
         shelf.removeAllViews();rows.get(1).clear();
         button(shelf,1,"stream-add","＋ 添加电脑",()->{
             if(discoveryOff()){showDisabledHint();return;}
             launch(new Intent(activity,AddComputerManually.class));
         });
         actions.removeAllViews();rows.get(0).clear();
-        button(actions,0,"stream-retry",discoveryOff()?"如何开启":"重新搜索",()->{
+        button(actions,0,"stream-retry",discoveryOff()?"打开功能管理":"重新搜索",()->{
             if(discoveryOff()){showDisabledHint();return;}
             disconnect();connect();
         });
@@ -172,13 +179,61 @@ final class StreamPane extends LinearLayout {
             if(visible)connect();
         }
     }
-    private void open(boolean manage){
-        if(!hosts.containsKey(selected))return;
+    private void rememberComputer(){
         restoreTag=tag("stream-pc-"+selected);
         View target=shelf.findViewWithTag(restoreTag);
         if(target!=null)target.requestFocusFromTouch();
+    }
+    private void open(boolean manage){
+        if(!hosts.containsKey(selected))return;
+        rememberComputer();
         launch(new Intent(activity,PcView.class).putExtra("material_host",selected)
                 .putExtra("material_manage",manage).putExtra("material_direct_open",!manage));
+    }
+    private static boolean resumable(ComputerDetails pc){
+        return pc!=null && pc.state==ComputerDetails.State.ONLINE && pc.pairState==PairState.PAIRED
+                && pc.activeAddress!=null && pc.serverCert!=null && pc.runningGameId>0;
+    }
+    private void fitPortraitActions(){
+        if(!portrait || home==null)return;
+        int side=resume==null?gap/2:gap/4;
+        for(View v:rows.get(0))v.setPadding(side,v.getPaddingTop(),side,v.getPaddingBottom());
+    }
+    private void updateResume(ComputerDetails pc){
+        if(!resumable(pc) || !Integer.valueOf(pc.runningGameId).equals(runningApps.get(pc.uuid))){
+            if(resume!=null){
+                if(resume.hasFocus())primary.requestFocusFromTouch();
+                rows.get(0).remove(resume);
+                actions.removeView(resume);
+                resume=null;resumeHost=null;resumeApp=0;
+                fitPortraitActions();
+            }
+            return;
+        }
+        // Bind the action to what this pane displayed, not to a mutable polling record.
+        resumeHost=pc.uuid;
+        resumeApp=pc.runningGameId;
+        if(resume==null){
+            resume=button(actions,0,"stream-resume","继续串流",this::resumeSession);
+            fitPortraitActions();
+        }
+    }
+    private void resumeSession(){
+        if(!visible || manager==null || discoveryOff() || resumeHost==null || !resumeHost.equals(selected))return;
+        ComputerDetails current=manager.getComputer(resumeHost);
+        ComputerDetails pc=current==null?null:new ComputerDetails(current);
+        if(!resumable(pc) || !resumeHost.equals(pc.uuid) || resumeApp!=pc.runningGameId){
+            runningApps.remove(resumeHost);
+            updateResume(null);
+            Toast.makeText(activity,"串流状态已变化，请重新选择电脑",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // createStartIntent needs the live discovery binder. launch() releases it.
+        // Discovery only knows the app ID. A placeholder name would overwrite the TV channel title.
+        Intent intent=ServerHelper.createStartIntent(activity,new NvApp(null,resumeApp,false),pc,manager)
+                .putExtra(Game.EXTRA_RESUME_ONLY,true);
+        rememberComputer();
+        launch(intent);
     }
     private void activate(){
         ComputerDetails pc=hosts.get(selected);
@@ -202,6 +257,8 @@ final class StreamPane extends LinearLayout {
             if(retryFocused)primary.requestFocusFromTouch();
         }
         hosts.put(pc.uuid,pc);
+        if(resumable(pc))runningApps.put(pc.uuid,pc.runningGameId);
+        else runningApps.remove(pc.uuid);
         TextView card=shelf.findViewWithTag(tag(id));
         if(card==null){
             String uuid=pc.uuid;
@@ -215,24 +272,38 @@ final class StreamPane extends LinearLayout {
         card.setContentDescription(name+"，"+status(pc));
         if(tag(id).equals(restoreTag)){
             restoreTag=null;
-            if(!hasFocus() || actions.hasFocus())card.requestFocusFromTouch();
+            // A late discovery must respect navigation that happened since this pane was built.
+            View current=activity.getCurrentFocus();
+            if(home==null && activity.tvFocusColumn()){
+                if(current==null || "nav:pcstream".equals(current.getTag()))card.requestFocusFromTouch();
+            }else if(!hasFocus() || actions.hasFocus())card.requestFocusFromTouch();
         }
         describe();
     }
     private void showDisabledHint(){
         describe();
-        Toast.makeText(activity,"请在设置 → 系统与维护 → 功能管理中开启电脑发现",Toast.LENGTH_LONG).show();
+        activity.showFeatures(()->{
+            if(!visible || discoveryOff())return;
+            // Keep the original views so closing the sheet restores the invoking button.
+            TextView retry=actions.findViewWithTag(tag("stream-retry"));
+            if(retry!=null)retry.setText("重新搜索");
+            connect();
+        });
     }
     private boolean discoveryOff(){
         return FeatureRuntime.get(activity).mode(FeatureRuntime.Feature.STREAM_DISCOVERY)==FeatureRuntime.Mode.OFF;
     }
     private void describe(){
         if(discoveryOff()){
+            updateResume(null);
             title.setText("电脑发现已关闭");
-            state.setText("请到设置的「系统与维护」中打开「功能管理」，开启电脑发现。");
+            state.setText(AppleTvStyle.television(activity) && !ScreenRoute.cover(activity)
+                    ?"设置 → 系统与关于 → 功能管理 → 电脑发现"
+                    :"在「功能管理」中开启「电脑发现」即可搜索电脑。");
             return;
         }
         ComputerDetails pc=hosts.get(selected);
+        updateResume(pc);
         title.setText(pc==null?"寻找局域网电脑":pc.name);
         state.setText(pc==null?"请在同一网络的电脑上启动 Sunshine，或手动添加电脑。":status(pc));
         if(pc!=null)primary.setText(pc.state!=ComputerDetails.State.ONLINE?"重新连接":
@@ -271,6 +342,8 @@ final class StreamPane extends LinearLayout {
                 if(connection!=this)return;
                 if(waiting!=null){waiting.interrupt();waiting=null;}
                 manager=null;
+                runningApps.clear();
+                updateResume(null);
                 state.setText("发现服务已断开，请重新搜索");
             }
             @Override public void onBindingDied(ComponentName name){
@@ -298,6 +371,8 @@ final class StreamPane extends LinearLayout {
         if(discovery!=null)discovery.close();
     }
     private void releaseDiscovery(){
+        runningApps.clear();
+        updateResume(null);
         discovery=null;
         ServiceConnection previous=connection;
         connection=null;

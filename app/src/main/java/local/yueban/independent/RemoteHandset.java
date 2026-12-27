@@ -35,9 +35,9 @@ final class RemoteHandset extends FrameLayout {
         vol.setGravity(Gravity.CENTER); place(vol,94,327,46,38);
         for (int i=0;i<CENTERS.length;i++) {
             final int index=i;
-            String binding=editor.source(RemoteProfiles.TARGETS[i]);
+            String binding=editor.detecting?null:editor.source(RemoteProfiles.TARGETS[i]);
             Cap cap=new Cap(getContext(),i,binding!=null,editor.selected==i,skin);
-            cap.setContentDescription(RemoteProfiles.LABELS[i]+"，"+(binding==null?"未绑定":editor.display(binding)));
+            cap.setContentDescription(RemoteProfiles.LABELS[i]+"，"+(editor.detecting?editor.detectionLabel(i):binding==null?"沿用默认":editor.display(binding)));
             cap.setTag("map-key:"+i);
             cap.setOnClickListener(v->editor.capture(index));
             place(cap,CENTERS[i][0],CENTERS[i][1],48,48);
@@ -74,7 +74,7 @@ final class RemoteHandset extends FrameLayout {
                 p.setColor(skin==null?0xff141619:AmbientTokens.translucent(skin.ink,32));c.drawCircle(0,1,20,p);
                 p.setColor(skin==null?key==7?0xffcf4841:0xff41454a:AmbientTokens.translucent(skin.ink,36));c.drawCircle(0,0,19,p);
             }
-            if(learning||isFocused()||isPressed()){
+            if(learning||isActivated()||isFocused()||isPressed()){
                 p.setColor(skin==null?0xff71cbe4:skin.ring);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
                 c.drawCircle(0,0,22,p);
             }

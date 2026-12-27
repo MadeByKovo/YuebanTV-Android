@@ -4,6 +4,7 @@ import android.view.View;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
@@ -15,6 +16,7 @@ import static org.junit.Assert.*;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class HomeControlIndependenceTest {
  @Test public void homepageAndSettingsOpenWithoutControllerProvider()throws Exception{
+  AppleTvStyle.choose(RuntimeEnvironment.getApplication(),AppleTvStyle.CLASSIC);
   ActivityController<HomeActivity> controller=Robolectric.buildActivity(HomeActivity.class).create().start().visible();
   HomeActivity home=controller.get();
   try{

@@ -303,11 +303,18 @@ final class PosterGameList {
                 names[names.length-3+i]=extraNames[i];
             }
         }
+        java.util.Map<String,Integer> counts=catalog.controlCounts(owner.controls());
         TextView first=null;
         for(int i=COMMON;i<keys.length;i++){
             String key=keys[i];
             boolean chosen=key.equals(catalog.filter);
-            TextView option=label(names[i]+(chosen?"   ✓":""),LIST_TABS,chosen?TITLE_WEIGHT:NORMAL_WEIGHT);
+            Integer total=counts.get(key);
+            String caption=names[i]+(total==null?"":"  "+total)+(chosen?"   ✓":"");
+            TextView option=label(caption,LIST_TABS,chosen?TITLE_WEIGHT:NORMAL_WEIGHT);
+            if(total!=null){
+                int max=Math.max(2,Math.round(t.font(LIST_TABS)));
+                option.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1,max/2),max,1,android.util.TypedValue.COMPLEX_UNIT_PX);
+            }
             option.setTag("game:source:"+key);option.setFocusable(true);option.setSelected(chosen);
             option.setGravity(Gravity.CENTER_VERTICAL);option.setPadding(t.px(PAD),0,t.px(PAD),0);
             option.setDefaultFocusHighlightEnabled(false);
@@ -319,19 +326,22 @@ final class PosterGameList {
             menu.addView(option,-1,t.px(GAME_MENU_LINE));
             if(chosen||first==null)first=option;
         }
-        if(t!=style.tokens){
+        int[] xy=new int[2];anchor.getLocationInWindow(xy);
+        int top=xy[1]+anchor.getHeight()+t.px(GAME_BAR_GAP);
+        int room=anchor.getRootView().getHeight()-top;
+        boolean overflow=room>0 && room<menu.getChildCount()*t.px(GAME_MENU_LINE)+2*pad;
+        if(t!=style.tokens || overflow){
             ScrollView options=new ScrollView(host);
             options.addView(menu,-1,-2);
             dialog.setContentView(options);
         }else dialog.setContentView(menu);
         dialog.setCanceledOnTouchOutside(true);
-        int[] xy=new int[2];anchor.getLocationInWindow(xy);
         int width=t.px(GAME_MENU*Math.max(1f,t.fontScale));
         android.view.WindowManager.LayoutParams params=window.getAttributes();
         params.gravity=Gravity.TOP|Gravity.LEFT;
         params.x=Math.max(0,xy[0]+(anchor.getWidth()-width)/2);
-        params.y=xy[1]+anchor.getHeight()+t.px(GAME_BAR_GAP);
-        params.width=width;params.height=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+        params.y=top;
+        params.width=width;params.height=overflow?room:android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
         window.setAttributes(params);
         View.OnAttachStateChangeListener cleanup=new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){}
@@ -424,7 +434,7 @@ final class PosterGameList {
             }
             extra.setVisibility(extra.length()==0?View.GONE:View.VISIBLE);
             hint.setText("↑ ↓  选择      ←  操作      →  搜索      确认  打开"
-                    +(file?"      长按确认  选项":"")+row.exitHint());
+                    +(catalog.control==0?"      长按确认  选项":"      长按确认  标记操作方式")+row.exitHint());
             if(file)owner.bindLaunchButton(new GameLaunchButton(row.file.id,play,hint,style));
             if(port.initial==null)style.motion.updateHeroText(title,type,extra);
         }
@@ -450,9 +460,13 @@ final class PosterGameList {
         row.setTag(tag);
         row.setFocusable(true);
         row.setDefaultFocusHighlightEnabled(false);
-        row.setContentDescription(name+"，"+source);
+        row.setContentDescription(name+"，"+source+(catalog.control==0?"":"，"+catalog.status(game,app)));
         row.setOnClickListener(v->{select(row);launch(row);});
-        if(file)row.setOnLongClickListener(v->{select(row);owner.gameActions(game);return true;});
+        row.setOnLongClickListener(v->{
+            select(row);
+            if(file)owner.gameActions(game);else owner.appActions(catalog,app);
+            return true;
+        });
         row.bind=()->bindLine(row,tag,name,source);
         list.addView(row,-1,t.px(LIST_LINE));cards.add(row);owner.registerCard(row);
     }
@@ -480,8 +494,8 @@ final class PosterGameList {
         TextView caption=label(name,LIST_LABEL,NORMAL_WEIGHT);
         caption.setTag("game:name");
         content.addView(caption,new LinearLayout.LayoutParams(0,-1,1));
-        if("all".equals(catalog.filter)||"recent".equals(catalog.filter)||"favorites".equals(catalog.filter)){
-            TextView platform=label(source,CAPTION,NORMAL_WEIGHT);platform.setGravity(Gravity.CENTER);
+        if(catalog.control!=0||"all".equals(catalog.filter)||"recent".equals(catalog.filter)||"favorites".equals(catalog.filter)){
+            TextView platform=label(catalog.control==0?source:catalog.status(row.file,row.app),CAPTION,NORMAL_WEIGHT);platform.setGravity(Gravity.CENTER);
             platform.setTextColor(style.sampledChannel()?style.galleryMuted():p.textPrimary);
             content.addView(platform,t.px(LIST_TYPE),-1);
         }
@@ -614,6 +628,8 @@ final class PosterGameList {
             title.setText(catalog.empty());type.setVisibility(View.GONE);actions.setVisibility(View.GONE);
             play.setVisibility(View.GONE);favorite.setVisibility(View.GONE);
             switch(catalog.filter){
+                case GameControls.PAD:case GameControls.REMOTE:case GameControls.UNKNOWN:
+                    count.setText("0 / 0");extra.setText(catalog.controlHint());break;
                 case "favorites":extra.setText("在游戏列表按左键，再选择「收藏」。");break;
                 case "recent":extra.setText("从悦伴打开游戏或模拟器后，就会显示在这里。");break;
                 case "local":extra.setText("安装在本机的游戏应用会显示在这里。");break;
@@ -628,7 +644,7 @@ final class PosterGameList {
         port.addView(list,-1,-2);
         ordered=catalog.ordered(owner.library);
         String anchor=catalog.state.anchors.get(catalog.filter);
-        if(anchor==null && !"recent".equals(catalog.filter) && initial!=null)anchor="game:card:"+initial.id;
+        if(anchor==null && catalog.control==0 && !"recent".equals(catalog.filter) && initial!=null)anchor="game:card:"+initial.id;
         int selected=0;
         for(int i=0;i<ordered.size();i++){
             PosterGameCatalog.Row row=ordered.get(i);

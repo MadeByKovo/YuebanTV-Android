@@ -73,6 +73,11 @@ final class PhoneSetupServer implements Closeable {
         return topics.toString();
     }
 
+    static String orderPage(Context context, String name) throws IOException {
+        return new String(readAsset(context,name),StandardCharsets.UTF_8).replace("<!--PHONE_ORDER-->",
+                new String(readAsset(context,"phone-order.html"),StandardCharsets.UTF_8));
+    }
+
     private static byte[] readAsset(Context context, String name) throws java.io.IOException {
         try (InputStream in = context.getAssets().open(name);
              ByteArrayOutputStream data = new ByteArrayOutputStream()) {
@@ -102,7 +107,7 @@ final class PhoneSetupServer implements Closeable {
         else if (remote != null) config = new PhoneSetupConfig(app, null, null);
         else config = new PhoneSetupConfig(app);
         if (remote != null) {
-            String html = new String(readAsset(context, "phone-remote.html"), StandardCharsets.UTF_8);
+            String html = orderPage(context,"phone-remote.html");
             html = html.replace("<!--CLASSIC_DOWNLOAD-->", BuildConfig.CLASSIC_COMPANION_DOWNLOAD_URL.isEmpty() ? "closed" : "open");
             String guide = visibleGuide(new String(readAsset(context, "remote-guide.json"), StandardCharsets.UTF_8));
             String images = new String(readAsset(context, "remote-guide-images.json"), StandardCharsets.UTF_8);
@@ -112,7 +117,7 @@ final class PhoneSetupServer implements Closeable {
             page = bundle.replace("<!--WEB_BUILD-->", webBuild).getBytes(StandardCharsets.UTF_8);
         } else {
             webBuild = null;
-            page = readAsset(context, wallpaper ? "wallpaper-upload.html" : "phone-setup.html");
+            page = wallpaper ? readAsset(context,"wallpaper-upload.html") : orderPage(context,"phone-setup.html").getBytes(StandardCharsets.UTF_8);
         }
         scriptSources = scriptPolicy(page);
         SecureRandom random = new SecureRandom();

@@ -347,6 +347,7 @@ final class PhoneRemoteHost {
                 return new JSONObject().put("ok", true);
             case "state":
                 return source.config.remoteState();
+            case "appStyle": return source.config.appStyle(input);
             case "wallpaperManage": return RemoteWallpapers.manage(app,input);
             case "hostPanel": return RemoteHostPanel.handle(app, input);
             case "shizukuState":
@@ -423,9 +424,10 @@ final class PhoneRemoteHost {
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
                 }
                 return new JSONObject().put("ok", true);
+            case "apps": return source.config.saveApps(input,true);
             case "cities":
             case "home":
-            case "apps":
+            case "appIcons":
             case "weather":
                 // Publish at the write site, shared with direct setup requests.
                 return source.config.handle(action, input);

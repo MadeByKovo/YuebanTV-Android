@@ -73,7 +73,7 @@ final class SettingsOverview {
         pair(content,"volume","媒体音量","调节播放音量","audio","声音输出","手机扬声器 · HDMI · 蓝牙");
         pair(content,"wifi","Wi-Fi 网络",network,"bluetooth","手柄 / 音箱","连接蓝牙设备");
         pair(content,"screen","画面大小",scale,"pair","手机扫码遥控","连接手机、管理配对");
-        single(content,tile("physical-remote","遥控器按键映射","查看或绑定实体按键"));
+        single(content,tile("physical-remote","实体遥控器","检测按键，按需自定义"));
         heading(content,"首页与外观");
         pair(content,"navigation","定制首页","添加页面、调整顺序","background","更换背景","选择固定或动态壁纸");
         pair(content,"overview-info","总览信息","选择显示项目与天气城市","pet","桌面宠物","显示与互动设置");

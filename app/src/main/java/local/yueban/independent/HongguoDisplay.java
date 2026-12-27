@@ -124,6 +124,9 @@ final class HongguoDisplay {
             .setMessage("推荐在另一台手机的遥控网页打开「主机设置 → 遥控连接与授权 → 无线调试配对」。主机显示系统配对码，在遥控手机输入。也可分屏在本机输入。")
             .setView(form).setPositiveButton("配对", null).setNeutralButton("打开设置", null)
             .setNegativeButton("取消", null).show();
+        if (dialog.findViewById(android.R.id.content).findViewWithTag("tv:popup") != null) {
+            PairingKeypad.bind(activity, dialog, port, code);
+        }
         dialog.getButton(-3).setOnClickListener(v -> {
             try { activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)); }

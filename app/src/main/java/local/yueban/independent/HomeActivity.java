@@ -1,6 +1,7 @@
 package local.yueban.independent;
 
 import android.app.*;
+import local.yueban.independent.TvDesktop.Action;
 import local.yueban.independent.FeatureRuntime.Feature;
 import local.yueban.independent.FeatureRuntime.Mode;
 import android.content.*;
@@ -39,6 +40,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         if(projected==null || root==null || root.getRootView()!=decor)return;
         for(java.util.List<View> row:focusRows)for(View v:row)CoverTv.keepFocus(v);
         if(root.findFocus()!=null)return;
+        if(familyDesktop!=null){familyDesktop.restore(focus.get("family"));return;}
         MaterialHome desktop=materialDesktop();
         String tag=desktop!=null?materialPosition.tag:focus.get(page);
         View chosen=tag==null?null:root.findViewWithTag(tag);
@@ -157,7 +159,36 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             return;
         }
     }
-    private PosterSettingsHub settingsHub;
+    private DesktopSettings settingsHub;
+    private TvDesktop desktopPrefs;
+    private FamilyMode familyMode;
+    private FamilyDesktop familyDesktop;
+
+    private void editFamilyMode(){
+        if(!catalog.loaded()){
+            catalog.retryIfFailed();
+            toast("正在读取应用，请稍后再试");
+            return;
+        }
+        FamilyDesktop.configure(this,familyMode,()->desktopPrefs.decorate(this,catalog.entries()),this::switchFamilyMode);
+    }
+    private void switchFamilyMode(){
+        history.clear();
+        settingsState.remove("quick.depth");
+        settingsState.remove("quick.origin");
+        appsExpanded=false;
+        expanded=false;
+        confirmedTab=null;
+        focus.remove("family");
+        page=familyMode.enabled()?"home":navigationPreferences().startup();
+        render();
+    }
+    private DrawerFolders folders;
+    private TvDockMove dockMove;
+    private List<AppCatalog.Entry> desktopApps=Collections.emptyList();
+    private boolean tvPoster(){return renderedStyle==AppleTvStyle.TELEVISION && !ScreenRoute.cover(this);}
+    boolean wideSettings(){return tvPoster() && layout().twoPane();}
+    private boolean hiddenOnDesktop(String id){return desktopPrefs.hidden(id);}
     private SystemBarsSettings systemBars;
     private String barsSummary="管理";
     private boolean barsRowVisible(){
@@ -205,13 +236,25 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
 
     private void buildHub(){
         renderedPhoneSettings=phoneSettingsMode();
-        PosterSettingsHub hub=new PosterSettingsHub(this,settingsState,this::hubValue,this::hubAction);
+        DesktopSettings hub=tvPoster()
+                ?new TvPosterSettings(this,settingsState,this::hubValue,this::hubAction)
+                :new PosterSettingsHub(this,settingsState,this::hubValue,this::hubAction);
         settingsHub=hub;
         hub.build(body);
         scheduleHubValues();
+        // A withdrawn row needs the attached window to restore D-pad focus from touch mode.
+        if(hub instanceof TvPosterSettings && ((TvPosterSettings)hub).wide
+                && !((TvPosterSettings)hub).restoringHiddenFamily()){hub.restore();rebuilding=false;return;}
         root.post(()->{if(settingsHub==hub){hub.restore();rebuilding=false;}});
     }
     private String hubValue(String id){
+        if(tvPoster())switch(id){
+            case "dock":return desktopPrefs.count()+" 个  ·  "+TvDesktop.SHAPES[desktopPrefs.shape()];
+            case "family":return familyMode==null?null:familyMode.enabled()?"已开启":"未开启";
+            case "visibility":return "隐藏 "+desktopPrefs.hidden().size()+" 个";
+            case "controls":return desktopPrefs.controls().size()+" 项";
+            case "effects":return hubValue("frost-strength");
+        }
         AudioManager audio=getSystemService(AudioManager.class);
         switch(id){
             case "display-info":
@@ -270,6 +313,14 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     private void hubAction(String id){
+        if(tvPoster())switch(id){
+            case "dock":case "effects":case "overview-info":case "pet-enable":openShortSettings(id);return;
+            case "family":if(familyMode!=null)editFamilyMode();return;
+            case "visibility":editDrawerApps();return;
+            case "apps":go("manage:pins");return;
+            case "controls":go("controls");return;
+            case "navigation":go("columns");return;
+        }
         switch(id){
             case "interface-style":chooseStyle();break;
             case "navigation":chooseNavigation();break;
@@ -366,7 +417,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             recoverInputFocus();return;
         }
         View current=getCurrentFocus();
-        if(current!=null&&current.getTag()!=null)focus.put(page,String.valueOf(current.getTag()));
+        if(familyDesktop==null && current!=null&&current.getTag()!=null)focus.put(page,String.valueOf(current.getTag()));
         if(page.equals("games")&&gameSection!=null)gameSection.savePosition();
         render();
     }
@@ -386,6 +437,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 return;
             }
             if(!hasWindowFocus())return;
+            if(familyDesktop!=null){familyDesktop.restore(focus.get("family"));return;}
             ArrayList<View> items=frame.getFocusables(View.FOCUS_FORWARD);
             View chosen=frame.findViewWithTag(materialDesktop()!=null ? materialPosition.tag : focus.getOrDefault(page,""));
             if(chosen==null||!chosen.isShown()||!chosen.isFocusable())chosen=items.isEmpty()?null:items.get(0);
@@ -686,6 +738,9 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         getContentResolver().registerContentObserver(HomeProvider.ROOT,true,settingsObserver);
         getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.USER_ROTATION),false,settingsObserver);
         store=new HomeStore(this);
+        desktopPrefs=new TvDesktop(this);
+        if(FamilyMode.visible())familyMode=new FamilyMode(this);
+        folders=new DrawerFolders(this);
         weather = new HomeWeatherController(FeatureRuntime.get(this), info(), handler, () -> {
             if (resumed && !isFinishing() && homeOverview != null) homeOverview.refreshIfAttached();
             if(resumed && materialDesktop()!=null)materialDesktop().refreshOverview();
@@ -697,6 +752,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         page=navigationPreferences().startup();
         if(materialSelected())startMaterial();
         if(state!=null){
+            if(familyMode!=null && state.containsKey("familyFocus"))focus.put("family",state.getString("familyFocus"));
             materialPosition.restore(state.getBundle("materialPosition"));
             Bundle saved=state.getBundle("materialSettingsState");
             if(saved!=null)materialSettingsState.putAll(saved);
@@ -714,6 +770,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if (selected != null) mediaSelection = selected;
             searchQuery = state.getString("searchQuery", "");
             String savedPage = state.getString("page", page);
+            // A suspended family desktop used "home" even for a different regular startup page.
+            if(familyMode==null && state.containsKey("familyFocus") && "home".equals(savedPage))savedPage=null;
             if (savedPage != null && pageAllowed(savedPage)) {
                 page = savedPage;
                 expanded = state.getBoolean("expanded");
@@ -797,7 +855,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         checkCoverAfterTransition();
         if(projected==null)ScreenPreferences.apply(this,config);
         applyHomeOrientation();
-        View current=getCurrentFocus();if(current!=null&&current.getTag()!=null)focus.put(page,String.valueOf(current.getTag()));
+        View current=getCurrentFocus();if(familyDesktop==null && current!=null&&current.getTag()!=null)focus.put(page,String.valueOf(current.getTag()));
         render();
     }
     // Only attached extension pages participate. No list is created on a normal home.
@@ -818,6 +876,23 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         if(extensionPages!=null)
             for(ExtensionPage<?> child:new ArrayList<>(extensionPages))child.update();
     }
+    // A cover touch can switch the mirrored window to touch mode before its
+    // DPAD command arrives. Keep just the current item through that switch,
+    // so leaving touch mode doesn't spend the first key on default focus.
+    private View mirrorTouchItem;
+    private final ViewTreeObserver.OnTouchModeChangeListener mirrorTouch = this::mirrorTouchChanged;
+    private void mirrorTouchChanged(boolean entering){
+        if(mirrorTouchItem!=null){
+            mirrorTouchItem.setFocusableInTouchMode(false);
+            mirrorTouchItem=null;
+        }
+        if(!entering || !CoverSession.active() || projected!=null || !browsePage()
+                || ScreenRoute.target(this)!=Display.DEFAULT_DISPLAY || !hasWindowFocus())return;
+        View item=getWindow().getDecorView().findFocus();
+        if(item==null || !item.isFocusable() || item.isFocusableInTouchMode() || item instanceof EditText)return;
+        CoverTv.keepFocus(item);
+        mirrorTouchItem=item;
+    }
     @Override protected void onResume(){
         super.onResume();
         EdenExit.returned(this);
@@ -830,6 +905,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         restoreGameReturn(null);
         if (mediaPage() && posterMedia != null) posterMedia.refresh();
         resumed=true;
+        getWindow().getDecorView().getViewTreeObserver().addOnTouchModeChangeListener(mirrorTouch);
+        if(tvPoster())updateTraffic();
         checkCoverAfterTransition();
         if(CoverExtension.enabled(this))scheduleOutputRefresh();
         MirrorSettings.connected(this);
@@ -855,6 +932,9 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     @Override protected void onPause(){
+        getWindow().getDecorView().getViewTreeObserver().removeOnTouchModeChangeListener(mirrorTouch);
+        mirrorTouchChanged(false);
+        dockMove=null;
         foregroundExtensions(false);
         EdenExit.leaving(this);
         handler.removeCallbacks(coverCheck);
@@ -882,6 +962,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         if (flipPet != null) flipPet.detach();
         if (page.equals("games") && gameSection != null) gameSection.savePosition();
         resumed = false;
+        if(tvPoster())updateTraffic();
         if (topology != null) topology.log("pause");
         handler.removeCallbacks(refresh);
         catalog.pause();
@@ -905,6 +986,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     @Override protected void onDestroy() {
+        if(shortPanel!=null){shortPanel.setOnDismissListener(null);shortPanel.dismiss();shortPanel=null;}
+        if(trafficQuick!=null){trafficQuick.dismiss();trafficQuick=null;}
         foregroundExtensions(false);
         extensionPages=null;
         if(systemBars!=null)systemBars.close();
@@ -930,6 +1013,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         worker.shutdownNow();
         // A detached activity can outlive its window. Drop the obsolete home tree and
         // its artwork without recycling bitmaps shared with a replacement window.
+        overviewRows=null;
         focusRows.clear();
         controlWallpapers.evictAll();
         aerialPreview = null;
@@ -939,6 +1023,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         super.onDestroy();
     }
     @Override protected void onSaveInstanceState(Bundle state){
+        if(familyDesktop!=null && focus.containsKey("family"))state.putString("familyFocus",focus.get("family"));
         saveMaterial();
         coverStartup.save(state);
         state.putBundle("materialPosition",materialPosition.save());
@@ -1153,7 +1238,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                         && !isDestroyed() && !isFinishing()) render();
             });
             // A custom still/GIF may arrive after the first settings layout.
-            PosterSettingsHub current=settingsHub;
+            DesktopSettings current=settingsHub;
             if(current!=null && hubRoute() && !posterStyle.customized)handler.post(()->{
                 if(current==settingsHub && hubRoute() && !posterStyle.customized
                     && key.equals(controlWallpaperKey) && !isDestroyed() && !isFinishing())render();
@@ -1232,7 +1317,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private void choosePosterPalette(){
         String[] names=AmbientStyle.names();
         int selected=AmbientStyle.selection(this);
-        dialog().setTitle("海报配色")
+        dialog().setTitle(tvPoster()?"主题配色":"海报配色")
                 .setSingleChoiceItems(names, selected, (dialog, index) -> {
                     AmbientStyle.select(this, index);
                     // A deliberate palette choice resumes theme-following in the drawer.
@@ -1334,6 +1419,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             else if(materialControls!=null && settingsSurface()){v.animate().cancel();v.setTranslationZ(0);}
             else { v.animate().cancel();v.animate().scaleX(has&&!settingsSurface()&&!ScreenRoute.cover(this)&&!tag.startsWith("settings:quick:")?1.035f:1f).scaleY(has&&!settingsSurface()&&!ScreenRoute.cover(this)&&!tag.startsWith("settings:quick:")?1.035f:1f).translationZ(has?dp(6):0).setDuration(motionTime()).start(); }
             if(has){if(!rebuilding&&!String.valueOf(v.getTag()).startsWith("dialog:"))focus.put(page,String.valueOf(v.getTag()));
+                if(!rebuilding && tvFocusColumn() && contentItem(v))
+                    lastChannelItem.put(page,String.valueOf(v.getTag()));
                 if(restoringSettingsFocus || rebuilding && page.equals("settings"))return;
                 v.post(() -> {
                     if (!v.isAttachedToWindow()) return;
@@ -1351,6 +1438,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         });
     }
     private boolean moveFocus(int key){
+        if(familyDesktop!=null)return familyDesktop.move(getCurrentFocus(),key);
         if(page.equals("library") || (appsExpanded && page.equals(drawerPage))){
             View v=getCurrentFocus();String tag=v==null?"":String.valueOf(v.getTag());
             if(key==KeyEvent.KEYCODE_DPAD_DOWN&&!appsExpanded&&posterStyle==null&&(tag.startsWith("apps:pin:")||tag.equals("apps:open"))){expandApps(tag);return true;}
@@ -1395,7 +1483,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private TextView text(String value,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(styledPosterPage()?browsePage()&&!buildingDrawer?posterStyle.browseInk():posterStyle.palette.textPrimary:0xFFF2F7FB);if(settingsSurface())controlLabel(t,false);t.setGravity(Gravity.CENTER_VERTICAL);return t;}
     private TextView button(String value,Runnable action){TextView b=text(value,compact()?15:17);b.setPadding(dp(14),dp(10),dp(14),dp(10));b.setMinHeight(dp(48));focusStyle(b,"button:"+value);b.setOnClickListener(v->action.run());return b;}
     private TextView note(LinearLayout rows,String value){TextView t=text(value,compact()?14:16);if(settingsSurface())t.setTextColor(styledPosterPage()?posterStyle.palette.textSecondary:SettingsUi.MUTED);if(settingsSurface())controlLabel(t,true);t.setPadding(dp(4),dp(8),dp(4),dp(16));rows.addView(t);return t;}
-    private void section(LinearLayout rows,String label){TextView heading=text(label,compact()?13:15);heading.setTextColor(styledPosterPage()?browsePage()&&!buildingDrawer?posterStyle.browseMuted():posterStyle.palette.textSecondary:0xFF9EB3CE);if(settingsSurface())controlLabel(heading,true);heading.setPadding(dp(6),dp(compact()?10:24),0,dp(12));rows.addView(heading);}
+    private void section(LinearLayout rows,String label){if(editorScene!=null)return;TextView heading=text(label,compact()?13:15);heading.setTextColor(styledPosterPage()?browsePage()&&!buildingDrawer?posterStyle.browseMuted():posterStyle.palette.textSecondary:0xFF9EB3CE);if(settingsSurface())controlLabel(heading,true);heading.setPadding(dp(6),dp(compact()?10:24),0,dp(12));rows.addView(heading);}
     private void setRowSubtitle(TextView row, String title, String subtitle) {
         String value = title + "\n" + subtitle;
         if (android.text.TextUtils.equals(row.getText(), value)) return;
@@ -1407,6 +1495,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         row.setText(styled);
     }
     private void row(LinearLayout rows,String title,String subtitle,Runnable action){
+        if(editorScene!=null){editorRow(rows,title,subtitle,action);return;}
         TextView v=button(title,action);v.setTextSize(compact()?17:20);focusStyle(v,"row:"+title);
         if(!subtitle.isEmpty()){
             setRowSubtitle(v,title,subtitle);v.setLineSpacing(dp(6),1);
@@ -1433,7 +1522,12 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             materialDesktop().switchTo("settings");
             return;
         }
-        if(posterTemplate()&&next.equals("settings_all"))next="settings";if(next.equals(page))return;if(mediaPage())confirmedTab=null;if(next.startsWith("choose:")){pickerQuery="";pickerPage=0;focus.remove(next);}history.push(page);page=next;render();}
+        if(posterTemplate()&&next.equals("settings_all"))next="settings";
+        if(next.equals(page))return;
+        if("settings".equals(next) && tvPoster() && ("home".equals(page) || quickPanelHome())){
+            TvPosterSettings.beginFromHome(settingsState);
+        }
+        if(mediaPage())confirmedTab=null;if(next.startsWith("choose:")){pickerQuery="";pickerPage=0;focus.remove(next);}history.push(page);page=next;render();}
     private void topPage(String next) {
         topPage(next, false);
     }
@@ -1457,6 +1551,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         render(fromTopNavigation);
     }
     @Override public void onBackPressed(){
+        if(familyDesktop!=null){familyDesktop.focusExit();return;}
+        if(dockMove!=null){finishDockMove(false);return;}
         if(materialDesktop()!=null){materialDesktop().back();return;}
         if(posterStyle!=null && page.equals("games") && gameSection!=null && getCurrentFocus() instanceof PosterGameList.Line){
             String filter=gameSection.posterState.filter;
@@ -1537,6 +1633,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         if(event.getAction()==KeyEvent.ACTION_DOWN)gameHomeUntil=0;
         if(flipPet!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)flipPet.input();
         if(topology!=null)topology.key(event);
+        if(dockMove!=null && handleDockMove(event))return true;
         if(settingsHub!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&settingsHub.key(RemoteKeys.normalize(event.getKeyCode(),false)))return true;
         if(page.equals("settings_all")&&settingsPanel!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&settingsPanel.key(RemoteKeys.normalize(event.getKeyCode(),false)))return true;
         boolean editing=getCurrentFocus() instanceof EditText;
@@ -1565,11 +1662,12 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if (event.getDownTime() == dockPressTime) return true;
             View current = getCurrentFocus();
             String tag = current == null ? "" : String.valueOf(current.getTag());
-            if (appsHint != null && !appsExpanded && event.getAction() == KeyEvent.ACTION_DOWN
+            if ((tvPoster() ? !editing : appsHint != null) && !appsExpanded && event.getAction() == KeyEvent.ACTION_DOWN
                     && (tag.startsWith("apps:pin:") || tag.equals("apps:open"))
                     && !focusRows.isEmpty() && focusRows.get(focusRows.size()-1).contains(current)) {
                 if (event.getRepeatCount() != 0) return true;
                 dockPressTime = event.getDownTime();
+                if(tvPoster()){expandApps(tag);return true;}
                 handler.removeCallbacks(hideAppsHint);
                 if (appsHint.getVisibility() == View.VISIBLE) {
                     expandApps(tag);
@@ -1595,11 +1693,11 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             classicGames.onNavigationInput();
         if(!editing && page.equals("classic") && classicGames!=null && event.getAction()==KeyEvent.ACTION_DOWN && classicGames.enterFromTab(getCurrentFocus(),normalized))return true;
         if(!materialHome()&&!editing&&browsePage()&&event.getAction()==KeyEvent.ACTION_DOWN&&navigateBar(normalized))return true;
-        if(!materialHome()&&(!editing||searchVertical)&&(browsePage()||page.equals("settings")||page.equals("gallery")||basePage().equals("choose"))&&event.getAction()==KeyEvent.ACTION_DOWN&&moveFocus(normalized))return true;
+        if(!materialHome()&&(!editing||searchVertical)&&(browsePage()||page.equals("settings")||page.equals("gallery")||(wideEditor && page.equals("controls"))||basePage().equals("choose"))&&event.getAction()==KeyEvent.ACTION_DOWN&&moveFocus(normalized))return true;
         if(!editing&&(normalized==KeyEvent.KEYCODE_MENU||normalized==KeyEvent.KEYCODE_BACK)){
             if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()){
-                if(normalized==KeyEvent.KEYCODE_BACK){if(page.equals("classic") && classicGames!=null && classicGames.backToCategory(getCurrentFocus()))return true;if(SystemClock.uptimeMillis()-mouseBackTime>250)onBackPressed();}
-                else if(quickPanelHome())showQuickPanel();else if(!page.equals("settings"))go("settings");
+                if(normalized==KeyEvent.KEYCODE_BACK){if(page.equals("classic") && classicGames!=null && classicGames.backToCategory(getCurrentFocus()))return true;if((tvPoster() && mouseBackTime==0) || SystemClock.uptimeMillis()-mouseBackTime>250)onBackPressed();}
+                else if(quickMenuAvailable())showQuickPanel();else if(!page.equals("settings"))go("settings");
             }
             return true;
         }
@@ -1664,6 +1762,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         renderContent(fromTopNavigation);
     }
     private void renderContent(boolean fromTopNavigation) {
+        // A real render (catalog, editor, display or style change) supersedes the overlay.
+        overviewRows=null;
         materialPalette=null;
         materialControls=null;
         materialBackdrop=null;
@@ -1678,7 +1778,27 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             page=navigationPreferences().startup();
             if(materialSelected())startMaterial();
         }
+        if(renderedStyle>=0 && renderedStyle!=nextStyle &&
+                (renderedStyle==AppleTvStyle.TELEVISION || nextStyle==AppleTvStyle.TELEVISION)){
+            if(trafficQuick!=null)trafficQuick.dismiss();
+            if(shortPanel!=null)shortPanel.dismiss();
+            focus.clear();
+            navigationReturn.clear();
+            lastChannelItem.clear();
+        }
         renderedStyle=nextStyle;
+        familyDesktop=null;
+        boolean showFamily=familyMode!=null && tvPoster() && browsePage() && familyMode.enabled()
+                && (page.equals("home") || (history.isEmpty() && page.equals(navigationPreferences().startup())));
+        if(showFamily){
+            page="home";
+            expanded=false;
+            appsExpanded=false;
+            dockMove=null;
+            confirmedTab=null;
+        }
+        desktopApps=tvPoster()?desktopPrefs.decorate(this,catalog.entries()):Collections.emptyList();
+        if(!tvPoster() || !page.equals("home") || appsExpanded)dockMove=null;
         if ((page.equals("home") || page.equals("library")) && !page.equals(drawerPage)) {
             appsExpanded = false;
         }
@@ -1714,13 +1834,14 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 }
             }
             aerial.setFrameVisible(!retainBehindGames);
-            aerial.setPlaybackActive(video);
             if (retainBehindGames) deferWallpaperRelease();
             else cancelWallpaperRelease();
         } else {
             stopAerial();
         }
         preparePosterStyle();
+        // Evaluate the current layout, including restores and refreshes under an open drawer.
+        if (keepPlayer) aerial.setPlaybackActive(video && !wallpaperCoveredByDrawer());
         if(settingsHub!=null)settingsHub.saveOffset();
         handler.removeCallbacks(updateHubValues);
         homeOverview = null;
@@ -1767,6 +1888,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             else paintBackground(store.background());
             if (resumed) {
                 aerial = new AerialWallpaper(this,aerialPosition,wallpaper);
+                if (wallpaperCoveredByDrawer()) aerial.setPlaybackActive(false);
                 root.addView(aerial,new FrameLayout.LayoutParams(-1,-1));
             }
         } else if(!materialHome() && (nativeDock() || page.equals("home") || styledPosterPage())){
@@ -1797,7 +1919,10 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             root.addView(immersiveBackdrop, new FrameLayout.LayoutParams(-1, -1));
         }
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);int pad=dp(layout().horizontalInset);int verticalPad=dp(layout().verticalInset);body.setPadding(pad,verticalPad,pad,verticalPad);root.addView(body,new FrameLayout.LayoutParams(-1,-1));
-        if (posterStyle != null && settingsSurface() && !hubRoute()) {
+        editorScene=null;
+        wideEditor=wideSettings() && Arrays.asList("columns","controls","manage","edit","background","picture","gallery","choose").contains(basePage());
+        if(wideEditor)buildWideEditor();
+        if (!wideEditor && posterStyle != null && settingsSurface() && !hubRoute()) {
             AmbientControlGlass.Layer layer = "edit".equals(basePage()) || "manage".equals(basePage())
                     || "choose".equals(basePage()) ? AmbientControlGlass.Layer.CONTROL : AmbientControlGlass.Layer.SETTINGS;
             int radius = posterStyle.tokens.px(AmbientTokens.CARD_RADIUS);
@@ -1824,7 +1949,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                     safe.set(bars.left, bars.top, bars.right, bars.bottom);
                 }
             }
-            if (posterStyle != null && settingsSurface() && !hubRoute()) {
+            if (!wideEditor && posterStyle != null && settingsSurface() && !hubRoute()) {
                 int margin = posterStyle.tokens.px(AmbientTokens.SHEET_MARGIN);
                 safe.left += margin; safe.top += margin; safe.right += margin; safe.bottom += margin;
             }
@@ -1839,6 +1964,19 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         root.requestApplyInsets();
         if(materialHome()){
             renderMaterial();
+            if(startupRoutingComplete)root.post(this::checkStartupUpdate);
+            return;
+        }
+        if(showFamily){
+            FamilyDesktop view=new FamilyDesktop(this,posterStyle,familyMode,desktopApps,catalog.loaded(),catalog.error(),
+                    focusRows,tag->focus.put("family",tag),this::editFamilyMode,()->{
+                        familyMode.exit();
+                        switchFamilyMode();
+                    });
+            familyDesktop=view;
+            body.addView(view,new LinearLayout.LayoutParams(-1,-1));
+            rebuilding=false;
+            view.post(()->{if(familyDesktop==view)view.restore(focus.get("family"));});
             if(startupRoutingComplete)root.post(this::checkStartupUpdate);
             return;
         }
@@ -1869,18 +2007,30 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             return;
         }
         if(page.equals("settings_all")){renderSettings();return;}
+        if(editorScene!=null){buildWideRows();return;}
         if(basePage().equals("choose")){renderAppPicker(argument());restoreFocus();return;}
-        if(materialControls!=null){
+        if(wideEditor){
+            TextView back=button("‹  "+(page.equals("gallery")?"首页壁纸":"首页与应用"),this::onBackPressed);
+            back.setTag("button:‹ 返回");back.setFocusable(false);back.setBackground(null);
+            back.setTextColor(TvSettingsScene.WHITE);back.setPadding(0,0,0,0);
+            body.addView(back,-2,-2);
+            TextView heading=text(title(),26);heading.setTextColor(TvSettingsScene.WHITE);
+            heading.setTypeface(null,android.graphics.Typeface.BOLD);
+            body.addView(heading);
+        }else if(materialControls!=null){
             MaterialPopups.detailHeader(body,button("‹ 返回",this::onBackPressed),text(title(),24));
         }else{
             LinearLayout header=new LinearLayout(this);header.addView(button("‹ 返回",this::onBackPressed));TextView title=text(title(),compact()?20:24);title.setPadding(dp(12),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,-1,1));body.addView(header);
         }
-        if(materialControls==null && !page.equals("settings")){TextView trail=text("设置 / "+title(),12);trail.setTextColor(styledPosterPage()?posterStyle.palette.textSecondary:0xFF9EB3CE);controlLabel(trail,true);trail.setPadding(dp(4),dp(8),0,0);body.addView(trail);}
+        if(!wideEditor && materialControls==null && !page.equals("settings")){TextView trail=text("设置 / "+title(),12);trail.setTextColor(styledPosterPage()?posterStyle.palette.textSecondary:0xFF9EB3CE);controlLabel(trail,true);trail.setPadding(dp(4),dp(8),0,0);body.addView(trail);}
         ScrollView scroller=new ScrollView(this);LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);rows.setPadding(0,dp(14),0,dp(12));scroller.addView(rows);body.addView(scroller,new LinearLayout.LayoutParams(-1,0,1));
+        if(wideEditor)scroller.setVerticalScrollBarEnabled(false);
         String scrollKey = "detailScroll:" + page;
         int savedPosition = settingsState.getInt(scrollKey, 0);
         scroller.setOnScrollChangeListener((v, x, y, oldX, oldY) -> settingsState.putInt(scrollKey, y));
         switch(basePage()){
+            case "columns":columnEditor(rows);break;
+            case "controls":controlEditor(rows);break;
             case "flippet":petSettings(rows);break;
             case "connections":row(rows,"无线网络","连接与管理 Wi-Fi",()->system(Settings.ACTION_WIFI_SETTINGS));row(rows,"蓝牙与手柄","配对遥控器、手柄和音箱",()->system(Settings.ACTION_BLUETOOTH_SETTINGS));row(rows,"存储空间","查看剩余容量与外接存储",()->system(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));break;
             case "appearance":
@@ -1892,7 +2042,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             case "picture":preview(rows,argument());break;
             case "manage":manage(rows);break;
             case "edit":edit(rows,argument());break;
-            
+    
             case "device":row(rows,"播放声音输出","手机 · 电视 · 蓝牙",()->go("audio_output"));row(rows,"声音与快捷控制","音量、静音、无线网络",()->go("quick"));row(rows,"显示与连接","画面、亮度与外接屏",()->go("display"));row(rows,"遥控器检查","查看按键与操作说明",()->go("remote"));break;
             case "quick":quick(rows);break;
             case "audio_output":audioOutput(rows);break;
@@ -1921,6 +2071,14 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 break;
             case "more":row(rows,"默认桌面","查看或更改默认桌面",this::chooseDefaultHome);row(rows,"关于悦伴",versionLabel(),()->go("about"));break;
             case "about":note(rows,aboutText(versionLabel(), ""));updateSetting(rows);supportSetting(rows);break;
+        }
+        if(wideEditor)for(int i=0;i<rows.getChildCount();i++){
+            View v=rows.getChildAt(i);
+            if(v instanceof TextView && v.isFocusable()){
+                TextView t=(TextView)v;
+                t.setText(t.getText().toString().split("\n")[0]);gridButton(t);
+                if(page.equals("controls"))focusRows.add(Collections.singletonList(v));
+            }
         }
         restoreFocus();
         if (savedPosition > 0) scroller.post(() -> scroller.scrollTo(0, savedPosition));
@@ -2025,6 +2183,9 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         return sheet;
     }
     private void showFeatures(){
+        showFeatures(null);
+    }
+    void showFeatures(Runnable onDiscoveryEnabled){
         if(functionSheet!=null)return;
         LinearLayout body=sheetBody();
         SettingsUi.padDialogBody(body);
@@ -2060,6 +2221,10 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 runtime.setMode(f,next);
                 if(f==Feature.WEATHER && next==Mode.OFF)weather.cancelSearch();
                 updateFeatureRow(row,f,runtime.mode(f));
+                if(onDiscoveryEnabled!=null && f==Feature.STREAM_DISCOVERY && next==Mode.ON_DEMAND){
+                    sheet.dismiss();
+                    onDiscoveryEnabled.run();
+                }
             });
             SettingsUi.addDialogRow(body,row);
         }
@@ -2074,7 +2239,12 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             });
             SettingsUi.addDialogRow(body,row);
         }
-        sheet.setOnShowListener(d->body.getChildAt(0).requestFocusFromTouch());
+        TvSettingsPopup.fitRows(this,body);
+        sheet.setOnShowListener(d->{
+            View first=onDiscoveryEnabled==null?body.getChildAt(0)
+                    :body.findViewWithTag("feature:"+Feature.STREAM_DISCOVERY.key);
+            first.requestFocusFromTouch();
+        });
         sheet.show();
     }
 
@@ -2082,7 +2252,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         TextView row=new TextView(this);
         row.setTag("feature:"+key);
         row.setFocusable(true);
-        SettingsUi.button(row);
+        if(TvSettingsPopup.enabled(this))TvSettingsPopup.feature(this,row);
+        else SettingsUi.button(row);
         if(materialPalette!=null)MaterialPopups.item(row,materialPalette);
         return row;
     }
@@ -2150,7 +2321,11 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         AlertDialog sheet=functionDialog("遥控按键检查",body);
         pair.setOnClickListener(v->openPhonePairing());
         status.setFocusable(true);
-        sheet.setOnShowListener(d->status.requestFocus());
+        if(TvSettingsPopup.enabled(this)){
+            status.setFocusableInTouchMode(true);
+            status.setFocusedByDefault(true);
+            sheet.setOnShowListener(d->status.requestFocusFromTouch());
+        }else sheet.setOnShowListener(d->status.requestFocus());
         sheet.setOnKeyListener((d,code,event)->{
             if(RemoteKeys.normalize(code,false)==KeyEvent.KEYCODE_DPAD_CENTER &&
                     event.getAction()==KeyEvent.ACTION_DOWN && event.isLongPress() && devices.getChildCount()>0)
@@ -2186,6 +2361,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if(!UpdateCenter.ready)UpdateCenter.check(this,null);
             // Hide inactive controls before the dialog measures its initial height.
             content.start();
+            TvSettingsPopup.fitRows(this,body);
             AlertDialog sheet=functionDialog("版本与更新",body);
             updateSheet=content;
             sheet.setOnShowListener(ignored -> content.focusOnOpen(sheet));
@@ -2315,7 +2491,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             remoteAccessibilitySetting(rows);
             if (Build.VERSION.SDK_INT >= 30)
                 setting(rows,"wireless-pairing","无线调试配对","在遥控手机输入主机配对码，悦伴和 HDMI 共用配对",()->HongguoDisplay.showWirelessPairing(this));
-            setting(rows,"physical-remote","遥控器按键映射","查看或绑定实体按键",this::openRemoteMapping);
+            setting(rows,"physical-remote","实体遥控器","检测按键，按需自定义",this::openRemoteMapping);
             setting(rows,"remote-test","遥控按键检查","查看收到的按键与操作说明",()->go("remote"));
             break;
         case 4:petSettings(rows);break;
@@ -2435,7 +2611,11 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             slider.setProgressTintList(tint);
             slider.setThumbTintList(tint);
         }
-        GlassMenu.centerPicker(this, window);
+        if(TvSettingsPopup.enabled(this)){
+            TvSettingsPopup.volume(this,window,box,caption,value,mute,play,slider);
+            TvSettingsPopup.initial(dialog,slider.isEnabled()?slider:play);
+            RemoteInput.install(window);
+        }else GlassMenu.centerPicker(this, window);
         if(materialPalette!=null){
             MaterialPopups.window(window,materialPalette);
             MaterialPopups.content(volumeScroll,materialPalette);
@@ -2489,7 +2669,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     private String basePage(){int i=page.indexOf(':');return i<0?page:page.substring(0,i);}
     private String argument(){int i=page.indexOf(':');return i<0?"":page.substring(i+1);}
-    private String title(){switch(basePage()){case "flippet":return "桌面宠物";case "connections":return "网络、蓝牙与存储";case "settings":return "设置";case "appearance":return "外观与首页";case "background":return page.equals("background:hub")?"首页壁纸":"首页背景";case "gallery":return "我的背景图片";case "picture":return "背景预览";case "manage":return "常用应用";case "edit":return "整理应用";case "choose":return "选择应用";case "device":return "设备与声音";case "split":return "左右分屏";case "audio_output":return "播放声音输出";case "quick":return "声音与快捷控制";case "display":return "显示与连接";case "remote":return "遥控器检查";case "more":return "更多设置";default:return "关于悦伴";}}
+    private String title(){switch(basePage()){case "columns":return "首页栏目";case "controls":return "编辑快捷控制";case "flippet":return "桌面宠物";case "connections":return "网络、蓝牙与存储";case "settings":return "设置";case "appearance":return "外观与首页";case "background":return page.equals("background:hub")?"首页壁纸":"首页背景";case "gallery":return "我的背景图片";case "picture":return "背景预览";case "manage":return "常用应用";case "edit":return "整理应用";case "choose":return "选择应用";case "device":return "设备与声音";case "split":return "左右分屏";case "audio_output":return "播放声音输出";case "quick":return "声音与快捷控制";case "display":return "显示与连接";case "remote":return "遥控器检查";case "more":return "更多设置";default:return "关于悦伴";}}
     private void restoreFocus(){final FrameLayout frame=root;root.post(()->{
         if(root!=frame)return;
         if(posterStyle==null && appsExpanded && drawerScroll!=null && drawerAnchor!=null && frame.isInTouchMode()){
@@ -2503,7 +2683,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             chosen = sheet.findViewWithTag(previousTag);
             if (chosen == null && posterStyle != null && previousTag.startsWith("apps:all:")) {
                 if (drawerAnchor != null) chosen = sheet.findViewWithTag(drawerAnchor);
-                List<String> visible = drawerIds();
+                List<String> visible = drawerCards();
                 if (chosen == null && !visible.isEmpty()) chosen = sheet.findViewWithTag("apps:all:" + visible.get(0));
             }
             if (chosen == null) chosen = sheet.findViewWithTag("apps:customize");
@@ -2513,6 +2693,10 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if(posterStyle!=null)chosen=gameSection.posterAnchor(root);
             if(chosen==null)chosen=root.findViewWithTag("game:card:"+gameSection.library.selected().id);
         }
+        if(chosen==null && page.equals("controls") && !desktopPrefs.controls().isEmpty())chosen=root.findViewWithTag("row:"+desktopPrefs.controls().get(0).label);
+        if(chosen==null && page.equals("columns") && !navigationPreferences().pages().isEmpty())chosen=root.findViewWithTag("column:"+navigationPreferences().pages().get(0));
+        if(chosen==null && wideEditor && page.equals("gallery"))chosen=root.findViewWithTag("row:使用内置背景");
+        if(chosen==null && page.equals("manage:pins"))chosen=root.findViewWithTag("row:添加应用");
         if (chosen == null && page.equals("background:hub")) chosen = root.findViewWithTag("row:固定图片");
         if(chosen==null&&page.equals("settings"))chosen=root.findViewWithTag("settings:quick:interface-style");
         if (chosen == null && page.equals("home")) {
@@ -2520,12 +2704,17 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 LinearLayout shortcuts = root.findViewWithTag("home:shortcuts");
                 if (shortcuts != null && shortcuts.getChildCount() > 0) {
                     LinearLayout firstRow = (LinearLayout) shortcuts.getChildAt(0);
-                    chosen = firstRow.getChildAt(0);
+                    if(tvPoster()){
+                        for(int i=0;i<firstRow.getChildCount();i++){
+                            View tile=firstRow.getChildAt(i);
+                            if(tile.isFocusable()){chosen=tile;break;}
+                        }
+                    }else chosen = firstRow.getChildAt(0);
                 }
             }
         }
         if(chosen==null&&page.equals("library")){java.util.List<String> pinned=available(store.pins());if(!pinned.isEmpty())chosen=root.findViewWithTag("apps:pin:"+pinned.get(0));}
-        if(chosen==null)chosen=root.findViewWithTag("nav:"+navigationSelection());
+        if(chosen==null)chosen=currentTopTab();
         if(chosen==null){ArrayList<View> items=root.getFocusables(View.FOCUS_FORWARD);if(!items.isEmpty())chosen=items.get(0);}
         rebuilding=false;
         if(chosen!=null){
@@ -2548,6 +2737,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private final java.util.Map<String,String> lastChannelItem = new java.util.HashMap<>();
     private boolean contentItem(View view) {
         String tag=String.valueOf(view.getTag());
+        if(tvFocusColumn() && (tag.equals("apps:open") || tag.startsWith("pcstream:stream-")))return true;
         return tag.startsWith("game:card:") || tag.startsWith("classic:poster:card:")
                 || tag.startsWith("media:card:") || tag.startsWith("apps:pin:")
                 || tag.startsWith("library:all:");
@@ -2576,6 +2766,19 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         View current=getCurrentFocus();
         java.util.List<View> tabs = focusRows.get(0);
         int index = tabs.indexOf(current);
+        if(tvFocusColumn() && "pcstream".equals(page) && key==KeyEvent.KEYCODE_DPAD_UP && index<0){
+            // A device without working discovery can have entire disabled rows.
+            for(int row=1;row<focusRows.size();row++){
+                for(View item:focusRows.get(row)){
+                    if(!item.isShown() || !item.isEnabled() || !item.isFocusable())continue;
+                    if(focusRows.get(row).contains(current)){
+                        View top=currentTopTab();
+                        return top!=null && top.requestFocusFromTouch();
+                    }
+                    return false;
+                }
+            }
+        }
         if (posterStyle!=null && page.equals("games") && !appsExpanded && current!=null) {
             boolean gameTab=index>=0 && "nav:games".equals(current.getTag());
             String previous=gameToolbarReturn;
@@ -2589,7 +2792,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                         && target.isEnabled() && target.requestFocus()) return true;
             }
         }
-        if (posterStyle!=null && posterStyle.channelVisible() && !appsExpanded) {
+        if (posterStyle!=null && (posterStyle.channelVisible() || tvFocusColumn()) && !appsExpanded) {
             if (current!=null && contentItem(current))
                 lastChannelItem.put(page,String.valueOf(current.getTag()));
             if (index>=0 && key==KeyEvent.KEYCODE_DPAD_DOWN && enterChannel()) return true;
@@ -2599,7 +2802,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if (next >= 0 && next < tabs.size()) tabs.get(next).requestFocusFromTouch();
             return true;
         }
-        if(key==KeyEvent.KEYCODE_DPAD_UP&&focusRows.get(1).contains(current)){navigationReturn.put(page,String.valueOf(current.getTag()));View selected=root.findViewWithTag("nav:"+navigationSelection());if(selected!=null){selected.requestFocus();return true;}}
+        if(key==KeyEvent.KEYCODE_DPAD_UP&&focusRows.get(1).contains(current)){navigationReturn.put(page,String.valueOf(current.getTag()));View selected=currentTopTab();if(selected!=null){selected.requestFocus();return true;}}
         if(key==KeyEvent.KEYCODE_DPAD_DOWN&&focusRows.get(0).contains(current)){if(page.equals("games") && ConsoleGameCenter.landscape(this) && gameSection!=null && gameSection.focusSelectedCard())return true;View target=root.findViewWithTag(navigationReturn.getOrDefault(page,""));if(target==null||!target.isShown()||!target.isFocusable())target=focusRows.get(1).isEmpty()?null:focusRows.get(1).get(0);if(target!=null){target.requestFocus();return true;}}
         return false;
     }
@@ -2651,11 +2854,12 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private void chooseStyle() {
-        dialog().setTitle("界面风格").setSingleChoiceItems(AppleTvStyle.NAMES,
-                AppleTvStyle.selected(this), (dialog,index)->{
+        dialog().setTitle("界面风格").setSingleChoiceItems(AppleTvStyle.names(),
+                AppleTvStyle.position(AppleTvStyle.selected(this)), (dialog,row)->{
                     dialog.dismiss();
-                    if(AppleTvStyle.selected(this)==index)return;
-                    AppleTvStyle.choose(this,index);
+                    int style=AppleTvStyle.styleAt(row);
+                    if(AppleTvStyle.selected(this)==style)return;
+                    AppleTvStyle.choose(this,style);
                     render();
                 }).setNegativeButton("取消", null).show();
     }
@@ -2698,7 +2902,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             brand.setSingleLine(true);
             brand.setIncludeFontPadding(false);
             // Anchor the wordmark to the body inset regardless of the page's bar padding.
-            int brandLeft = hdmiBrowseLayout() ? 0 : dp(12) - bar.getPaddingLeft();
+            int brandLeft = hdmiBrowseLayout() && !tvPoster() ? 0 : dp(12) - bar.getPaddingLeft();
             brand.setPadding(brandLeft, 0, dp(16) - brandLeft, 0);
             if (hasChannelBar()) {
                 AmbientStyle style = posterStyle;
@@ -2706,14 +2910,30 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             }
             bar.addView(brand);
         }
-        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout tabs=new LinearLayout(this);tabs.setGravity(Gravity.CENTER_VERTICAL);
         NavigationPreferences prefs=navigationPreferences();
-        for(String id:prefs.pages()){
-            View tab=navigationItem(id,prefs.displayName(id),false);
-            tabs.addView(tab,new LinearLayout.LayoutParams(dp((id.equals("catalog")||id.equals("classic"))?(portrait?96:120):(portrait?56:72)),dp(48)));nav.add(tab);
+        List<String> pages=prefs.pages();
+        if(tvPoster() && pages.size()==1 && "home".equals(pages.get(0))){
+            bar.addView(new Space(this),new LinearLayout.LayoutParams(0,0,1));
+        }else{
+            HorizontalScrollView scroll=new HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout tabs=new LinearLayout(this);tabs.setGravity(Gravity.CENTER_VERTICAL);
+            for(String id:pages){
+                View tab=navigationItem(id,prefs.displayName(id),false);
+                tabs.addView(tab,new LinearLayout.LayoutParams(dp((id.equals("catalog")||id.equals("classic"))?(portrait?96:120):(portrait?56:72)),dp(48)));nav.add(tab);
+            }
+            scroll.addView(tabs,new FrameLayout.LayoutParams(-2,-1));
+            bar.addView(scroll,new LinearLayout.LayoutParams(0,dp(54),1));
         }
-        scroll.addView(tabs,new FrameLayout.LayoutParams(-2,-1));bar.addView(scroll,new LinearLayout.LayoutParams(0,dp(54),1));
+        if(tvPoster() && enabledInfo(TrafficIndicator.KEY)){
+            int color=cartridge?0xff514137:styledPosterPage()?posterStyle.browseInk():0xFFF2F5FA;
+            TrafficIndicator indicator=trafficIndicator(color);
+            if(hasChannelBar()){
+                AmbientStyle style=posterStyle;
+                style.bindChannel(active->indicator.tint(active?style.headerInk():color));
+            }
+            bar.addView(indicator,new LinearLayout.LayoutParams(dp(portrait || layout().contentWidth<560?TrafficIndicator.COMPACT_WIDTH:TrafficIndicator.WIDTH),dp(44)));
+        }
 
         if (!portrait && !page.equals("home")) {
             TextClock clock=dockClock();
@@ -2749,6 +2969,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         focusRows.add(nav);
     }
     private void chooseNavigation(){
+        if(tvPoster() && page.equals("columns"))return;
         NavigationPreferences prefs=navigationPreferences();
         java.util.List<String> ids=prefs.pages();java.util.List<String> labels=new ArrayList<>();
         for(int i=0;i<ids.size();i++)labels.add((i+1)+". "+prefs.displayName(ids.get(i))+(ids.get(i).equals(prefs.startup())?" · 启动页":""));
@@ -2775,7 +2996,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             String action=actions.get(i);
             if(action.equals("修改名称")){renameNavigation(id,prefs);return;}
             if(action.equals("设为启动页"))prefs.startup(id);else if(action.equals("向前移动"))prefs.move(id,-1);else if(action.equals("向后移动"))prefs.move(id,1);else prefs.remove(id);
-            history.clear();reopenNavigationAfterEdit();
+            if(!page.equals("columns"))history.clear();reopenNavigationAfterEdit();
         }).setNegativeButton("返回",(d,i)->chooseNavigation()).show();
     }
     private void renameNavigation(String id, NavigationPreferences prefs) {
@@ -2791,6 +3012,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private void reopenNavigationAfterEdit() {
+        if(tvPoster() && page.equals("columns")){render();return;}
         // The poster hub displays the live page count even while the list is open.
         if (settingsHub != null || (!page.equals("settings") && !page.equals("settings_all"))) refreshSettingsValues();
         chooseNavigation();
@@ -2800,16 +3022,35 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
                 && (root.getWidth() > root.getHeight() || DeviceCapabilities.settingsMirror(this) != null);
     }
 
+    // The menu key opens the overlay without replacing the active column.
+    // Keep the top-right settings button and the drawer on their existing routes.
+    boolean tvFocusColumn(){
+        return tvPoster() && !appsExpanded
+                && ("games".equals(page) || "library".equals(page) || "pcstream".equals(page));
+    }
+    private boolean quickMenuAvailable(){
+        return quickPanelHome() || (tvFocusColumn() && layout().width>layout().height);
+    }
     private void reopenQuick(String target){
         String origin=page;
         root.post(()->{
             if(resumed && !isFinishing() && !isDestroyed() && page.equals(origin)
-                    && (posterStyle!=null || materialDesktop()!=null) && quickPanelHome())showQuickPanel(target);
+                    && (posterStyle!=null || materialDesktop()!=null) && quickMenuAvailable())showQuickPanel(target);
         });
     }
+    private void showQuickAbout() {
+        SettingsUi.quickDialog(this,false,posterStyle)
+                .setTitle("关于悦伴").setMessage(aboutText(versionLabel(), "悦伴手机版 · "))
+                .setNeutralButton("支持悦伴", (d,w) -> openSupport())
+                .setNegativeButton("检查更新", (d,w) -> openUpdates(true))
+                .setPositiveButton("关闭",null).show();
+    }
+
     private void showQuickPanel() { showQuickPanel(null); }
     private Dialog materialQuick;
     private void showQuickPanel(String target) {
+        if(tvPoster()){showTvQuickPanel(target);return;}
+
         CoverTv tv=projected;
         if(tv!=null && (!tv.isShowing() || !tv.getDisplay().isValid() || tv.quickRoot()!=null))return;
         MaterialStyle material=materialPalette;
@@ -2906,11 +3147,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             };
             startActivityForResult(AmbientControlGlass.child(this,new Intent().setClassName(this, "local.yueban.independent.SupportActivity")), QUICK_SUPPORT);
         });
-        quickTile(row, "关于悦伴", false, android.R.drawable.ic_menu_info_details, dialog, () -> SettingsUi.quickDialog(this,false,posterStyle)
-                .setTitle("关于悦伴").setMessage(aboutText(versionLabel(), "悦伴手机版 · "))
-                .setNeutralButton("支持悦伴", (d,w) -> openSupport())
-                .setNegativeButton("检查更新", (d,w) -> openUpdates(true))
-                .setPositiveButton("关闭",null).show());
+        quickTile(row, "关于悦伴", false, android.R.drawable.ic_menu_info_details, dialog, this::showQuickAbout);
         dialog.setContentView(panel);
         android.view.Window window = dialog.getWindow();
         RemoteInput.install(window);
@@ -3163,8 +3400,21 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             item.setBackground(new android.graphics.drawable.InsetDrawable(states,side,dp(4),side,dp(4)));
         }else item.setBackground(states);
         final TextView textLabel;final ImageView symbol;
-        if(icon){textLabel=null;symbol=new ImageView(this);symbol.setImageDrawable(new NavigationSymbol(dest.equals("home")));symbol.setColorFilter(colored?idle:cartridge?idle:0xFFCBD5E5);item.addView(symbol,new LinearLayout.LayoutParams(dp(23),dp(27)));}else{symbol=null;textLabel=text(label,16);textLabel.setSingleLine(true);textLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);textLabel.setGravity(Gravity.CENTER);textLabel.setTextColor(colored&&selected?style.palette.textPrimary:selected?accent:idle);textLabel.setTypeface(Typeface.DEFAULT,selected?Typeface.BOLD:Typeface.NORMAL);item.addView(textLabel,new LinearLayout.LayoutParams(-1,dp(31)));}
-        View marker=new View(this);marker.setBackground(shape(colored?style.palette.selectedIndicator:cartridge?accent:0xFFE4EDFF));marker.setVisibility(selected?View.VISIBLE:View.INVISIBLE);LinearLayout.LayoutParams ml=new LinearLayout.LayoutParams(dp(16),dp(2));ml.topMargin=dp(3);item.addView(marker,ml);
+        if(tvPoster() && icon){
+            textLabel=null;
+            symbol=new ImageView(this);
+            PosterTvSymbol glyph=new PosterTvSymbol(dest.equals("home"));
+            symbol.setImageDrawable(glyph);
+            symbol.setColorFilter(colored||cartridge?idle:0xFFCBD5E5);
+            item.addView(symbol,new LinearLayout.LayoutParams(dp(26),dp(24)));
+            // The root may still be unmeasured while the first navigation row is built.
+            if("settings".equals(dest))item.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                boolean quick=quickPanelHome();
+                glyph.setQuick(quick);
+                v.setContentDescription(quick?"快捷控制":label+(selected?"，当前栏目":""));
+            });
+        }else if(icon){textLabel=null;symbol=new ImageView(this);symbol.setImageDrawable(new NavigationSymbol(dest.equals("home")));symbol.setColorFilter(colored?idle:cartridge?idle:0xFFCBD5E5);item.addView(symbol,new LinearLayout.LayoutParams(dp(23),dp(27)));}else{symbol=null;textLabel=text(label,16);textLabel.setSingleLine(true);textLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);textLabel.setGravity(Gravity.CENTER);textLabel.setTextColor(colored&&selected?style.palette.textPrimary:selected?accent:idle);textLabel.setTypeface(Typeface.DEFAULT,selected?Typeface.BOLD:Typeface.NORMAL);item.addView(textLabel,new LinearLayout.LayoutParams(-1,dp(31)));}
+        View marker=new View(this);marker.setBackground(shape(colored?style.palette.selectedIndicator:cartridge?accent:0xFFE4EDFF));marker.setVisibility(selected?View.VISIBLE:View.INVISIBLE);LinearLayout.LayoutParams ml=new LinearLayout.LayoutParams(dp(16),dp(2));ml.topMargin=dp(3);if(!tvPoster() || !icon || selected)item.addView(marker,ml);
         if (hasChannelBar()) {
             style.bindChannel(active -> {
                 int color = selected || item.hasFocus() ? style.palette.textPrimary : active ? style.headerInk() : idle;
@@ -3180,7 +3430,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             }
             if (dest.equals("settings")) {
                 focus.put(page, "nav:settings");
-                if (!phoneSettingsMode() && (quickPanelHome() || ScreenRoute.cover(this))) showQuickPanel();
+                if ((tvPoster() || !phoneSettingsMode()) && (quickPanelHome() || ScreenRoute.cover(this))) showQuickPanel();
                 else go("settings");
                 return;
             }
@@ -3316,6 +3566,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private static final String[] INFO_LABELS = {"分时问候","时间","日期和星期","农历","天气","剩余运存","剩余存储"};
     private android.content.SharedPreferences info() { return getSharedPreferences("overview_info", MODE_PRIVATE); }
     boolean enabledInfo(String key) {
+        if(tvPoster())return HomeOverview.tvEnabled(info(),key);
         return HomeOverview.enabled(info(), key);
     }
 
@@ -3423,6 +3674,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private void posterApplications() {
+        if(tvPoster()){tvPosterApplications();return;}
+
         topNavigation();
         TextView heading = posterStyle.channelVisible() ? posterStyle.components.channelTitle("应用")
                 : posterStyle.components.text("应用", AmbientTokens.SECTION, AmbientTokens.TITLE_WEIGHT, posterStyle.browseInk());
@@ -3480,6 +3733,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private static final int OVERVIEW_SHORTCUT_COUNT = 6;
 
     private void addAppDock() {
+        if(tvPoster()){addTvAppDock();return;}
+
         boolean overview = page.equals("home");
         java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>(available(store.pins()));
         if (overview) ids.addAll(available(store.recent()));
@@ -3616,6 +3871,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
 
     // Draw the original artwork at the card size, stretching only the two edge bands.
     private android.graphics.drawable.Drawable coverBanner(AppCatalog.Entry app) {
+        if(tvPoster())return tvCoverBanner(app);
+
         android.graphics.drawable.Drawable art = app.banner != null ? app.banner : app.cardIcon;
         if (art == null || art.getIntrinsicWidth() > art.getIntrinsicHeight() * 1.25f) return art;
         return new android.graphics.drawable.Drawable() {
@@ -3678,6 +3935,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private LinearLayout dockIcon(String label,android.graphics.drawable.Drawable artwork,android.graphics.drawable.Drawable banner,String tag){
+        if(tvPoster())return tvDockIcon(label,artwork,banner,tag);
+
         boolean channelTile = posterStyle != null && posterStyle.channelVisible() && page.equals("library")
                 && (tag.startsWith("apps:pin:") || tag.startsWith("library:all:"));
         boolean midnightShortcut = tag.startsWith("apps:pin:") && midnightHomeDock();
@@ -3843,15 +4102,39 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private boolean refreshGlass;
     private String drawerPage="library";
     private String appsReturn="apps:open";
+    private List<List<View>> overviewRows;
+    private int overviewFocusability, overviewAccessibility;
+
+    private boolean wallpaperCoveredByDrawer() {
+        return appsExpanded && "home".equals(page) && page.equals(drawerPage) && immersiveApps();
+    }
+
     private void expandApps(String sourceTag){
+        boolean overlay = !appsExpanded && !rebuilding && dockMove==null
+                && "home".equals(page) && "home".equals(renderedPosterPage) && tvPoster()
+                && immersiveApps() && homeOverview!=null && body.getParent()==root
+                && renderedStyle==AppleTvStyle.selected(this);
         drawerPage=page;
         appsReturn=sourceTag;
         confirmedTab=null;
         appsExpanded=true;
         refreshGlass=immersiveApps();
-        java.util.List<String> ids=drawerIds();
+        java.util.List<String> ids=drawerCards();
         focus.put(drawerPage,ids.isEmpty()?"apps:customize":"apps:all:"+ids.get(0));
-        render();
+        if (!overlay) { render(); return; }
+
+        // Retain only this attached overview. Always build a fresh sheet and wallpaper sample.
+        rebuilding=true;
+        overviewRows=new ArrayList<>(focusRows);
+        overviewFocusability=body.getDescendantFocusability();
+        overviewAccessibility=body.getImportantForAccessibility();
+        if (flipPet!=null) flipPet.beforeRender(true);
+        // Keep the last frame on the attached texture, including during the closing animation.
+        if (aerial!=null) aerial.setPlaybackActive(false);
+        prepareWallpaperSample();
+        buildingDrawer=true;
+        try { appsDrawer(); } finally { buildingDrawer=false; }
+        restoreFocus();
     }
     private void collapseApps(){
         View sheet=root.findViewWithTag("drawer:sheet");
@@ -3875,11 +4158,33 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     private void finishCollapseApps(){
         drawerScroll=null;drawerScrollY=0;drawerAnchor=null;drawerPositionReady=false;appsExpanded=false;
-        focus.put(drawerPage,appsReturn);render();}
+        focus.put(drawerPage,appsReturn);
+        View sheet=overviewRows==null ? null : root.findViewWithTag("drawer:sheet");
+        View layer=sheet!=null && sheet.getParent() instanceof View ? (View)sheet.getParent() : null;
+        if (layer==null || layer.getParent()!=root || !"home".equals(page)
+                || renderedStyle!=AppleTvStyle.selected(this)) {
+            render();
+            return;
+        }
+        rebuilding=true;
+        drawerBindings=null;
+        focusRows.clear();
+        focusRows.addAll(overviewRows);
+        overviewRows=null;
+        root.removeView(layer);
+        if (resumed && aerial!=null && aerial.getParent()==root && videoHome())
+            aerial.setPlaybackActive(true);
+        body.setDescendantFocusability(overviewFocusability);
+        body.setImportantForAccessibility(overviewAccessibility);
+        restoreFocus();
+        if (flipPet!=null) flipPet.attach(root,resumed);
+    }
     private TextView appsSpotlight;
     private String appsSpotlightName="选择你的应用";
     private int appsDockScroll;
     private java.util.List<String> drawerIds() {
+        if(tvPoster())return tvDrawerIds();
+
         java.util.Set<String> selected = getSharedPreferences("cover_drawer", MODE_PRIVATE).getStringSet("packages", null);
         java.util.List<String> ids = new ArrayList<>();
         for (AppCatalog.Entry app : catalog.entries()) {
@@ -3889,6 +4194,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private void editDrawerApps() {
+        if(tvPoster()){editTvDrawerApps();return;}
+
         java.util.List<AppCatalog.Entry> entries = new ArrayList<>(catalog.entries());
         android.content.SharedPreferences prefs = getSharedPreferences("cover_drawer", MODE_PRIVATE);
         java.util.Set<String> saved = prefs.getStringSet("packages", null);
@@ -3943,6 +4250,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         return Math.max(1,Math.round(value*Math.min(r.availableWidthPx/1920f,r.availableHeightPx/1080f)));
     }
     private void appsDrawer(){
+        if(tvPoster()){tvAppsDrawer();return;}
+
         final boolean full=immersiveApps();
         body.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);focusRows.clear();
         FrameLayout layer = root;
@@ -4052,11 +4361,50 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             for(int col=0;col<cols;col++){int index=start+col;View tile=index<ids.size()?appleTile(ids.get(index),prefix+ids.get(index)):new View(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,AppleTvStyle.enabled(this) && (prefix.equals("apps:all:") || prefix.equals("library:all:")) ? -2 : dp(cover?(AppleTvStyle.enabled(this)?86:112):tv?146:narrow()?118:126),1);lp.setMargins(mx,my,mx,my);line.addView(tile,lp);if(index<ids.size())row.add(tile);}content.addView(line);focusRows.add(row);
         }
     }
+    // Only project folders at the two presentation boundaries. Games, visibility
+    // filters, pins and the six overview slots must keep real component IDs.
+    private List<String> drawerCards(){
+        List<String> ids=drawerIds();
+        return tvPoster()?folders.cards(ids):ids;
+    }
+    private DrawerTools drawerTools(){
+        return new DrawerTools(this,posterStyle,folders,this::tvDrawerIds,this::find,this::launch,
+                id->go("edit:"+id),this::refreshDrawerCards);
+    }
+    private void refreshDrawerCards(String anchor){
+        if(!anchor.isEmpty()){
+            String card=folders.card(anchor);
+            if(appsExpanded)focus.put(drawerPage,"apps:all:"+card);
+            else if("library".equals(page) || "library".equals(history.peek()))
+                focus.put("library","library:all:"+card);
+        }
+        render();
+    }
+    private View folderCard(String name,String tag){
+        List<String> ids=folders.members(name,tvDrawerIds());
+        List<AppCatalog.Entry> members=new ArrayList<>();
+        for(String id:ids){
+            AppCatalog.Entry app=find(id);
+            if(app!=null)members.add(app);
+            if(members.size()==3)break;
+        }
+        DrawerArtwork art=new DrawerArtwork(posterStyle.palette,members);
+        LinearLayout card=dockIcon(name+" · "+ids.size(),art,art,tag);
+        card.setContentDescription("文件夹 "+name+"，"+ids.size()+" 个应用");
+        card.setOnClickListener(v->drawerTools().open(name));
+        bindTvEditor(card,v->{drawerTools().manage(name);return true;});
+        return card;
+    }
     private View appleTile(String id,String tag){
+        boolean organized=tvPoster() && (tag.startsWith("apps:all:") || tag.startsWith("library:all:")) && folders.enabled();
+        if(organized && id.startsWith(DrawerFolders.PREFIX))
+            return folderCard(id.substring(DrawerFolders.PREFIX.length()),tag);
         boolean cover=ScreenRoute.cover(this),tv=!cover&&tag.startsWith("apps:all:")&&TvHomeStyle.enabled(this);AppCatalog.Entry app=find(id);if (AppleTvStyle.enabled(this) && (cover || tag.startsWith("apps:all:") || tag.startsWith("library:all:"))) {
-            LinearLayout card = dockIcon(app.title,app.icon,coverBanner(app),tag);
+            android.graphics.drawable.Drawable banner=coverBanner(app);
+            LinearLayout card = dockIcon(app.title,app.icon,banner,tag);
             card.setOnClickListener(v->launch(id));
-            card.setOnLongClickListener(v->{go("edit:"+id);return true;});
+            if(tvPoster())bindTvEditor(card,v->{go("edit:"+id);return true;});
+            else card.setOnLongClickListener(v->{go("edit:"+id);return true;});
             View.OnFocusChangeListener previous = card.getOnFocusChangeListener();
             card.setOnFocusChangeListener((v,on)->{
                 if (previous != null) previous.onFocusChange(v,on);
@@ -4091,12 +4439,14 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         TextView label=text(app==null?"应用已卸载":app.title,18);label.setGravity(Gravity.CENTER);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setPadding(0,dp(10),0,0);tile.addView(label,new LinearLayout.LayoutParams(-1,-2));
         tile.setContentDescription(app==null?"应用已卸载":app.title);tile.setOnClickListener(v->launch(id));tile.setOnLongClickListener(v->{go("edit:"+id);return true;});return tile;
     }
-    private AppCatalog.Entry find(String id){for(AppCatalog.Entry app:catalog.entries())if(app.id().equals(id))return app;return null;}
+    private AppCatalog.Entry find(String id){for(AppCatalog.Entry app:tvPoster()?desktopApps:catalog.entries())if(app.id().equals(id))return app;return null;}
     private String label(String id){if(id.isEmpty())return "未设置";AppCatalog.Entry app=find(id);return app==null?"应用已卸载":app.title;}
-    private void manage(LinearLayout rows){note(rows,"应用页长按图标也可整理。移除常用入口不会卸载应用。");row(rows,"添加应用","从已安装应用中选择",()->go("choose:add"));for(String id:store.pins())row(rows,label(id),"调整位置、更换或移除",()->go("edit:"+id));}
+    private void manage(LinearLayout rows){
+        if(tvPoster()){tvManage(rows);return;}
+        note(rows,"应用页长按图标也可整理。移除常用入口不会卸载应用。");row(rows,"添加应用","从已安装应用中选择",()->go("choose:add"));for(String id:store.pins())row(rows,label(id),"调整位置、更换或移除",()->go("edit:"+id));}
     private void edit(LinearLayout rows,String id){
         if (posterStyle == null) note(rows,label(id));
-        else {
+        else if(editorScene==null){
             TextView appLabel=posterStyle.components.text(label(id),AmbientTokens.LABEL,AmbientTokens.TITLE_WEIGHT,posterStyle.palette.textPrimary);
             AppCatalog.Entry application=find(id);
             if (application!=null && application.icon!=null && application.icon.getConstantState()!=null) {
@@ -4109,6 +4459,34 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             controlLabel(appLabel,false);
             rows.addView(appLabel);
             section(rows,"分类");
+        }
+        if(tvPoster() && find(id)!=null){
+            if("home".equals(history.peek()) && !appsExpanded
+                    && !ScreenRoute.cover(this) && layout().width>=layout().height){
+                List<String> visible=movableApps(visibleDock());
+                if(visible.size()>1 && visible.contains(id))
+                    row(rows,"调整首页位置",desktopPrefs.locked()?"左右移动，确定后保存":"左右移动，确定后锁定首页顺序",()->beginDockMove(id));
+                if(desktopPrefs.locked()){
+                    row(rows,"解除首页锁定","恢复常用和最近使用顺序",()->dialog().setTitle("恢复自动排序？")
+                            .setNegativeButton("取消",null).setPositiveButton("解锁",(d,i)->{
+                                desktopPrefs.unlock();
+                                onBackPressed();
+                            }).show());
+                }
+            }
+            if(folders.enabled() && tvDrawerIds().contains(id)){
+                String group=folders.group(id);
+                row(rows,group.isEmpty()?"加入文件夹":"移到其他文件夹","仅整理全部应用，首页位置不变",()->drawerTools().group(id));
+                if(!group.isEmpty())row(rows,"移出文件夹",group,()->{
+                    folders.assign(group,Collections.singletonList(id),new boolean[]{false});
+                    refreshDrawerCards(id);
+                });
+            }
+            row(rows,"修改显示名称","只改变悦伴内的名称",()->renameApp(id));
+            row(rows,"自选图标","手机扫码后进入常用应用，选择图片",()->openPhonePairing());
+            if(desktopPrefs.customIcon(id)||!desktopPrefs.alias(id).isEmpty())
+                row(rows,"恢复名称和图标","使用应用原有的名称和图标",()->{desktopPrefs.reset(id);render();});
+            row(rows,desktopPrefs.hidden(id)?"恢复显示":"从桌面隐藏","可在常用应用中恢复",()->toggleHidden(id));
         }
         if (id.startsWith("com.phoenix.read/")) {
             row(rows,"红果全屏适配","优先使用「全屏观看」。缺少入口时重开红果，启动后恢复比例",()->HongguoDisplay.start(this));
@@ -4127,6 +4505,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         row(rows,"移出常用应用","仅移除入口",()->dialog().setTitle("移除这个常用入口？").setNegativeButton("取消",null).setPositiveButton("移除",(d,w)->{if(store.pins().contains(id))store.toggle(id);onBackPressed();}).show());
     }
     private void renderAppPicker(String operation){
+        if(wideEditor){renderTvAppPicker(operation);return;}
         LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView back=button("‹ 返回",this::onBackPressed);back.setTag("picker:back");
         TextView title=text(operation.equals("add")?"添加常用应用":"选择应用",22);
@@ -4165,7 +4544,13 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(pickerQuery);input.setSelectAllOnFocus(true);input.setHint("输入应用名称");
         AlertDialog search=dialog().setTitle("搜索应用").setView(input).setPositiveButton("搜索",(d,n)->{pickerQuery=input.getText().toString().trim();pickerPage=0;focus.remove(page);render();}).setNegativeButton("取消",null).create();
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);input.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){search.getButton(AlertDialog.BUTTON_POSITIVE).performClick();return true;}return false;});
-        search.setOnShowListener(d->{SettingsUi.decorate(search);input.requestFocus();search.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);});search.show();
+        if(!TvSettingsPopup.enabled(this)){
+            search.setOnShowListener(d->{
+                SettingsUi.decorate(search);input.requestFocus();
+                search.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            });
+        }
+        search.show();
     }
     private void selectPickerApp(String operation,String id){
         if(operation.equals("media")){
@@ -4221,7 +4606,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     private void gallery(LinearLayout rows) {
-        row(rows, "使用内置背景", "晨光海岸", () -> wallpapers.usePicture(""));
+        if(wideEditor){tvGallery(rows);return;}
+        row(rows, "使用内置背景", "云海初晴", () -> wallpapers.usePicture(""));
         View back=root.findViewWithTag("button:‹ 返回");
         if(back!=null)focusRows.add(java.util.Collections.singletonList(back));
         focusRows.add(java.util.Collections.singletonList(rows.getChildAt(rows.getChildCount()-1)));
@@ -4287,6 +4673,10 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
 
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(request==DesktopTransfer.EXPORT || request==DesktopTransfer.IMPORT){
+            if(result==RESULT_OK)desktopTransfer().result(request,data==null?null:data.getData());
+            return;
+        }
         if(request==UpdateActivity.POPUP_INSTALL){
             UpdateCenter.status=result==RESULT_OK?"安装已完成":"安装已取消或未完成，当前版本可继续使用";
             return;
@@ -4402,9 +4792,933 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     private void launch(String id){
         if(projected!=null){toast("当前 HDMI 仅支持显示悦伴，系统不允许在电视上打开其他应用");return;}
-        AppCatalog.Entry app=find(id);if(app==null){toast("应用已卸载，可更换或移除入口");go("edit:"+id);return;}Intent intent=new Intent(Intent.ACTION_MAIN).setComponent(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);try{displays.launch(intent,displays.current());store.recordLaunch(id);}catch(Exception e){dialog().setTitle("当前屏幕无法打开此应用").setMessage("可以尝试让系统选择可用屏幕。").setNegativeButton("取消",null).setPositiveButton("尝试打开",(d,w)->{try{startActivity(intent);store.recordLaunch(id);}catch(Exception ignored){toast("无法打开，请重新选择应用");}}).show();}}
+        AppCatalog.Entry app=find(id);if(app==null){toast("应用已卸载，可更换或移除入口");go("edit:"+id);return;}Intent intent=new Intent(Intent.ACTION_MAIN).setComponent(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);try{displays.launch(intent,displays.current());store.recordLaunch(app,catalog.entries());}catch(Exception e){dialog().setTitle("当前屏幕无法打开此应用").setMessage("可以尝试让系统选择可用屏幕。").setNegativeButton("取消",null).setPositiveButton("尝试打开",(d,w)->{try{startActivity(intent);store.recordLaunch(app,catalog.entries());}catch(Exception ignored){toast("无法打开，请重新选择应用");}}).show();}}
     private void system(String action){if(page.startsWith("settings")){try{startActivity(new Intent(action));}catch(Exception e){toast("此设备暂不支持该入口");}return;}try{displays.launch(new Intent(action),displays.current());}catch(Exception e){try{startActivity(new Intent(action));toast("系统设置可能显示在主屏");}catch(Exception ignored){toast("此设备暂不支持该入口");}}}
     private AlertDialog.Builder dialog(){return SettingsUi.posterDialog(this, false, posterStyle);}
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
 
+
+    // 电视海报 · R9
+    private TvSettingsScene editorScene;
+    private boolean wideEditor;
+    private boolean gridEditor(){
+        return basePage().equals("gallery") || basePage().equals("choose") || page.equals("controls");
+    }
+    private void buildWideEditor(){
+        body.setTag("tv:editor:"+basePage());
+        if(Build.VERSION.SDK_INT>=28)body.setAccessibilityPaneTitle(title());
+        if(gridEditor()){
+            body.setBackground(TvSettingsScene.backdrop(this));
+            float u=Math.min(layout().availableWidthPx/1920f,layout().availableHeightPx/1080f);
+            int edge=Math.round(120*u);
+            body.setPadding(edge,Math.round(68*u),edge,Math.round(56*u));
+            return;
+        }
+        String parent=page.startsWith("edit:")?"常用应用":basePage().equals("picture")?"我的背景图片":
+                basePage().equals("background")?"壁纸与外观":"首页与应用";
+        editorScene=new TvSettingsScene(this,body,parent,this::onBackPressed);
+        editorScene.heading(basePage().equals("edit")?label(argument()):title());
+    }
+    private void buildWideRows(){
+        TvSettingsScene scene=editorScene;
+        LinearLayout rows=scene.scroll();
+        switch(basePage()){
+            case "columns":columnEditor(rows);break;
+            case "manage":manage(rows);break;
+            case "edit":edit(rows,argument());break;
+            case "background":backgroundSettings(rows);break;
+            case "picture":
+                scene.art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                scene.art.setImageDrawable(null);loadImage(argument(),scene.art);
+                row(rows,"使用这张图片","设为首页壁纸",()->wallpapers.usePicture(argument()));
+                row(rows,"删除图片","仅删除悦伴内的副本",()->wallpapers.confirmPictureRemoval(argument(),dialog()));
+                break;
+            default:throw new IllegalStateException(page);
+        }
+        scene.finish(rows);restoreFocus();
+    }
+    private void editorRow(LinearLayout rows,String name,String subtitle,Runnable action){
+        TvSettingsScene scene=editorScene;
+        String[] parts=subtitle.split(" *· *",2);
+        String state=parts.length==2 && parts[0].length()<13?parts[0]:"";
+        String hint=state.isEmpty()?subtitle:parts[1];
+        String id=basePage();
+        LinearLayout line=scene.row(name,state,-1,true);
+        line.setTag("row:"+name);
+        line.setOnClickListener(v->{focus.put(page,String.valueOf(v.getTag()));action.run();});
+        line.setOnFocusChangeListener((v,on)->{
+            scene.paint(v,on);
+            if(on){
+                focus.put(page,String.valueOf(v.getTag()));
+                scene.show(id.equals("background")||id.equals("picture")?1:0,id,name,hint);
+            }
+        });
+        scene.append(rows,line,name.equals("扫码上传壁纸")||name.startsWith("恢复为")||
+                (name.equals("添加栏目")&&rows.getChildCount()>0));
+        if(rows.getChildCount()==1)scene.show(id.equals("background")||id.equals("picture")?1:0,id,name,hint);
+    }
+    // Our own Quick Controls dialog takes focus while the desktop stays visible.
+    private Dialog trafficQuick;
+    boolean canSampleTraffic(View meter){
+        return resumed && (meter.hasWindowFocus() || (trafficQuick!=null && trafficQuick.isShowing()));
+    }
+    private void updateTraffic(){
+        if(root==null)return;
+        TrafficIndicator meter=root.findViewWithTag("top:traffic");
+        if(meter!=null)meter.update();
+    }
+    TrafficIndicator trafficIndicator(int color){
+        return new TrafficIndicator(this,worker,color);
+    }
+
+    private View currentTopTab(){
+        View selected=root.findViewWithTag("nav:"+navigationSelection());
+        return selected!=null || !tvPoster()?selected:root.findViewWithTag("nav:settings");
+    }
+
+    private void columnEditor(LinearLayout rows){
+        NavigationPreferences prefs=navigationPreferences();
+        List<String> ids=prefs.pages();
+        List<String> titles=new ArrayList<>();
+        for(String id:ids)titles.add(prefs.displayName(id));
+        if(editorScene==null)note(rows,android.text.TextUtils.join("   ›   ",titles));
+        for(String id:ids){
+            row(rows,prefs.displayName(id),(id.equals(prefs.startup())?"启动页  ·  ":"")+"确定编辑，左右移动栏目",()->editNavigation(id));
+            View v=rows.getChildAt(rows.getChildCount()-1);
+            v.setTag("column:"+id);
+            horizontalMove(v,titles,ids.indexOf(id),delta->{
+                if(!prefs.pages().equals(ids)){toast("栏目已变化，请重新调整");render();return;}
+                int to=ids.indexOf(id)+delta;
+                if(to<0||to>=ids.size())return;
+                prefs.move(id,delta);focus.put(page,"column:"+id);render();
+            });
+        }
+        row(rows,"添加栏目","选择要在首页显示的内容",this::addNavigation);
+        row(rows,"恢复为仅应用首页","保留应用与内容数据",()->dialog().setTitle("恢复为仅应用首页？")
+            .setPositiveButton("恢复",(d,i)->{prefs.reset();render();}).setNegativeButton("取消",null).show());
+    }
+    private void horizontalMove(View row,List<String> titles,int index,java.util.function.IntConsumer change){
+        if(titles.size()<2)return;
+        row.setOnKeyListener((v,key,e)->{
+            if(key!=KeyEvent.KEYCODE_DPAD_LEFT&&key!=KeyEvent.KEYCODE_DPAD_RIGHT)return false;
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&shortPanel==null){
+                TvSettingsSheet panel=new TvSettingsSheet(this,"移动 "+titles.get(index));
+                panel.order(titles,index,key==KeyEvent.KEYCODE_DPAD_LEFT?-1:1,change);
+                shortPanel=panel;
+                panel.open(changed->shortPanel=null);
+            }
+            return true;
+        });
+    }
+    private void showTvQuickPanel(String target) {
+        CoverTv tv=projected;
+        if(tv!=null && (!tv.isShowing() || !tv.getDisplay().isValid() || tv.quickRoot()!=null))return;
+        View origin=getCurrentFocus();
+        String column=tvFocusColumn()?page:null;
+        String originTag=column!=null && origin!=null && origin.getTag() instanceof String
+                ? (String)origin.getTag() : null;
+        if(originTag!=null)focus.put(column,originTag);
+        AmbientControlGlass.Skin skin = controlGlass();
+        Dialog dialog=tv==null?new Dialog(this):tv.createQuick();
+        HomeQuickPanel.Host callbacks=new HomeQuickPanel.Host(){
+            @Override public FrameLayout currentRoot(){ return root; }
+            @Override public TextView label(String value,int size){ return text(value,size); }
+            @Override public TextView backButton(Runnable close){ return button("‹ 返回",close); }
+            @Override public void bindEditor(View tile){
+                bindTvEditor(tile,v->{dialog.dismiss();go("controls");return true;});
+            }
+            @Override public void activate(Action item){
+                openQuickAction(item);
+            }
+            @Override public void shown(){
+                trafficQuick=dialog;
+                updateTraffic();
+            }
+            @Override public void release(){
+                if(trafficQuick==dialog){trafficQuick=null;updateTraffic();}
+            }
+            @Override public void restore(FrameLayout quickHome,View host){
+                if(tv!=null){
+                    tv.quickClosed(dialog);
+                    if(projected!=tv || !resumed || tv.quickRoot()!=null)return;
+                    if(column!=null){
+                        restoreColumnOrigin(column,originTag);
+                        return;
+                    }
+                    if(origin!=null && origin.isShown() && origin.getRootView()==host
+                            && getCurrentFocus()==null)origin.requestFocus();
+                    return;
+                }
+                if(column!=null){
+                    if(projected==null && trafficQuick==null)restoreColumnOrigin(column,originTag);
+                    return;
+                }
+                if(root!=quickHome)return;
+                // Menu can be opened from any app card, not only the settings button.
+                View anchor = origin!=null && origin.isAttachedToWindow() && origin.isShown()
+                        ? origin : root.findViewWithTag("nav:settings");
+                if(anchor==null || !anchor.isAttachedToWindow())return;
+                if(!anchor.isInTouchMode())anchor.requestFocus();
+            }
+        };
+        new HomeQuickPanel(this,callbacks,posterStyle,skin)
+                .show(dialog,tv,desktopPrefs,posterMotion,motionTime(),target);
+    }
+
+    private void restoreColumnOrigin(String column,String tag){
+        if(!resumed || root==null || !column.equals(page) || !tvFocusColumn() || tag==null)return;
+        // The catalog or host list can be rebuilt while the panel is open.
+        View item=root.findViewWithTag(tag);
+        if(item==getCurrentFocus() && item!=null)return;
+        if(item==null || !item.isShown() || !item.isEnabled() || !item.isFocusable()){
+            if(getCurrentFocus()!=null)return;
+            item=currentTopTab();
+        }
+        if(item==null)return;
+        if(projected!=null){CoverTv.keepFocus(item);item.requestFocus();}
+        else item.requestFocusFromTouch();
+    }
+
+    private void openQuickAction(Action item){
+        switch(item){
+            case WIFI: system(Settings.ACTION_WIFI_SETTINGS); break;
+            case BT: system(Settings.ACTION_BLUETOOTH_SETTINGS); break;
+            case SOUND: showAudioPicker(); break;
+            case WALL: showWallpaperPanel(); break;
+            case PAIR: openPhonePairing(posterStyle!=null); break;
+            case HOME: chooseDefaultHome(); break;
+            case SYSTEM: system(Settings.ACTION_SETTINGS); break;
+            case APPEARANCE: go("appearance"); break;
+            case DIRECTION: chooseHomeOrientation(); break;
+            case MIRROR: openMirrorPicture(); break;
+            case VOLUME: chooseVolume(getSystemService(AudioManager.class)); break;
+            case STORAGE: system(Settings.ACTION_INTERNAL_STORAGE_SETTINGS); break;
+            case SUPPORT: openSupport(); break;
+            case ABOUT:
+                // A Presentation owns the TV hierarchy while activity dialogs stay on the cover.
+                if(projected!=null)go("about");else showQuickAbout();
+                break;
+            case ORGANIZE: go("manage"); break;
+            case CONNECTIONS: go("connections"); break;
+            case SETTINGS:
+                if(tvFocusColumn())TvPosterSettings.beginFromHome(settingsState);
+                if(posterStyle!=null){
+                    settingsState.putString("quick.origin",page);
+                    settingsState.putInt("quick.depth",history.size()+1);
+                    settingsState.putBoolean("hub.content",false);
+                }
+                go("settings");
+                break;
+            default: throw new AssertionError(item);
+        }
+    }
+
+    private static final String[] TV_INFO_KEYS = {"greeting","time","date","lunar","weather","memory","storage",TrafficIndicator.KEY};
+    private static final String[] TV_INFO_LABELS = {"分时问候","时间","日期和星期","农历","天气","剩余运存","剩余存储","顶部实时网速（上传和下载）"};
+    private void tvPosterApplications() {
+        topNavigation();
+        TextView heading = posterStyle.channelVisible() ? posterStyle.components.channelTitle("应用")
+                : posterStyle.components.text("应用", AmbientTokens.SECTION, AmbientTokens.TITLE_WEIGHT, posterStyle.browseInk());
+        body.addView(heading);
+        ScrollView viewport = new ScrollView(this);
+        viewport.setTag("browse:viewport");
+        // Keep the original grid width, but let the first and last focus rings use
+        // the existing horizontal inset. The viewport still clips vertical scrolling.
+        int side = body.getPaddingLeft();
+        body.setClipToPadding(false);
+        viewport.setClipToPadding(false);
+        viewport.setVerticalScrollBarEnabled(false);
+        browseScroll = viewport;
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setClipChildren(false);
+        content.setPadding(side, 0, side, 0);
+        content.setClipToPadding(false);
+        viewport.addView(content, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(-1, 0, 1);
+        bounds.setMargins(-side, 0, -side, 0);
+        body.addView(viewport, bounds);
+        section(content, "常用应用");
+        LinkedHashSet<String> common = new LinkedHashSet<>(available(store.pins()));
+        common.addAll(coverMediaIds());
+        for (AppCatalog.Entry app : desktopApps) common.add(app.id());
+        common.removeAll(desktopPrefs.hidden());
+        int columns = Math.min(AmbientTokens.COLUMNS,layout().appColumns());
+        List<View> row = new ArrayList<>();
+        LinearLayout tray = new LinearLayout(this);
+        tray.setClipChildren(false);
+        for (String id : common) {
+            if (row.size() >= Math.max(0, columns - 1)) break;
+            AppCatalog.Entry app = find(id);
+            LinearLayout tile = dockIcon(app.title, app.icon, coverBanner(app), "apps:pin:" + id);
+            tile.setOnClickListener(v -> launch(id));
+            bindTvEditor(tile,v -> { go("edit:" + id); return true; });
+            boolean cover = ScreenRoute.cover(this);
+            HomeAppDock.addEntry(tray, row, tile, cover, !cover && !AppleTvStyle.portrait(this));
+        }
+        TextView all = button("▦  全部应用 ›", () -> expandApps("apps:open"));
+        focusStyle(all,"apps:open");
+        if (posterStyle.channelVisible()) AmbientImmersive.action(posterStyle, all, true);
+        LinearLayout.LayoutParams more = new LinearLayout.LayoutParams(0,-2,1);
+        more.gravity = Gravity.CENTER_VERTICAL;
+        tray.addView(all,more);
+        row.add(all);
+        tray.setWeightSum(columns);
+        content.addView(tray);
+        focusRows.add(row);
+        section(content, "全部应用");
+        List<String> ids = drawerCards();
+        if (ids.isEmpty()) note(content, catalog.loading() ? "正在加载应用…" : "暂无可显示的应用");
+        appleGrid(content, ids, "library:all:", columns);
+    }
+
+    private List<String> dockOrder(boolean overview) {
+        LinkedHashSet<String> ids=new LinkedHashSet<>(available(store.pins()));
+        if(overview)ids.addAll(available(store.recent()));
+        ids.addAll(coverMediaIds());
+        for(AppCatalog.Entry app:desktopApps)ids.add(app.id());
+        ids.removeAll(desktopPrefs.hidden());
+        return new ArrayList<>(ids);
+    }
+
+    private List<String> visibleDock(){
+        List<String> order=desktopPrefs.locked()?desktopPrefs.slots():dockOrder(true);
+        return new ArrayList<>(order.subList(0,Math.min(desktopPrefs.count(),order.size())));
+    }
+
+    private List<String> movableApps(List<String> slots){
+        List<String> visible=new ArrayList<>(slots);
+        visible.removeIf(key->hiddenOnDesktop(key) || find(key)==null);
+        return visible;
+    }
+
+    private void beginDockMove(String id){
+        List<String> slots=visibleDock(),visible=movableApps(slots);
+        if(!"home".equals(history.peek()) || !visible.contains(id) || visible.size()<2)return;
+        dockMove=new TvDockMove(id,slots,visible,desktopPrefs.locked());
+        focus.put("home","apps:pin:"+id);
+        confirmedTab=null;
+        page=history.pop();
+        render();
+    }
+
+    private void finishDockMove(boolean confirm){
+        TvDockMove draft=dockMove;
+        dockMove=null;
+        if(confirm && !draft.order.equals(draft.original)){
+            List<String> slots=visibleDock();
+            if(!draft.valid(slots,movableApps(slots),desktopPrefs.locked())){
+                toast("应用列表已变化，请重新调整");
+            }else if(draft.locked){
+                desktopPrefs.reorder(draft.order);
+                toast("已保存首页位置");
+            }else{
+                desktopPrefs.lock(draft.order);
+                toast("已锁定首页位置，长按图标可解锁");
+            }
+        }
+        focus.put("home","apps:pin:"+draft.id);
+        render();
+    }
+
+    private boolean handleDockMove(KeyEvent event){
+        int key=RemoteKeys.normalize(event.getKeyCode(),false);
+        boolean down=event.getAction()==KeyEvent.ACTION_DOWN;
+        switch(key){
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if(down)dockMove.move(key==KeyEvent.KEYCODE_DPAD_LEFT?-1:1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_BACK:
+                if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled())
+                    finishDockMove(key==KeyEvent.KEYCODE_DPAD_CENTER);
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:return true;
+            default:return false;
+        }
+    }
+
+    private void addTvAppDock() {
+        boolean overview=page.equals("home");
+        boolean landscape=overview && layout().width>=layout().height && !ScreenRoute.cover(this);
+        boolean locked=landscape && desktopPrefs.locked();
+        List<String> ids=locked ? desktopPrefs.slots() : dockOrder(overview);
+        int count=landscape ? desktopPrefs.count() : 6;
+        if(dockMove!=null){
+            List<String> slots=ids.subList(0,Math.min(count,ids.size()));
+            if(!landscape || !dockMove.valid(slots,movableApps(slots),locked)){
+                dockMove=null;
+            }else ids=dockMove.order;
+        }
+        int columns=overview ? count : Math.max(1,layout().columns(86,6)-1)+1;
+        if(overview && layout().width<layout().height && layout().columns(86,6)<count)columns=count/2;
+        int appLimit=overview ? count : columns-1;
+        boolean cover = ScreenRoute.cover(this);
+        AmbientStyle style = styledPosterPage() || (posterStyle != null && posterStyle.customized)
+                ? posterStyle : null;
+        HomeAppDock dock = new HomeAppDock(this, overview, columns, cover, !cover && !AppleTvStyle.portrait(this), style);
+        dock.fill(ids, appLimit, locked, id -> {
+            AppCatalog.Entry app = find(id);
+            if (app == null || hiddenOnDesktop(id)) return null;
+            LinearLayout tile = dockIcon(app.title, app.icon != null ? app.icon : app.banner,
+                    coverBanner(app), "apps:pin:" + id);
+            tile.setOnClickListener(v -> launch(id));
+            bindTvEditor(tile, v -> { go("edit:" + id); return true; });
+            return tile;
+        }, () -> {
+            LinearLayout all = dockIcon(cover ? "我的应用" : "全部应用",
+                    getDrawable(android.R.drawable.ic_dialog_dialer), null, "apps:open");
+            all.setOnClickListener(v -> expandApps("apps:open"));
+            return all;
+        });
+        boolean spacer = dockMove == null && (homeOverview == null || narrow()
+                || !shortInnerOverview() || !homeOverview.detailsVisible());
+        TextView hint = null;
+        if (dockMove != null) {
+            hint = text("", 15);
+            hint.setBackground(shape(0xe31a2536));
+        }
+        dock.appendTo(body, focusRows, spacer, dockMove, hint, v -> {
+            if (dockMove != null && v.isFocusable()) finishDockMove(true);
+        });
+    }
+
+    private android.graphics.drawable.Drawable tvCoverBanner(AppCatalog.Entry app) {
+        android.graphics.drawable.Drawable art = app.banner != null ? app.banner : app.cardIcon;
+        return art == null ? null : PosterTvIcon.banner(art);
+    }
+
+    private LinearLayout tvDockIcon(String label,android.graphics.drawable.Drawable artwork,android.graphics.drawable.Drawable banner,String tag){
+        boolean channelTile = posterStyle != null && posterStyle.channelVisible() && page.equals("library")
+                && (tag.startsWith("apps:pin:") || tag.startsWith("library:all:"));
+        boolean midnightShortcut = tag.startsWith("apps:pin:") && midnightHomeDock();
+        final boolean homeCard=page.equals("home") && tag.startsWith("apps:pin:") && !ScreenRoute.cover(this)
+                && layout().width>=layout().height;
+        final int faceShape=homeCard ? desktopPrefs.shape() : 0;
+        final int corner=faceShape==2 ? dp(512) : dp(faceShape==1?18:14);
+        final boolean glassFace=tag.startsWith("apps:all:") && immersiveApps();
+        int ring = (channelTile || midnightShortcut) ? posterStyle.palette.focusRing
+                : posterStyle != null && (styledPosterPage() || posterStyle.customized)
+                ? posterStyle.palette.focusEdge : GlassMenu.OUTLINE;
+        boolean drawerCard = tag.startsWith("apps:all:");
+        HomeDockTile tile = new HomeDockTile(this, corner, homeCard, ring,
+                () -> appsExpanded && !drawerCard);
+        if (drawerCard) {
+            bindControl(tile, (view, skin) -> {
+                tile.ring(skin.ring);
+                if (glassFace && Build.VERSION.SDK_INT >= 28)
+                    tile.shadow(appPx(AmbientTokens.SHADOW), appPx(AmbientTokens.LIFT));
+            });
+        }
+        focusStyle(tile,tag);
+        tile.setBackground(shape(0xEC242830));
+        tile.setContentDescription(label);
+        boolean cover = ScreenRoute.cover(this);
+        int size = dp(cover ? 38 : layout().contentWidth < 430 ? 32 : 40);
+        int surface = styledPosterPage() ? posterStyle.palette.surface : 0xF0242830;
+        FrameLayout face = tile.addFace(artwork, banner, faceShape, !cover || drawerCard, size, surface);
+        if (drawerCard) bindControl(face, (view, skin) -> view.setBackground(skin.inset(dp(14))));
+        TextView name = text(label, homeCard ? 13 : 12);
+        if (drawerCard) controlLabel(name, false);
+        tile.addCaption(name, cover, glassFace ? appPx(AmbientTokens.APP_LABEL) : 0,
+                glassFace ? appPx(AmbientTokens.APP_CAPTION) : 0);
+        return tile;
+    }
+
+    private java.util.List<String> tvDrawerIds() {
+        java.util.Set<String> selected = getSharedPreferences("poster_tv_drawer", MODE_PRIVATE).getStringSet("packages", null);
+        java.util.List<String> ids = new ArrayList<>();
+        for (AppCatalog.Entry app : catalog.entries()) {
+            if (!hiddenOnDesktop(app.id()) && (selected == null || selected.contains(app.component.getPackageName()))) ids.add(app.id());
+        }
+        return ids;
+    }
+
+    private void saveDrawerSelection(List<AppCatalog.Entry> entries, Set<String> selected) {
+        // Keep legacy selection until an explicit save. Future installs are visible by default.
+        Set<String> hidden=desktopPrefs.hidden();
+        for(AppCatalog.Entry app:entries){
+            if(selected.contains(app.component.getPackageName()))hidden.remove(app.id());
+            else hidden.add(app.id());
+        }
+        desktopPrefs.hidden(hidden);
+        getSharedPreferences("poster_tv_drawer",MODE_PRIVATE).edit().remove("packages").apply();
+    }
+
+    private void editTvDrawerApps() {
+        java.util.List<AppCatalog.Entry> entries = new ArrayList<>(desktopApps);
+        android.content.SharedPreferences prefs = getSharedPreferences("poster_tv_drawer", MODE_PRIVATE);
+        java.util.Set<String> saved = prefs.getStringSet("packages", null);
+        java.util.Set<String> selected = new java.util.HashSet<>();
+        if (saved == null) {
+            for (AppCatalog.Entry app : entries) selected.add(app.component.getPackageName());
+        } else selected.addAll(saved);
+        String[] names = new String[entries.size()];
+        boolean[] checked = new boolean[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            AppCatalog.Entry app = entries.get(i);
+            names[i] = app.title;
+            if(desktopPrefs.hidden(app.id()))selected.remove(app.component.getPackageName());
+            checked[i] = selected.contains(app.component.getPackageName());
+        }
+        SettingsUi.posterDialog(this, true, posterStyle).setTitle("选择显示的应用")
+                .setMultiChoiceItems(names, checked, (d, index, on) -> {
+                    String pkg = entries.get(index).component.getPackageName();
+                    if (on) selected.add(pkg); else selected.remove(pkg);
+                })
+                .setNegativeButton("取消", null)
+                .setNeutralButton("恢复默认", (d, which) -> {
+                    prefs.edit().remove("packages").apply();
+                    desktopPrefs.hidden(Collections.emptySet());
+                })
+                .setPositiveButton("保存",(d,which)->saveDrawerSelection(entries,selected))
+                .setOnDismissListener(d -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!appsExpanded) { render(); return; }
+                    confirmedTab=null;
+                    focus.put(page, "apps:customize");
+                    render();
+                }).show();
+    }
+
+    private void tvAppsDrawer(){
+        final boolean full=immersiveApps();
+        body.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);focusRows.clear();
+        if (posterStyle != null) drawerBindings = new AmbientControlGlass.Bindings(drawerGlass());
+        ResponsiveLayout window = layout();
+        boolean compactDrawer = window.mode == ResponsiveLayout.Mode.COMPACT;
+        HomeAppsDrawer drawer = new HomeAppsDrawer(root, window, AppleTvStyle.portrait(this), full, posterStyle,
+                this::collapseApps, this::bindControl);
+        focusRows.add(drawer.header(
+                text(compactDrawer ? "我的应用" : "全部应用", compactDrawer ? 20 : 21),
+                button("收起 ⌄", this::collapseApps), button("编辑", this::editDrawerApps)));
+        ScrollView scroll = drawer.scroll;
+        LinearLayout grid = drawer.grid;
+        java.util.List<String> ids = drawerCards();
+        if (ids.isEmpty()) {
+            TextView empty = text("点「编辑」选择要显示的应用", 15);
+            controlLabel(empty, true);
+            grid.addView(empty);
+        }
+        appleGrid(grid,ids,"apps:all:",full?AmbientTokens.APP_COLS:layout().appColumns());
+        drawerScroll = scroll;
+        scroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+            @Override public boolean onPreDraw(){
+                scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                if(drawerScroll!=scroll || ids.isEmpty())return true;
+                View anchor=drawerAnchor==null?null:grid.findViewWithTag(drawerAnchor);
+                int y=anchor==null?drawerScrollY:((View)anchor.getParent()).getTop()+drawerAnchorOffset;
+                scroll.scrollTo(0,y);
+                drawerRestoredY=scroll.getScrollY();
+                drawerPositionReady=true;
+                return true;
+            }
+        });
+        drawer.reveal(posterMotion, posterMotion == null ? motionTime() : 0);
+    }
+
+    private static void bindTvEditor(View tile,View.OnLongClickListener editor){
+        tile.setOnLongClickListener(editor);
+        // Some Android 10 remotes deliver FLAG_LONG_PRESS and key-up together,
+        // before the view's delayed long-click callback has had a chance to run.
+        tile.setOnKeyListener((v,key,event)->{
+            if(event.getAction()!=KeyEvent.ACTION_DOWN || !event.isLongPress()
+                    || (key!=KeyEvent.KEYCODE_DPAD_CENTER && key!=KeyEvent.KEYCODE_ENTER
+                    && key!=KeyEvent.KEYCODE_NUMPAD_ENTER))return false;
+            v.cancelLongPress();
+            v.setPressed(false);
+            return v.performLongClick();
+        });
+    }
+    private void gridButton(TextView v){
+        v.setDefaultFocusHighlightEnabled(false);v.setMinHeight(dp(42));v.setMinWidth(0);
+        v.setPadding(dp(16),dp(7),dp(16),dp(7));v.setTextSize(16);v.setGravity(Gravity.CENTER);
+        v.setBackground(TvSettingsScene.round(0x20ffffff,dp(12)));v.setTextColor(TvSettingsScene.WHITE);
+        v.setOnFocusChangeListener((b,on)->{
+            v.setBackground(TvSettingsScene.round(on?TvSettingsScene.WHITE:0x20ffffff,dp(12)));
+            v.setTextColor(on?TvSettingsScene.DARK:TvSettingsScene.WHITE);
+            if(on)focus.put(page,String.valueOf(b.getTag()));
+        });
+    }
+    private void gridFocus(View tile,View target){
+        tile.setBackground(null);tile.setDefaultFocusHighlightEnabled(false);
+        GradientDrawable ring=TvSettingsScene.round(0x00000000,dp(11));
+        ring.setStroke(dp(4),TvSettingsScene.WHITE);
+        // The first focus can arrive before measurement. ViewOverlay works on API 21.
+        target.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->ring.setBounds(0,0,r-l,b-t));
+        tile.setOnFocusChangeListener((v,on)->{
+            if(on){
+                ring.setBounds(0,0,target.getWidth(),target.getHeight());
+                target.getOverlay().add(ring);
+            }else target.getOverlay().remove(ring);
+            target.setScaleX(on?1.035f:1f);target.setScaleY(on?1.035f:1f);
+            if(on)focus.put(page,String.valueOf(v.getTag()));
+        });
+    }
+    private void controlEditor(LinearLayout rows){
+        List<Action> items=desktopPrefs.controls();
+        List<String> order=new ArrayList<>();
+        for(Action item:items)order.add(item.label);
+        if(!wideEditor)note(rows,android.text.TextUtils.join("  ·  ",order)+"\n左右移动入口，确定替换或隐藏。默认桌面和悦伴设置始终保留。");
+        for(Action item:items){
+            int index=items.indexOf(item);
+            row(rows,item.label,"第 "+(index+1)+" 位"+(item.required()?"  ·  保留入口":""),()->{
+                List<String> choices=new ArrayList<>();
+                if(index>0)choices.add("向前移动");
+                if(index+1<items.size())choices.add("向后移动");
+                if(!item.required()){
+                    choices.add("隐藏");
+                    for(Action other:Action.values())if(!items.contains(other))choices.add("换成"+other.label);
+                }
+                dialog().setTitle(item.label).setItems(choices.toArray(new String[0]),(d,i)->{
+                    String choice=choices.get(i);
+                    if(choice.equals("向前移动"))Collections.swap(items,index,index-1);
+                    else if(choice.equals("向后移动"))Collections.swap(items,index,index+1);
+                    else if(choice.equals("隐藏"))items.remove(item);
+                    else for(Action other:Action.values())if(choice.equals("换成"+other.label))items.set(index,other);
+                    desktopPrefs.controls(items);
+                    focus.put(page,"row:"+items.get(Math.min(index,items.size()-1)).label);
+                    if(items.contains(item))focus.put(page,"row:"+item.label);
+                    render();
+                }).show();
+            });
+            if(wideEditor)continue;
+            horizontalMove(rows.getChildAt(rows.getChildCount()-1),order,index,delta->{
+                if(!desktopPrefs.controls().equals(items)){toast("快捷控制已变化，请重新调整");render();return;}
+                int to=index+delta;
+                if(to<0||to>=items.size())return;
+                items.add(to,items.remove(index));desktopPrefs.controls(items);
+                focus.put(page,"row:"+item.label);render();
+            });
+        }
+        if(wideEditor){
+            ArrayList<TextView> cards=new ArrayList<>();
+            for(int i=0;i<items.size();i++)cards.add((TextView)rows.getChildAt(i));
+            rows.removeAllViews();
+            int columns=HomeQuickPanel.wideColumns(cards.size());
+            for(int start=0;start<cards.size();start+=columns){
+                focusRows.add(new ArrayList<View>(cards.subList(start,Math.min(start+columns,cards.size()))));
+                LinearLayout line=new LinearLayout(this);
+                rows.addView(line,-1,-2);
+                for(int i=start;i<start+columns;i++){
+                    LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(99),1);
+                    size.setMargins(dp(6),dp(6),dp(6),dp(6));
+                    if(i>=cards.size()){line.addView(new Space(this),size);continue;}
+                    TextView tile=cards.get(i);Action item=items.get(i);
+                    tile.setText(item.label);tile.setSingleLine();tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    gridButton(tile);tile.setCompoundDrawablePadding(dp(6));tile.setPadding(0,dp(16),0,dp(14));
+                    View.OnFocusChangeListener previous=tile.getOnFocusChangeListener();
+                    tile.setOnFocusChangeListener((v,on)->{
+                        previous.onFocusChange(v,on);
+                        MaterialSymbol glyph=TvSettingsScene.glyph(HomeQuickPanel.controlSymbol(item),tile.getCurrentTextColor());
+                        glyph.setBounds(0,0,dp(34),dp(34));tile.setCompoundDrawables(null,glyph,null,null);
+                    });
+                    tile.getOnFocusChangeListener().onFocusChange(tile,false);
+                    line.addView(tile,size);
+                }
+            }
+            note(rows,"按确定调整顺序、替换或隐藏入口。默认桌面和悦伴设置始终保留。").setTextColor(TvSettingsScene.SECONDARY);
+        }
+        List<Action> unused=new ArrayList<>(Arrays.asList(Action.values()));
+        unused.removeAll(items);
+        if(!unused.isEmpty()){
+            String[] labels=new String[unused.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=unused.get(i).label;
+            row(rows,"添加入口","选择未显示的快捷功能",()->dialog().setTitle("添加入口").setItems(labels,(d,i)->{
+                items.add(unused.get(i));
+                desktopPrefs.controls(items);
+                focus.put(page,"row:"+labels[i]);
+                render();
+            }).show());
+        }
+        row(rows,"恢复默认顺序","恢复默认快捷入口及排列顺序",()->dialog().setTitle("恢复默认快捷控制？")
+                .setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{desktopPrefs.resetControls();render();}).show());
+    }
+
+    private DesktopTransfer desktopTransfer(){
+        return new DesktopTransfer(this, navigationPreferences(), worker, this::dialog, this::render);
+    }
+    private TvSettingsSheet shortPanel;
+    private void openShortSettings(String id){
+        if(shortPanel!=null&&shortPanel.isShowing())return;
+        TvSettingsSheet panel;
+        switch(id){
+            case "dock":
+                panel=new TvSettingsSheet(this,"图标与位置");
+                panel.preview(desktopPrefs);
+                panel.adjust("首页图标数量",()->desktopPrefs.count()+" 个",step->{
+                    int n=desktopPrefs.count();
+                    desktopPrefs.count(step==0?(n==8?4:n+1):Math.max(4,Math.min(8,n+step)));
+                },()->!desktopPrefs.locked());
+                panel.choice("图标样式",TvDesktop.SHAPES,desktopPrefs::shape,desktopPrefs::shape);
+                panel.toggle("锁定首页位置",desktopPrefs::locked,on->{
+                    if(!on)desktopPrefs.unlock();
+                    else if(!desktopPrefs.locked()){
+                        List<String> order=dockOrder(true);
+                        if(order.isEmpty())toast("请先显示至少一个应用");
+                        else desktopPrefs.lock(order);
+                    }
+                });
+                panel.toggle("应用文件夹",folders::enabled,folders::enable);
+                panel.action("桌面迁移",()->desktopTransfer().open());
+                panel.hint(()->folders.enabled()?"在全部应用长按图标归组，长按文件夹整理。":desktopPrefs.locked()?"解锁后可调整数量，并同步常用顺序":"锁定后，图标顺序不会随最近使用变化");
+                break;
+            case "effects":
+                panel=new TvSettingsSheet(this,"磨砂与动效");
+                    panel.adjust("磨砂强度",()->hubValue("frost-strength"),delta->{
+                        int level=AmbientControlGlass.strength(this);
+                        AmbientControlGlass.setStrength(this,delta==0?AmbientControlGlass.DEFAULT_STRENGTH:Math.max(0,Math.min(100,level+delta*5)));
+                    },()->true);
+                    panel.hint(()->"数值越低越通透，按确定恢复默认强度");
+                    panel.nestedPopup("玻璃设置",()->DrawerGlass.settings(this));
+                panel.toggle("减少动态效果",store::reduceMotion,store::reduceMotion);
+                break;
+            case "overview-info":
+                weather.cancelSearch();
+                panel=new TvSettingsSheet(this,"时钟与总览信息");
+                for(int i=0;i<TV_INFO_KEYS.length;i++){
+                    String key=TV_INFO_KEYS[i];
+                    panel.toggle(TV_INFO_LABELS[i],()->enabledInfo(key),on->{
+                        if("weather".equals(key))FeatureRuntime.get(this).setMode(Feature.WEATHER,on?Mode.ON_DEMAND:Mode.OFF);
+                        else info().edit().putBoolean(key,on).apply();
+                    });
+                }
+                panel.nestedPopup("天气城市",this::chooseWeatherCity);
+                break;
+            case "pet-enable":
+                if(flipPet==null)return;
+                PetSettingsRepository pet=flipPet.settings;
+                panel=new TvSettingsSheet(this,"桌面宠物");
+                panel.toggle("显示桌面宠物",pet::enabled,on->{
+                    if(on!=pet.enabled())FeatureRuntime.get(this).setMode(Feature.PET,on?Mode.ON_DEMAND:Mode.OFF);
+                });
+                panel.choice("活动频率",new String[]{"安静","自然","活泼"},pet::frequency,pet::frequency);
+                panel.visibleWhen(pet::enabled);
+                panel.choice("宠物位置",new String[]{"智能避让","优先左侧","优先右侧"},pet::position,pet::position);
+                panel.visibleWhen(pet::enabled);
+                panel.toggle("互动音效",pet::sound,pet::sound);panel.visibleWhen(pet::enabled);
+                panel.action("与宠物互动",()->petAction("pet-interact"));panel.visibleWhen(pet::enabled);
+                break;
+            default:return;
+        }
+        shortPanel=panel;
+        panel.open(changed->{
+            shortPanel=null;
+            if(isDestroyed()||isFinishing())return;
+            refreshSettingsValues();
+        });
+    }
+    private void dockSettings(LinearLayout rows){
+            row(rows,"首页图标数量",desktopPrefs.count()+" 个  ·  横屏总览",()->{
+                if(desktopPrefs.locked()){toast("请先关闭位置锁定");return;}
+                dialog().setTitle("首页图标数量").setSingleChoiceItems(new String[]{"4 个","5 个","6 个","7 个","8 个"},
+                        desktopPrefs.count()-4,(d,i)->{desktopPrefs.count(i+4);d.dismiss();render();}).show();
+            });
+            row(rows,"首页图标形状",TvDesktop.SHAPES[desktopPrefs.shape()],()->dialog().setTitle("首页图标形状")
+                    .setSingleChoiceItems(TvDesktop.SHAPES,desktopPrefs.shape(),(d,i)->{
+                        desktopPrefs.shape(i);d.dismiss();render();
+                    }).show());
+            row(rows,"锁定首页位置",desktopPrefs.locked()?"已锁定  ·  解锁后同步最新常用顺序":"保持当前图标顺序，不随最近使用变化",()->{
+                if(desktopPrefs.locked())desktopPrefs.unlock();
+                else{
+                    List<String> order=desktopPrefs.locked()?desktopPrefs.slots():dockOrder(true);
+                    if(order.isEmpty()){toast("请先显示至少一个应用");return;}
+                    desktopPrefs.lock(order);
+                }
+                render();
+            });
+    }
+
+    private void tvManage(LinearLayout rows){
+        if(!page.equals("manage:pins")){
+            dockSettings(rows);
+            row(rows,"编辑快捷控制","也可在快捷面板长按确定键",()->go("controls"));
+            row(rows,"显示与隐藏应用","勾选要显示的应用，不会卸载软件",this::editDrawerApps);
+        }
+        row(rows,"添加应用","从已安装应用中选择",()->go("choose:add"));
+        List<String> pins=store.pins(),titles=new ArrayList<>();
+        for(String id:pins)titles.add(label(id));
+        for(String id:pins){
+            row(rows,label(id),desktopPrefs.hidden(id)?"已隐藏  ·  选择后可恢复":(pins.size()>1?"左右移动，":"")+"确定编辑",()->go("edit:"+id));
+            View v=rows.getChildAt(rows.getChildCount()-1);
+            v.setTag("manage:pin:"+id);
+            horizontalMove(v,titles,pins.indexOf(id),delta->{
+                if(!store.movePinIfUnchanged(pins,id,delta))toast("常用应用已变化，请重新调整");
+                focus.put(page,"manage:pin:"+id);render();
+            });
+        }
+    }
+
+    private void renameApp(String id){
+        EditText name=new EditText(this);
+        name.setSingleLine(true);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+        name.setText(desktopPrefs.alias(id));
+        name.setHint("留空恢复原名");
+        name.setSelectAllOnFocus(true);
+        dialog().setTitle("修改显示名称").setView(name).setNegativeButton("取消",null)
+                .setPositiveButton("保存",(d,i)->{desktopPrefs.rename(id,name.getText().toString());render();}).show();
+    }
+
+    private void toggleHidden(String id){
+        boolean hide=!desktopPrefs.hidden(id);
+        if(hide && "home".equals(history.peek()) && !appsExpanded){
+            List<String> before=movableApps(visibleDock());
+            int index=before.indexOf(id);
+            if(index>=0){
+                // Prefer the next visible neighbour, then the previous one.
+                before.remove(id);
+                if(!before.isEmpty())focus.put("home","apps:pin:"+before.get(Math.min(index,before.size()-1)));
+            }
+        }
+        desktopPrefs.hide(id,hide);
+        AppCatalog.Entry app=find(id);
+        SharedPreferences drawer=getSharedPreferences("poster_tv_drawer",MODE_PRIVATE);
+        Set<String> selected=drawer.getStringSet("packages",null);
+        if(!hide && app!=null && selected!=null){
+            Set<String> next=new HashSet<>(selected);
+            next.add(app.component.getPackageName());
+            drawer.edit().putStringSet("packages",next).apply();
+        }
+        if(hide){toast("已隐藏，可在常用应用中恢复");onBackPressed();}
+        else render();
+    }
+    private void renderTvAppPicker(String operation){
+        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back=button("‹ 返回",this::onBackPressed);back.setTag("picker:back");
+        TextView title=text(operation.equals("add")?"添加常用应用":"选择应用",22);
+        if(wideEditor){
+            back.setText("‹  常用应用");back.setTextColor(TvSettingsScene.WHITE);
+            back.setBackground(null);back.setPadding(0,0,0,0);
+            title.setTextColor(TvSettingsScene.WHITE);title.setTypeface(null,android.graphics.Typeface.BOLD);
+            title.setTextSize(26);body.addView(back,-2,-2);body.addView(title);
+            back.setFocusable(false);
+        }
+        else {heading.addView(back);title.setPadding(dp(12),0,0,0);heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));body.addView(heading);}
+        if(back.isFocusable())focusRows.add(Arrays.asList(back));
+        LinearLayout tools=new LinearLayout(this);tools.setPadding(0,dp(8),0,dp(8));java.util.List<View> toolFocus=new ArrayList<>();
+        TextView search=button(pickerQuery.isEmpty()?"搜索应用":"搜索："+pickerQuery,this::searchPicker);search.setSingleLine(true);search.setEllipsize(android.text.TextUtils.TruncateAt.END);search.setTag("picker:search");tools.addView(search,new LinearLayout.LayoutParams(0,dp(48),1));toolFocus.add(search);
+        if(!pickerQuery.isEmpty()){TextView clear=button("清除",()->{pickerQuery="";pickerPage=0;focus.put(page,"picker:search");render();});clear.setTag("picker:clear");tools.addView(clear);toolFocus.add(clear);}
+        body.addView(tools);focusRows.add(toolFocus);
+        if(wideEditor)for(View v:toolFocus)gridButton((TextView)v);
+        java.util.List<AppCatalog.Entry> matches=new ArrayList<>();String query=pickerQuery.trim().toLowerCase(Locale.ROOT);
+        for(AppCatalog.Entry app:desktopApps){if(desktopPrefs.hidden(app.id()))continue;if(operation.equals("add")&&store.pins().contains(app.id()))continue;if(!query.isEmpty()&&!app.title.toLowerCase(Locale.ROOT).contains(query)&&!app.component.getPackageName().toLowerCase(Locale.ROOT).contains(query))continue;matches.add(app);}
+        int columns=4;int rowCount=Math.max(1,Math.min(3,(layout().contentHeight-150)/130));int size=columns*rowCount;
+        int pages=Math.max(1,(matches.size()+size-1)/size);pickerPage=Math.max(0,Math.min(pickerPage,pages-1));
+        ScrollView viewport=new ScrollView(this);viewport.setTag("picker:viewport");viewport.setFillViewport(true);LinearLayout grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);grid.setPadding(dp(3),dp(6),dp(3),dp(6));viewport.addView(grid);body.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
+        if(wideEditor){grid.setGravity(Gravity.CENTER_VERTICAL);grid.setClipChildren(false);}
+        if(matches.isEmpty())note(grid,catalog.loading()&&!catalog.loaded()?"正在读取应用…":!catalog.error().isEmpty()?catalog.error():query.isEmpty()?"没有可添加的应用":"没有找到应用，试试更短的名称");
+        for(int start=pickerPage*size;start<Math.min(matches.size(),(pickerPage+1)*size);start+=columns){
+            LinearLayout line=new LinearLayout(this);line.setClipChildren(false);java.util.List<View> row=new ArrayList<>();
+            for(int col=0;col<columns;col++){
+                int index=start+col;View tile;
+                if(index<Math.min(matches.size(),(pickerPage+1)*size)){
+                    AppCatalog.Entry app=matches.get(index);tile=appleTile(app.id(),"picker:app:"+app.id());tile.setOnClickListener(v->selectPickerApp(operation,app.id()));tile.setOnLongClickListener(null);tile.setLongClickable(false);
+                    boolean selected=operation.equals("media")?store.media().contains(app.id()):operation.equals("game")&&store.games().contains(app.id());
+                    tile.setSelected(selected);TextView label=(TextView)((LinearLayout)tile).getChildAt(1);label.setText((selected?"✓ ":"")+app.title);label.setSingleLine(false);label.setMaxLines(2);tile.setContentDescription(app.title+(selected?"，已加入":""));
+                    if(wideEditor){
+                        label.setTextColor(TvSettingsScene.WHITE);
+                        label.setTextSize(16);label.setMaxLines(1);
+                        View icon=((LinearLayout)tile).getChildAt(0);
+                        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(78),dp(78)));
+                        tile.setPadding(dp(6),dp(5),dp(6),dp(6));
+                        gridFocus(tile,icon);
+                    }
+                    row.add(tile);
+                }else tile=new View(this);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(124),1);lp.setMargins(dp(4),dp(3),dp(4),dp(3));line.addView(tile,lp);
+            }grid.addView(line);focusRows.add(row);
+        }
+        LinearLayout footer=new LinearLayout(this);footer.setGravity(Gravity.CENTER_VERTICAL);footer.setPadding(0,dp(6),0,0);java.util.List<View> footerFocus=new ArrayList<>();
+        TextView previous=button("上一页",()->{pickerPage--;focus.put(page,"picker:previous");render();});previous.setTag("picker:previous");previous.setEnabled(pickerPage>0);previous.setAlpha(pickerPage>0?1f:.35f);footer.addView(previous);if(previous.isEnabled())footerFocus.add(previous);
+        TextView count=text((pickerPage+1)+" / "+pages+" 页 · "+matches.size()+" 个",13);count.setGravity(Gravity.CENTER);footer.addView(count,new LinearLayout.LayoutParams(0,-2,1));
+        TextView next=button("下一页",()->{pickerPage++;focus.put(page,"picker:next");render();});next.setTag("picker:next");next.setEnabled(pickerPage+1<pages);next.setAlpha(next.isEnabled()?1f:.35f);footer.addView(next);if(next.isEnabled())footerFocus.add(next);body.addView(footer);if(!footerFocus.isEmpty())focusRows.add(footerFocus);
+        if(wideEditor){
+            if(pages==1)footer.setVisibility(View.GONE);
+            else {gridButton(previous);gridButton(next);count.setTextColor(TvSettingsScene.WHITE);}
+        }
+        String saved=focus.getOrDefault(page,"");View target=root.findViewWithTag(saved);if(target==null||!target.isEnabled()){String first=matches.isEmpty()?"picker:search":"picker:app:"+matches.get(pickerPage*size).id();focus.put(page,first);}
+    }
+    private void tvGallery(LinearLayout rows) {
+        if(wideEditor){
+            LinearLayout toolbar=new LinearLayout(this);
+            TextView reset=button("使用内置背景",()->wallpapers.usePicture(""));
+            TextView add=button("添加图片",wallpapers::pickPictures);
+            reset.setTag("row:使用内置背景");add.setTag("row:添加图片");
+            gridButton(reset);gridButton(add);
+            toolbar.addView(reset,new LinearLayout.LayoutParams(0,dp(42),1));
+            LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,dp(42),1);
+            right.leftMargin=dp(12);toolbar.addView(add,right);
+            rows.addView(toolbar);toolbar.setPadding(dp(4),0,dp(4),dp(10));
+            focusRows.add(Arrays.asList(reset,add));
+        }else{
+        row(rows, "使用内置背景", "云海初晴", () -> wallpapers.usePicture(""));
+        View back=root.findViewWithTag("button:‹ 返回");
+        if(back!=null && back.isFocusable())focusRows.add(java.util.Collections.singletonList(back));
+        focusRows.add(java.util.Collections.singletonList(rows.getChildAt(rows.getChildCount()-1)));
+        }
+        List<String> files = store.pictures();
+        if (files.isEmpty()) note(rows, "还没有背景图片。");
+        int columns=wideEditor?4:layout().width>layout().height && layout().width>=640?3:layout().width>=480?3:layout().width>=300?2:1;
+        int gap=dp(8);
+        for(int start=0;start<files.size();start+=columns){
+            LinearLayout band=new LinearLayout(this);
+            LinearLayout.LayoutParams bandSize=new LinearLayout.LayoutParams(-1,-2);
+            bandSize.bottomMargin=gap;
+            rows.addView(band,bandSize);
+            List<View> choices=new java.util.ArrayList<>();
+            focusRows.add(choices);
+            for(int column=0;column<columns;column++){
+                int i=start+column;
+                LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-2,1);
+                if(column>0)size.setMarginStart(gap);
+                if(i>=files.size()){band.addView(new Space(this),size);continue;}
+                String path=files.get(i);
+                boolean current=path.equals(store.background())&&!wallpapers.videoSelected();
+                String label="图片 "+(i+1)+(current?" · 当前使用":"");
+                LinearLayout tile=new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                focusStyle(tile,"wallpaper:picture:"+path);
+                tile.setContentDescription(label+"，预览、使用与删除");
+                tile.setOnClickListener(v->go("picture:"+path));
+                tile.setPadding(gap,gap,gap,gap);
+                ImageView photo=new ImageView(this){
+                    @Override protected void onDraw(android.graphics.Canvas c){
+                        if(!wideEditor||c.isHardwareAccelerated()){super.onDraw(c);return;}
+                        android.graphics.Path path=new android.graphics.Path();
+                        path.addRoundRect(0,0,getWidth(),getHeight(),dp(11),dp(11),android.graphics.Path.Direction.CW);
+                        int save=c.save();c.clipPath(path);super.onDraw(c);c.restoreToCount(save);
+                    }
+                    @Override protected void onMeasure(int w,int h){
+                        super.onMeasure(w,MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w)*9/16,MeasureSpec.EXACTLY));
+                    }
+                };
+                photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                photo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                photo.setBackground(shape(android.graphics.Color.TRANSPARENT));
+                photo.setClipToOutline(true);
+                tile.addView(photo,new LinearLayout.LayoutParams(-1,-2));
+                TextView title=text(label,compact()?13:16);
+                title.setGravity(Gravity.CENTER);
+                title.setPadding(0,gap,0,0);
+                if(current)title.setTypeface(null,android.graphics.Typeface.BOLD);
+                tile.addView(title,new LinearLayout.LayoutParams(-1,-2));
+                band.addView(tile,size);
+                choices.add(tile);
+                if(wideEditor){
+                    tile.setPadding(dp(4),dp(4),dp(4),dp(4));
+                    photo.setBackground(TvSettingsScene.round(0x14000000,dp(11)));
+                    title.setTextColor(TvSettingsScene.WHITE);
+                    gridFocus(tile,photo);
+                }
+                images.thumbnail(path,photo,()->title.setText(label+" · 无法预览"));
+            }
+        }
+        if(wideEditor)return;
+        row(rows, "添加图片", "最多 8 张", wallpapers::pickPictures);
+        focusRows.add(java.util.Collections.singletonList(rows.getChildAt(rows.getChildCount()-1)));
+    }
 }

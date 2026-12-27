@@ -1,0 +1,280 @@
+<style>
+#orderPanel{margin:8px 0 16px;padding:13px;border:1px solid var(--line,#d8e3dc);border-radius:16px;background:rgba(110,146,170,.08)}
+#orderPanel header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;position:static;background:none}
+#orderPanel strong{font-size:15px}
+#orderPanel p,#orderPanel label{font-size:13px;line-height:1.5;margin:6px 0}
+#orderPanel #orderChoice{display:flex;gap:8px;align-items:center;min-height:40px;font-weight:600}
+#orderChoice #orderSync{flex:none;width:20px;height:20px;min-height:20px;margin:0;padding:0}
+#orderPanel #orderRefresh{width:auto;min-height:36px;padding:4px 10px;font-size:14px}
+#orderPanel #orderWarn{color:var(--error,#ac4a14);font-weight:600}
+#orderDock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 6px;margin:10px 0}
+#orderDock .cell{min-width:0;text-align:center;font-size:12px;border-radius:10px;padding:4px 0}
+#orderDock .cell span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#orderDock .gap{opacity:.65}
+#quickSheet #orderDock .grip.wide,#orderDock .grip.wide{width:min(100%,78px);border-radius:9px}
+#orderDock .grip.wide img{object-fit:contain}
+#quickSheet #orderDock .grip,#quickSheet #pins .grip,#orderDock .grip,#pins .grip{display:inline-flex;position:relative;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;flex:none;background:rgba(128,150,166,.15);border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;overflow:hidden;font-size:16px;font-weight:600;color:inherit;padding:0;border:0}
+#orderDock .grip img,#pins .grip img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+#quickSheet #orderDock .grip.circle,#orderDock .grip.circle{border-radius:50%}
+#orderDock .target,#pins .target{outline:2px solid #42a99f;outline-offset:-2px;background:rgba(66,169,159,.18)}
+#orderDock .moving,#pins .moving{opacity:.55}
+#pins .item>span{min-width:0;font-size:14px}
+#pins .item>button:not(.grip){width:auto;flex:none;font-size:14px;white-space:nowrap}
+#orderPanel [hidden]{display:none!important}
+</style>
+<div id="orderPanel" hidden>
+<header><strong id="orderTitle"></strong><button id="orderRefresh" type="button">刷新</button></header>
+<label id="orderChoice" hidden><input id="orderSync" type="checkbox"> 同步调整已锁定的首页位置</label>
+<p id="orderHelp"></p>
+<div id="orderDock"></div>
+<p id="orderTip"></p>
+<div id="orderWarn" role="alert"></div>
+</div>
+<script>
+const phoneOrder=(()=>{
+  'use strict';
+  const by=id=>document.getElementById(id), sync=by('orderSync'), dock=by('orderDock');
+  const paired=()=>!!by('artApp'), send=(action,data)=>paired()?request(action,data):api(action,data);
+  const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+  const visible=()=>state.order.slots.filter(Boolean);
+  const tv=()=>state.style==='tv_poster';
+  const hasArt=()=>paired()&&tv()&&artId&&(by('artName').value!==artBaseline||by('artFile').files.length);
+  let positions=[],images=new Map(),active=false,loading=false,stale=false,preview='',serial=0;
+  const dirty=()=>!!(sync.checked||hasArt()||!equal(pins,state.pins));
+  const warn=msg=>{by('orderWarn').textContent=msg;};
+  function conflict(){
+    stale=true;
+    warn('电视端已有变化。已保留手机草稿，请刷新后重新整理。');
+  }
+  function reset(){
+    sync.checked=false;positions=[];images=new Map();preview='';serial++;
+    stale=false;warn('');
+  }
+  function accept(next,keep){
+    if(keep&&state.order.version!==next.order.version){
+      conflict();
+      // Preserve the revision attached to the draft even during an unrelated settings read.
+      Object.assign(next,{apps:state.apps,pins:state.pins,order:state.order,style:state.style});
+    }else if(!keep)reset();
+  }
+  function project(list,order){
+    const shared=order.filter(id=>list.includes(id));
+    let i=0;
+    return list.map(id=>shared.includes(id)?shared[i++]:id);
+  }
+  function display(){
+    const o=state.order;
+    if(!tv())return pins.slice(0,8);
+    if(!o.locked){
+      const available=new Set(state.apps.filter(a=>!a.hidden).map(a=>a.id));
+      return [...new Set([...pins,...o.fallback])].filter(id=>available.has(id)).slice(0,o.count);
+    }
+    let i=0;
+    return o.slots.map(id=>id&&sync.checked?positions[i++]:id);
+  }
+  function move(list,from,to){
+    const result=list.slice();
+    result.splice(to,0,result.splice(from,1)[0]);
+    return result;
+  }
+  function rearrange(top,from,to){
+    if(top){
+      const row=display().filter(Boolean), changed=move(row,from,to);
+      if(state.order.locked){
+        if(!sync.checked)return;
+        positions=changed;
+        pins=project(pins,changed);
+      }else if(row.some(id=>!pins.includes(id))){
+        if(!confirm('预览里有自动补位的应用。将这组应用加入常用并按新顺序排列？'))return;
+        pins=[...changed,...pins.filter(id=>!row.includes(id))];
+      }else pins=project(pins,changed);
+    }else pins=move(pins,from,to);
+    renderPins();
+  }
+  function edit(id){
+    if(!paired()||!tv()||!state.apps.some(a=>a.id===id))return;
+    if(id!==artId){
+      by('artApp').value=id;
+      by('artApp').dispatchEvent(new Event('change'));
+      if(id!==artId)return;
+    }
+    by('artEdit').open=true;
+    by('artEdit').scrollIntoView({block:'nearest'});
+    by('artName').focus();
+  }
+  function grip(node,id,label,top,from){
+    const button=document.createElement('button');
+    button.type='button';button.className='grip';button.dataset.app=id;
+    if(top&&state.order.shape===0)button.classList.add('wide');
+    if(top&&state.order.shape===2)button.classList.add('circle');
+    button.setAttribute('aria-label',label+'，拖动排序'+(paired()&&tv()?'，轻点编辑':''));
+    button.textContent=Array.from(label)[0]||'·';
+    node.prepend(button);
+    button.onclick=e=>{if(e.detail===0)edit(id);};
+    button.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      const group=top?dock:by('pins'), selector=top?'.cell:not(.gap)':'.item';
+      const rows=[...group.querySelectorAll(selector)];
+      let target=null,drag=false,ghost=null;
+      button.setPointerCapture(e.pointerId);
+      function finish(){
+        ghost?.remove();
+        node.classList.remove('moving');target?.classList.remove('target');
+        button.onpointermove=button.onpointerup=button.onlostpointercapture=button.onpointercancel=null;
+      }
+      function point(ev){
+        if(Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<5&&!drag)return;
+        drag=true;
+        if(top&&state.order.locked&&!sync.checked){warn('先勾选同步，再拖动首页图标。');return;}
+        if(!ghost){
+          ghost=button.cloneNode(true);
+          ghost.removeAttribute('data-app');
+          ghost.setAttribute('aria-hidden','true');
+          ghost.tabIndex=-1;
+          ghost.style.cssText='position:fixed;pointer-events:none;z-index:10;opacity:.9;transform:translate(-50%,-65%);width:'+button.offsetWidth+'px';
+          group.append(ghost);
+        }
+        ghost.style.left=ev.clientX+'px';ghost.style.top=ev.clientY+'px';
+        node.classList.add('moving');
+        target?.classList.remove('target');
+        const dest=document.elementFromPoint(ev.clientX,ev.clientY)?.closest(selector);
+        target=rows.includes(dest)?dest:null;
+        if(target&&target!==node)target.classList.add('target');
+      }
+      button.onpointermove=point;
+      button.onlostpointercapture=button.onpointercancel=finish;
+      button.onpointerup=ev=>{
+        point(ev);finish();
+        if(!drag)edit(id);
+        else if(target&&target!==node)rearrange(top,from,rows.indexOf(target));
+      };
+    };
+  }
+  const grips=()=>[...document.querySelectorAll('#orderDock .grip[data-app],#pins .grip[data-app]')];
+  function paint(){
+    for(const button of grips()){
+      const id=button.dataset.app,src=preview&&id===artId?preview:images.get(id);
+      if(!src||button.firstChild?.src===src)continue;
+      const img=new Image();img.alt='';img.draggable=false;img.src=src;
+      button.replaceChildren(img);
+    }
+  }
+  async function loadIcons(){
+    if(!active||loading||!state?.order)return;
+    loading=true;
+    try{
+      for(;;){
+        const cache=images,allowed=new Set(state.apps.map(a=>a.id));
+        const ids=[...new Set(grips().map(b=>b.dataset.app))].filter(id=>allowed.has(id)&&!cache.has(id)).slice(0,8);
+        if(!ids.length)break;
+        const result=await send('appIcons',{ids});
+        if(cache!==images)continue;
+        for(const id of ids)cache.set(id,result.icons[id]||'');
+        paint();
+      }
+    }catch(e){if(!stale)warn('部分图标未加载，可刷新重试。');}
+    finally{loading=false;}
+  }
+  function render(){
+    const o=state.order,locked=o.locked;
+    if(sync.checked)positions=project(positions,pins);
+    const apps=new Map(state.apps.map(a=>[a.id,a]));
+    function label(id){
+      const app=apps.get(id);
+      return hasArt()&&artId===id?by('artName').value.trim()||app.original:app?.name||id;
+    }
+    by('orderPanel').hidden=false;
+    by('orderTitle').textContent=tv()?'电视首页 · '+(locked?'已锁定':'自动排列'):'常用预览 · 前 8 个';
+    by('orderChoice').hidden=!locked;
+    by('appsSave').textContent=locked?(sync.checked?'保存并同步首页位置':'保存设置 · 保留首页位置'):'保存应用设置';
+    by('orderHelp').textContent=locked?(sync.checked?'可拖动预览。只调整已锁定的应用，空位保留。':'仅保存常用顺序，首页位置不变。'):
+      tv()?'按常用顺序显示，空余位置由最近等应用补齐。':'拖动图标或使用上下箭头调整顺序。';
+    dock.replaceChildren();
+    const row=display();
+    dock.style.gridTemplateColumns='repeat('+Math.max(1,row.length>4?Math.ceil(row.length/2):row.length)+', minmax(0,1fr))';
+    let at=0;
+    row.forEach((id,index)=>{
+      const node=document.createElement('div'),text=document.createElement('span');
+      node.className='cell'+(id?'':' gap');
+      text.textContent=(index+1)+' '+(id?label(id):'空位');
+      node.append(text);
+      if(id)grip(node,id,label(id),true,at++);
+      dock.append(node);
+    });
+    if(!row.some(Boolean))dock.textContent=tv()?'全部应用':'暂无常用应用';
+    by('orderTip').textContent=(locked&&!sync.checked?'拖动下方常用图标排序':'拖动图标预览顺序')+(paired()&&tv()?'，轻点图标改名或换图':'')+'。'+(dirty()?'更改尚未保存。':'');
+    by('pins').querySelectorAll('.item').forEach((node,i)=>{
+      const id=pins[i],name=label(id);
+      node.querySelector('span').textContent=name+(apps.get(id)?.hidden?' · 已隐藏':!apps.has(id)?' · 暂不可用':'');
+      node.querySelector('.grip')?.remove();grip(node,id,name,false,i);
+    });
+    paint();loadIcons();
+  }
+  sync.onchange=()=>{
+    positions=visible();
+    if(!stale)warn('');
+    render();
+  };
+  async function artPreview(savedId){
+    // A separate appearance save keeps the order draft. Retire any in-flight
+    // icon reads using the previous revision before repainting this app.
+    if(savedId){images=new Map(images);images.delete(savedId);}
+    const n=++serial;
+    preview='';render();
+    if(!hasArt()||!by('artFile').files.length)return;
+    try{
+      const data=await iconData(by('artFile').files[0]);
+      if(n!==serial)return;
+      preview='data:image/'+(data.startsWith('/9j')?'jpeg':'png')+';base64,'+data;
+      paint();
+    }catch(e){if(n===serial)warn(e.message);}
+  }
+  async function refresh(){
+    if(dirty()&&!confirm('放弃手机未保存的更改，读取电视当前设置？'))return;
+    try{
+      const next=await send('state');
+      reset();
+      if(paired())note('已刷新电视端设置。');
+      else by('appsMsg').textContent='已刷新电视端设置。';
+      Object.assign(state,{order:next.order,pins:next.pins,apps:next.apps,style:next.style});
+      pins=state.pins.slice();
+      if(paired()){
+        confirmSettings({});
+        by('artEdit').hidden=!tv();
+        options(by('artApp'),state.apps);
+        showAppArt();
+        by('appsValue').textContent=pins.length+' 个常用';
+      }
+      renderPins();
+    }catch(e){warn(e.message);}
+  }
+  by('orderRefresh').onclick=refresh;
+  async function payload(){
+    if(stale)throw Error('电视端已有变化，请刷新后重新整理。');
+    const data={pins:pins.slice(),version:state.order.version};
+    if(sync.checked)data.positions=positions.slice();
+    if(hasArt()){
+      data.appearance={id:artId,name:by('artName').value.trim()};
+      if(by('artFile').files.length)data.appearance.icon=await iconData(by('artFile').files[0]);
+    }
+    return data;
+  }
+  function saved(data,result){
+    state.pins=data.pins.slice();
+    if(data.positions){
+      let i=0;
+      state.order.slots=state.order.slots.map(id=>id?data.positions[i++]:id);
+    }
+    state.order.version=result.version;
+    if(data.appearance){
+      const a=data.appearance,app=state.apps.find(item=>item.id===a.id);
+      app.alias=a.name;app.name=a.name||app.original;
+      if(a.icon!==undefined)app.customIcon=!!a.icon;
+      showAppArt();
+    }
+    reset();renderPins();
+  }
+  return {render,accept,reset,dirty,payload,saved,artPreview,open(){active=true;loadIcons();},
+    error(e){if(e.message.includes('刷新'))conflict();throw e;}};
+})();
+</script>

@@ -53,6 +53,7 @@ final class GameSection {
         render(body,null);
     }
     private String posterTab;
+    GameControls controls(){return new GameControls(a);}
     boolean gridMode;
     void toggleGrid(){
         gridMode=!gridMode;
@@ -583,16 +584,42 @@ final class GameSection {
             library.toggle(file);
             redraw.run();
         });
+        controlOption(ui,panel,content,GameControls.key(file,null));
         panel.open(first);
+    }
+
+    private void controlOption(GameCenterUi ui,GameCenterUi.Panel panel,LinearLayout list,String key){
+        GameControls controls=controls();
+        int current=GameControls.value(controls.snapshot(),key);
+        option(ui,panel,list,"操作方式 · "+GameControls.LABELS[current],()->{
+            GameCenterUi.Panel choices=ui.new Panel("标记已试过的操作方式",false);
+            LinearLayout body=choices.scrollBody();
+            View selected=null;
+            for(int i=0;i<GameControls.LABELS.length;i++){
+                int choice=i;
+                View row=option(ui,choices,body,GameControls.LABELS[i]+(i==current?"   ✓":""),()->{
+                    if(choice==current)return;
+                    controls.mark(key,choice);
+                    int mode=GameControls.mode(posterState.filter);
+                    if(mode!=0 && !GameControls.matches(mode,choice))
+                        posterTab="game:category:"+posterState.filter;
+                    redraw.run();
+                });
+                if(i==current)selected=row;
+            }
+            choices.open(selected);
+        });
     }
 
     void appActions(PosterGameCatalog catalog,AppCatalog.Entry app){
         GameCenterUi ui=new GameCenterUi(a);
         GameCenterUi.Panel panel=ui.new Panel(app.title,false);
-        View item=option(ui,panel,panel.scrollBody(),catalog.favorite(app)?"取消收藏":"加入收藏",()->{
+        LinearLayout content=panel.scrollBody();
+        View item=option(ui,panel,content,catalog.favorite(app)?"取消收藏":"加入收藏",()->{
             catalog.toggle(app);
             redraw.run();
         });
+        controlOption(ui,panel,content,GameControls.key(null,app));
         panel.open(item);
     }
 

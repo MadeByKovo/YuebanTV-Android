@@ -9,6 +9,7 @@ import org.json.*;
 
 /** Opt-in, per physical input device. Never changes the legacy default mappings. */
 final class RemoteProfiles {
+ static final int BASIC_KEYS=5; // D-pad and OK. Back can stay with Android.
  static final int[] TARGETS={19,20,21,22,23,4,82,KeyEvent.KEYCODE_POWER,KeyEvent.KEYCODE_VOLUME_MUTE,KeyEvent.KEYCODE_BUTTON_MODE,KeyEvent.KEYCODE_SETTINGS,KeyEvent.KEYCODE_TV_INPUT,KeyEvent.KEYCODE_HOME,KeyEvent.KEYCODE_VOLUME_DOWN,KeyEvent.KEYCODE_VOLUME_UP};
  static final String[] LABELS={"上","下","左","右","确定","返回","菜单","电源","静音","鼠标","设置","输入源","主页","音量−","音量+"};
  final SharedPreferences prefs;
@@ -95,15 +96,23 @@ final class RemoteProfiles {
   saveChannels(id, name, map, Collections.emptySet());
  }
  void saveChannels(String id, String name, Map<String,Integer> map, Set<String> channels) {
+  requireKeys(map, 6);
   store(id, name, map, channels, true);
  }
  String saveLocal(String id, String name, Map<String,Integer> map, Set<String> channels) {
+  requireKeys(map, BASIC_KEYS);
   return store(id, name, map, channels, false);
  }
+ // Only the explicit card/list editor may save a partial layout.
+ String saveEditor(String id, String name, Map<String,Integer> map, Set<String> channels) {
+  return store(id, name, map, channels, false);
+ }
+ private static void requireKeys(Map<String,Integer> map, int required) {
+  for (int i = 0; i < required; i++) if (!map.containsValue(TARGETS[i])) throw new IllegalArgumentException("Missing key");
+ }
  private String store(String id, String name, Map<String,Integer> map, Set<String> channels, boolean global) {
-  if (id == null || id.length() > 512 || map.size() < 6 || map.size() > TARGETS.length)
+  if (id == null || id.length() > 512 || map.isEmpty() || map.size() > TARGETS.length)
    throw new IllegalArgumentException("Incomplete profile");
-  for (int i = 0; i < 6; i++) if (!map.containsValue(TARGETS[i])) throw new IllegalArgumentException("Missing key");
   Groups groups = new Groups(prefs.getAll());
   String root = groups.rootFor(id);
   Set<String> selected = new LinkedHashSet<>();

@@ -39,7 +39,7 @@ public class WallpaperRetentionTest {
         assertEquals(370L, view.stop());
     }
 
-    @Test public void bothDesktopStylesKeepFixedImageAndVideoSelectionDespiteRetiredScenePreferences() throws Exception {
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void bothDesktopStylesKeepFixedImageAndVideoSelectionDespiteRetiredScenePreferences() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         HomeStore store = new HomeStore(context);
         File photo = new File(context.getFilesDir(), "fixed.png");

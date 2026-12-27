@@ -121,9 +121,9 @@ public class Stream196Test {
         assertEquals(Arrays.asList("games","home"),n.pages());assertTrue(n.options().contains("pcstream"));
     }
     @Test public void classic()throws Exception{exercise(false,"classic");}
-    @Test public void poster()throws Exception{exercise(true,"poster");}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void poster()throws Exception{exercise(true,"poster");}
     @Test @Config(qualifiers="w400dp-h840dp-port-xhdpi") public void narrowClassic()throws Exception{exercise(false,"classic-phone");}
-    @Test @Config(qualifiers="w400dp-h840dp-port-xhdpi") public void narrowPoster()throws Exception{exercise(true,"poster-phone");}
+    @Test @Config(qualifiers="w400dp-h840dp-port-xhdpi",shadows=VisiblePosterDesktop.class) public void narrowPoster()throws Exception{exercise(true,"poster-phone");}
     private void exercise(boolean poster,String name)throws Exception{
         start(poster);
         assertTrue(button("retry").requestFocusFromTouch());
@@ -152,7 +152,7 @@ public class Stream196Test {
         assertTrue(i.getBooleanExtra("material_direct_open",false));
         assertNull(ReflectionHelpers.getField(pane,"connection"));
     }
-    @Test public void manageAndManualAdd()throws Exception{
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void manageAndManualAdd()throws Exception{
         start(true);pane.update(pc("PC",PairState.PAIRED));
         button("manage").performClick();
         Intent i=shadowOf(home).getNextStartedActivity();

@@ -29,6 +29,7 @@ public class HomeUpdatePromptTest {
     @Test public void welcomeAndSettingsTakePriorityUntilTheLauncherIsVisible() throws Exception {
         assumeFalse(BuildConfig.COEXIST_TEST);
         Context app = RuntimeEnvironment.getApplication();
+        AppleTvStyle.choose(app, AppleTvStyle.CLASSIC);
         UpdateCenter.offer = null;
         UpdateCenter.prefs(app).edit().putBoolean("auto", false).commit();
         app.getSharedPreferences("welcome", 0).edit().putBoolean("pending", true).commit();

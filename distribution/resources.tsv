@@ -15,8 +15,9 @@ app/src/main/assets/hongguo_display.sh	22daeef8f2a163a94adad1c9a34f8e48950e5594c
 app/src/main/assets/licenses/NotoSansSC-OFL.txt	6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/licenses/TitleDB-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/licenses/yueban_wordmark.txt	14a2df62fda5d2bc5c18998799274f1efef67b45fcf0d45f756102cf96d54704	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
-app/src/main/assets/phone-remote.html	46fe51bd7f7b6d6b8a6d4f137d5e7a26a4c71d744208d2875b3129fd4f2f3b48	first-party	公开候选逐项核验记录；第一方工程输入。
-app/src/main/assets/phone-setup.html	e5b9f3449164287c306dbdfb09a3a7682940aa52a122ccb49b2153f3ec534628	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/phone-order.html	4d44262c5602fa56978a2add497af95a0e3734dc3dae14c147b6788cdb207b63	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/phone-remote.html	3d7527fac38612f75346af7b711248c8ef2c88fe58d838ac2dbca348389700d7	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/phone-setup.html	9a9ac8871c4d99057a2244191ba1d449164448158521e7796280a3ebdc255109	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/remote-guide-images.json	f37d103cb123b4e300281befc0cd1f87704363f013f0041324d2b7ac0e478df9	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/assets/remote-guide.json	11acedd072d01ab19b8b5ce16931a6e19464dc6aaa964a28841efd4be5e6d7c3	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/support/config.json	fd948409af8a4f79c0b3aa924e40edddd44f4bf9fc5e253a00289a54cdf3baa9	first-party	与冻结 APK 的公开策略配置逐字节一致。
@@ -79,7 +80,7 @@ app/src/main/res/drawable-nodpi/cartridge_red.webp	bc08d4ac80167de0c2cf128c4a34b
 app/src/main/res/drawable-nodpi/cartridge_shadow.webp	7b92a97f7362063e6d71b4b336d8f9f68451ad1294fbe591d79bdaf0e6653cfb	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/res/drawable-nodpi/cartridge_violet.webp	bc4e6169a2a59fa6a469781efd736474362df67a536b1e3cca4dea541b369428	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/res/drawable-nodpi/classic_start_texture.png	8c2f17c0c25ea8f99889ab9cf469e8b01f64b0d6f64fde7eb377bdddcc3aba20	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
-app/src/main/res/drawable-nodpi/coast_dawn.png	a4b4bc155a90cf56398de38f33b3de9b51119ab7fc2cc27050547c31e6f88c40	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
+app/src/main/res/drawable-nodpi/coast_dawn.png	8832866bd3cc9bd6e6800fea513f134def6320cca2331716091e8fd7b5a6bd1c	first-party	Yueban Cloud Sea wallpaper. See third_party/artwork/procedural-art.md.
 app/src/main/res/drawable-nodpi/deck_cavity.webp	74f8ac01dde395e3016a30b9147277149848e5e8b78eb959c03a965583371c71	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/res/drawable-nodpi/deck_paper.png	b5a112c6874173ca8c0d5a2e97b139946d91a296d108d6c97f15708ac2737ba7	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/res/drawable-nodpi/deck_reflection.png	f08b354fdf6fcb7b5fa142cb1cc5367dbea6abdfc3c938428fca4f059ea12593	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.

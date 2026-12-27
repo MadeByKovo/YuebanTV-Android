@@ -76,7 +76,7 @@ public class WiredHomeRotationTest {
         assertEquals(-1,pending.getInt(wired));
     }
 
-    @Test public void manualRotationBlocksBothDesktops() {
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void manualRotationBlocksBothDesktops() {
         Context app = RuntimeEnvironment.getApplication();
         HomeStore preferences = new HomeStore(app);
         AppleTvStyle.select(app, true);

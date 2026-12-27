@@ -1,4 +1,4 @@
-"""Rebuild the four original RC1 bitmap assets using only geometry and seeded noise."""
+"""Rebuild the CRT and pet atlases. The bundled wallpaper is a separate project asset."""
 from pathlib import Path
 from math import sin, cos, pi
 import numpy as np
@@ -294,6 +294,6 @@ def atlases():
 if __name__=='__main__':
     DRAWABLE.mkdir(parents=True,exist_ok=True)
     (MAIN/"assets").mkdir(parents=True,exist_ok=True)
-    coast()
+    # Leave the supplied wallpaper intact. coast() only recreates the retired artwork.
     crt()
     atlases()

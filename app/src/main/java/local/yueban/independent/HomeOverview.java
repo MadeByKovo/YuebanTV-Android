@@ -22,21 +22,30 @@ import java.util.function.Supplier;
 final class HomeOverview {
     private final SharedPreferences info;
     private final Supplier<String> weather;
+    private final boolean television;
+    boolean detailsVisible(){ return details.getParent()!=null && details.getVisibility()==View.VISIBLE; }
+    private boolean enabled(SharedPreferences prefs,String key,boolean tv){
+        return tv ? tvEnabled(prefs,key) : enabled(prefs,key);
+    }
+    static boolean tvEnabled(SharedPreferences prefs,String key){
+        return prefs.getBoolean(key, !TrafficIndicator.KEY.equals(key) && !"weather".equals(key) && !"memory".equals(key) && !"storage".equals(key));
+    }
     private final TextView greeting;
     private final TextView details;
 
     HomeOverview(LinearLayout body, boolean compact, SharedPreferences info,
                  IntFunction<TextView> label, Supplier<String> weather) {
+        television=AppleTvStyle.television(body.getContext());
         this.info = info;
         this.weather = weather;
         greeting = label.apply(compact ? 15 : 18);
-        greeting.setVisibility(enabled(info, "greeting") ? View.VISIBLE : View.GONE);
+        greeting.setVisibility(enabled(info, "greeting", television) ? View.VISIBLE : View.GONE);
         body.addView(greeting);
 
         LinearLayout line = new LinearLayout(body.getContext());
-        boolean time = enabled(info, "time");
+        boolean time = enabled(info, "time", television);
         if (time) addClock(line, "HH:mm", compact ? 40 : 56, false);
-        if (enabled(info, "date")) addClock(line, "M月d日 EEEE", compact ? 14 : 19, time);
+        if (enabled(info, "date", television)) addClock(line, "M月d日 EEEE", compact ? 14 : 19, time);
         body.addView(line);
 
         details = label.apply(compact ? 13 : 15);
@@ -88,15 +97,19 @@ final class HomeOverview {
             setTextIfChanged(greeting, hour < 6 ? "凌晨好" : hour < 12 ? "上午好" : hour < 18 ? "下午好" : "晚上好");
         }
         StringBuilder text = new StringBuilder();
-        if (enabled(info, "lunar")) text.append(lunarDate());
-        if (enabled(info, "weather")) appendLine(text, weather.get());
-        boolean memory = enabled(info, "memory");
+        if (enabled(info, "lunar", television)) text.append(lunarDate());
+        if (enabled(info, "weather", television)) {
+            // Let the controller cancel stale requests even when the city was cleared.
+            String forecast = weather.get();
+            if (!television || !info.getString("coords", "").isEmpty()) appendLine(text, forecast);
+        }
+        boolean memory = enabled(info, "memory", television);
         if (memory) {
             ActivityManager.MemoryInfo ram = new ActivityManager.MemoryInfo();
             details.getContext().getSystemService(ActivityManager.class).getMemoryInfo(ram);
             appendLine(text, String.format(Locale.CHINA, "运存剩余 %.1f GB", ram.availMem / 1e9));
         }
-        if (enabled(info, "storage")) {
+        if (enabled(info, "storage", television)) {
             StatFs disk = new StatFs(details.getContext().getFilesDir().getPath());
             String storage = String.format(Locale.CHINA, "存储剩余 %.0f GB", disk.getAvailableBytes() / 1e9);
             if (memory) text.append(" · ").append(storage);

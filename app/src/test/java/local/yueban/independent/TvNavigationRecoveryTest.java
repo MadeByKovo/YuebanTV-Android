@@ -38,7 +38,7 @@ import static org.junit.Assert.*;
 
 /** Real Activity/view navigation under simulated configuration and lifecycle events. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=28,qualifiers="w960dp-h540dp-land-mdpi",shadows=TvNavigationRecoveryTest.WindowFocusShadow.class)
+@Config(sdk=28,qualifiers="w960dp-h540dp-land-mdpi",shadows={TvNavigationRecoveryTest.WindowFocusShadow.class,VisiblePosterDesktop.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class TvNavigationRecoveryTest {
  @Implements(Activity.class)
@@ -1846,22 +1846,23 @@ public class TvNavigationRecoveryTest {
  }
 
  @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk=35,qualifiers="w1920dp-h1080dp-land-mdpi")
- public void automaticCoastPreservesLightSheetsAcrossSettingsRoutes() throws Exception {
+ public void automaticCloudSeaPreservesDarkSheetsAcrossSettingsRoutes() throws Exception {
   AppleTvStyle.select(activity,true);AmbientStyle.select(activity,0);
   HomeStore store=new HomeStore(activity);store.reduceMotion(true);store.background("");
   route("games");settle();
   AmbientControlGlass.Wallpaper coast=activity.controlWallpaper();
   assertEquals("coast",field("controlWallpaperKey"));assertNotNull(coast);
-  assertTrue(coast.adaptive.light);assertFalse(coast.channelPalette.dark);
+  assertTrue(coast.brightness<AmbientTokens.AUTO_COAST_LIGHT);
+  assertFalse(coast.adaptive.light);assertTrue(coast.channelPalette.dark);
   assertSame(coast.channelPalette,activity.posterStyle().palette);
-  assertTrue(activity.controlGlass().light);
+  assertFalse(activity.controlGlass().light);
   route("settings");settle();
   PosterSettingsHub hub=(PosterSettingsHub)field("settingsHub");
   assertSame(coast,activity.controlWallpaper());assertEquals(coast.adaptive.canvas,hub.PAPER);
   Intent child=AmbientControlGlass.child(activity,new Intent());
   assertTrue(AmbientControlGlass.enabled(child));
   AmbientControlGlass.Wallpaper copy=AmbientControlGlass.wallpaper(child);
-  assertTrue(copy.adaptive.light);assertEquals(coast.adaptive.canvas,copy.adaptive.canvas);
+  assertFalse(copy.adaptive.light);assertEquals(coast.adaptive.canvas,copy.adaptive.canvas);
  }
 
  @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk=35)

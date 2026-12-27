@@ -76,9 +76,9 @@ public class FeatureIntegrationTest {
         assertEquals("pcstream",new NavigationPreferences(context).startup());
     }
 
-    @Test public void posterOffAndStaleCallbacks(){exercise(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterOffAndStaleCallbacks(){exercise(true);}
     @Test public void classicOffAndStaleCallbacks(){exercise(false);}
-    @Test public void tenVisitsReleaseEveryBinding(){
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void tenVisitsReleaseEveryBinding(){
         open(true);
         for(int i=0;i<10;i++){
             assertNotNull(connection());

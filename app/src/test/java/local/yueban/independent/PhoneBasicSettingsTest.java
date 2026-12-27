@@ -112,12 +112,12 @@ public class PhoneBasicSettingsTest {
         back(); assertEquals("nav:settings",home.getCurrentFocus().getTag());
     }
     @Test public void classicReturnsToExactEntries() { checkSettings(false); }
-    @Test public void appleReturnsToExactEntries() { checkSettings(true); }
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void appleReturnsToExactEntries() { checkSettings(true); }
     @Test @Config(sdk=35, qualifiers="w374dp-h360dp-land-mdpi")
     public void coverSizedPhoneWindowKeepsSettingsAndReturnFocus() {
         checkSettings(false);
     }
-    @Test @Config(sdk=35, qualifiers="w374dp-h360dp-land-mdpi")
+    @Test @Config(sdk=35, qualifiers="w374dp-h360dp-land-mdpi",shadows=VisiblePosterDesktop.class)
     public void coverSizedAppleWindowKeepsSettingsAndReturnFocus() {
         checkSettings(true);
     }

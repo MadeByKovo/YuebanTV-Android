@@ -280,7 +280,15 @@ public class SupportActivity extends PosterSettingsActivity {
         viewport.addView(sheet);
         TextView close=control("×","关闭弹窗",dialog::dismiss);
         close.setTextSize(20);
-        LinearLayout.LayoutParams closeParams=new LinearLayout.LayoutParams(dp(40),dp(36));
+        boolean tv=TvSettingsPopup.enabled(this);
+        if(tv){
+            close.setIncludeFontPadding(false);
+            close.setPadding(0,0,0,0);
+            close.setSingleLine();
+            close.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,Math.min(close.getTextSize(),dp(26)));
+        }
+        LinearLayout.LayoutParams closeParams=tv?new LinearLayout.LayoutParams(dp(48),dp(48)):
+                new LinearLayout.LayoutParams(dp(40),dp(36));
         closeParams.gravity=Gravity.END;
         sheet.addView(close,closeParams);
         LinearLayout columns=new LinearLayout(this);
@@ -293,7 +301,9 @@ public class SupportActivity extends PosterSettingsActivity {
         if (split) copy.setPadding(dp(4),0,dp(14),0);
         columns.addView(copy, split ? new LinearLayout.LayoutParams(0,WRAP,51) : new LinearLayout.LayoutParams(MATCH,WRAP));
         columns.addView(scan, split ? new LinearLayout.LayoutParams(0,WRAP,49) : new LinearLayout.LayoutParams(MATCH,WRAP));
-        copy.addView(icon(entry.icon,compact ? 32 : 46));
+        ImageView mark=icon(entry.icon,compact ? 32 : 46);
+        if(tv)mark.setColorFilter(TvSettingsScene.WHITE);
+        copy.addView(mark);
         copy.addView(label(entry.title,compact ? 20 : 26,TEXT,true),spaced(WRAP,WRAP,compact ? 4 : 10));
         copy.addView(label(entry.detail,compact ? 13 : 16,entry==Entry.WECHAT ? GOLD : MUTED,false),spaced(WRAP,WRAP,4));
         if (entry==Entry.WECHAT) {
@@ -342,7 +352,11 @@ public class SupportActivity extends PosterSettingsActivity {
             window.setBackgroundDrawable(glass);
         } else GlassMenu.styleControlWindow(this,window,skin);
         window.setDimAmount(.42f);
-        window.setWindowAnimations(motion ? R.style.SupportDialogAnimation : 0);
+        if(tv){
+            TvSettingsPopup.floating(this,window,viewport);
+            TvSettingsPopup.initial(dialog,close);
+        }
+        else window.setWindowAnimations(motion ? R.style.SupportDialogAnimation : 0);
         window.getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility());
         RemoteInput.install(window);
         dialog.setOnDismissListener(ignored -> {
@@ -353,7 +367,7 @@ public class SupportActivity extends PosterSettingsActivity {
             if (!isFinishing() && !isDestroyed()) rows.get(entry.key).requestFocusFromTouch();
         });
         dialog.show();
-        if (skin == null && Build.VERSION.SDK_INT>=31)
+        if (!tv && skin == null && Build.VERSION.SDK_INT>=31)
             page.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(8),dp(8),android.graphics.Shader.TileMode.CLAMP));
         sheet.measure(View.MeasureSpec.makeMeasureSpec(dp(width),View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));

@@ -14,6 +14,7 @@ import static org.junit.Assert.*;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class ClassicDesktopLayoutTest {
  static void checkLayout(int width,int height) {
+  AppleTvStyle.choose(RuntimeEnvironment.getApplication(),AppleTvStyle.CLASSIC);
   try(var controller=Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true)){
    HomeActivity a=controller.get();
    View root=a.getWindow().getDecorView();
@@ -24,7 +25,7 @@ public class ClassicDesktopLayoutTest {
    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
    MaterialHome desktop=root.findViewWithTag("material:container");
    assertNotNull(desktop);
-   assertEquals("经典桌面",AppleTvStyle.label(a));
+   assertEquals("卡片桌面",AppleTvStyle.label(a));
    for(String key:new String[]{"home","games","library","settings"}){
     View item=desktop.findViewWithTag("material:nav-"+key);
     assertNotNull(key,item);
@@ -45,16 +46,21 @@ public class ClassicDesktopLayoutTest {
   var prefs=app.getSharedPreferences("home_appearance",0);
   var material=app.getSharedPreferences("material_home",0);
   material.edit().putInt("rail_mode",0).putInt("theme",2).commit();
-  assertArrayEquals(new String[]{"经典桌面","海报桌面"},AppleTvStyle.NAMES);
+  assertArrayEquals(new String[]{"卡片桌面","极简桌面"},AppleTvStyle.names());
   for(boolean apple:new boolean[]{true,false})for(boolean enabled:new boolean[]{true,false}){
    prefs.edit().putBoolean("apple_tv",apple).putBoolean("material",enabled).commit();
    boolean poster=apple&&!enabled;
    assertEquals(poster,AppleTvStyle.enabled(app));
-   assertEquals(poster?"海报桌面":"经典桌面",AppleTvStyle.label(app));
-   assertEquals(poster?"apple":"material",new PhoneSetupConfig(app).remoteState().getString("style"));
+   assertEquals(poster?"极简桌面":"卡片桌面",AppleTvStyle.label(app));
+   assertEquals(poster?"tv_poster":"material",new PhoneSetupConfig(app).remoteState().getString("style"));
   }
   AppleTvStyle.choose(app,1);
+  assertTrue(AppleTvStyle.classic(app));
   AppleTvStyle.choose(app,2);
+  assertTrue(AppleTvStyle.television(app));
+  assertEquals("极简桌面",AppleTvStyle.label(app));
+  AppleTvStyle.choose(app,3);
+  assertEquals(2,AppleTvStyle.selected(app));
   assertTrue(AppleTvStyle.enabled(app));
   AppleTvStyle.choose(app,0);
   assertTrue(AppleTvStyle.classic(app));
@@ -63,14 +69,16 @@ public class ClassicDesktopLayoutTest {
  }
  @Test public void oldClassicRemoteUsesNewClassicOnly()throws Exception{
   Context app=RuntimeEnvironment.getApplication();
-  AppleTvStyle.select(app,true);
+  AppleTvStyle.choose(app,AppleTvStyle.TELEVISION);
   var panel=new org.json.JSONObject().put("panel","style").put("value","classic");
   var choices=RemoteHostPanel.handle(app,panel).getJSONArray("options");
   assertEquals(2,choices.length());
   assertTrue(choices.getJSONObject(0).getBoolean("selected"));
-  assertEquals("经典桌面",choices.getJSONObject(0).getString("label"));
+  assertEquals("卡片桌面",choices.getJSONObject(0).getString("label"));
   assertEquals("material",choices.getJSONObject(0).getString("id"));
-  assertEquals("海报桌面",choices.getJSONObject(1).getString("label"));
+  assertEquals("极简桌面",choices.getJSONObject(1).getString("label"));
+  assertEquals("tv_poster",choices.getJSONObject(1).getString("id"));
+  assertFalse(choices.getJSONObject(1).getBoolean("selected"));
   assertThrows(PhoneSetupConfig.InputError.class,()->RemoteHostPanel.handle(app,panel.put("value","bogus")));
   assertTrue(AppleTvStyle.classic(app));
  }

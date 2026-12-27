@@ -42,6 +42,8 @@ public class ProjectHomepageTest {
     }
 
     private void start() {
+        // These cases target the phone version row and the original quick panel.
+        AppleTvStyle.choose(org.robolectric.RuntimeEnvironment.getApplication(),AppleTvStyle.CLASSIC);
         controller = Robolectric.buildActivity(TestHome.class).create().start().resume().visible();
         home = controller.get();
         idle();

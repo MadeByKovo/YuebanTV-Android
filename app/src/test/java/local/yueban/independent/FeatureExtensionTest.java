@@ -210,9 +210,9 @@ public class FeatureExtensionTest {
         dialog.cancel();settle();assertTrue(origin.hasFocus());
     }
     @Test public void classicSettingsAreMetadataOnly()throws Exception{settings(false);}
-    @Test public void posterSettingsAreMetadataOnly()throws Exception{settings(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterSettingsAreMetadataOnly()throws Exception{settings(true);}
 
-    @Test public void hiddenParentAndDetachReleaseAcrossTenRoundTrips()throws Exception{
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void hiddenParentAndDetachReleaseAcrossTenRoundTrips()throws Exception{
         startHome(true);
         FrameLayout content=home.findViewById(android.R.id.content);
         FrameLayout parent=new FrameLayout(home);

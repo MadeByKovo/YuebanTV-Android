@@ -22,7 +22,10 @@ public class SettingsOverviewTest {
  private View tag(String value){return a.getWindow().getDecorView().findViewWithTag(value);}
  private Object field(String name)throws Exception{Field f=HomeActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(a);}
  private void call(String name,Class<?>[] types,Object...values)throws Exception{Method m=HomeActivity.class.getDeclaredMethod(name,types);m.setAccessible(true);m.invoke(a,values);idle();}
- @Before public void start()throws Exception{PhoneBasicSettingsTest.addPresentation(2);c=Robolectric.buildActivity(TvNavigationRecoveryTest.CompactHome.class).setup().visible().windowFocusChanged(true);a=c.get();call("go",new Class[]{String.class},"settings");}
+ @Before public void start()throws Exception{
+  AppleTvStyle.choose(RuntimeEnvironment.getApplication(),AppleTvStyle.CLASSIC);
+  PhoneBasicSettingsTest.addPresentation(2);c=Robolectric.buildActivity(TvNavigationRecoveryTest.CompactHome.class).setup().visible().windowFocusChanged(true);a=c.get();call("go",new Class[]{String.class},"settings");
+ }
  @After public void close(){c.pause().stop().destroy();idle();}
  private void click(String id){assertNotNull(tag(id));tag(id).performClick();idle();}
  @Test public void overviewActionsReturnToTheirExactEntry()throws Exception{

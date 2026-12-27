@@ -116,11 +116,11 @@ public class FeatureManagementTest {
         assertEquals(PhonePairActivity.class.getName(),intent.getComponent().getClassName());
         assertEquals(ON_DEMAND,runtime.mode(PHONE_REMOTE));
     }
-    @Test public void posterTogglesAndReturn()throws Exception{exercise(true);}
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void posterTogglesAndReturn()throws Exception{exercise(true);}
     @Test public void classicTogglesAndReturn()throws Exception{exercise(false);}
-    @Test @Config(qualifiers="w390dp-h800dp-port-mdpi")
+    @Test @Config(qualifiers="w390dp-h800dp-port-mdpi",shadows=VisiblePosterDesktop.class)
     public void portraitTogglesAndReturn()throws Exception{exercise(true);}
-    @Test public void cancelRemotePauseKeepsPairing()throws Exception{
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void cancelRemotePauseKeepsPairing()throws Exception{
         open(true);
         SharedPreferences p=app.getSharedPreferences("phone_remote_pairing",0);
         p.edit().putString("controller","known").commit();
@@ -137,7 +137,7 @@ public class FeatureManagementTest {
         press(PHONE_REMOTE);assertEquals(BACKGROUND,runtime.mode(PHONE_REMOTE));
         runtime.setMode(PHONE_REMOTE,OFF);
     }
-    @Test public void noCityCancelKeepsWeatherOff()throws Exception{
+    @Test @Config(shadows=VisiblePosterDesktop.class) public void noCityCancelKeepsWeatherOff()throws Exception{
         open(true);press(WEATHER);
         assertFalse(sheet.isShowing());
         AlertDialog prompt=(AlertDialog)ShadowDialog.getLatestDialog();

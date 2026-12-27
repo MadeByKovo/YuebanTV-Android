@@ -18,14 +18,29 @@ final class PetInteractionController {
    b.setOnFocusChangeListener((v,has)->{if(has)selected=index;});b.setOnClickListener(v->{selected=index;if(index==3){if(dialog!=null)dialog.dismiss();}else pet.action(new PetStateMachine.State[]{PetStateMachine.State.HAPPY,PetStateMachine.State.EAT,PetStateMachine.State.PLAY}[index]);});
    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(6),dp(3),0);row.addView(b,lp);
   }
+  boolean tv=TvSettingsPopup.enabled(activity);
   dialog=RemoteInput.dialog(activity).setView(panel).create();
+  if(tv){
+   dialog.create();
+   Window w=dialog.getWindow();
+   ((ViewGroup)panel.getParent()).removeView(panel);
+   ViewGroup parent=dialog.findViewById(android.R.id.content);
+   parent.removeAllViews();parent.addView(panel,-1,-2);
+   TvSettingsPopup.panel(activity,w,panel);
+   w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+   w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+   w.setDimAmount(0);
+   int width=ResponsiveLayout.from(activity).availableWidthPx;
+   w.setLayout(Math.min(width-dp(24),dp(480)),WindowManager.LayoutParams.WRAP_CONTENT);
+   WindowManager.LayoutParams lp=w.getAttributes();lp.y=dp(24);w.setAttributes(lp);
+  }
   dialog.setOnDismissListener(d->{dialog=null;if(previous!=null&&previous.isAttachedToWindow())previous.requestFocus();previous=null;});
   // Local dialog-only mapping. The Activity's ordinary navigation is never intercepted.
   dialog.setOnKeyListener((d,key,event)->{int k=RemoteKeys.normalize(key,false);
    if(k==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())d.cancel();return true;}
    if(k==KeyEvent.KEYCODE_DPAD_CENTER){if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())buttons[selected].performClick();return true;}
    if(k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_RIGHT||k==KeyEvent.KEYCODE_DPAD_DOWN){if(event.getAction()==KeyEvent.ACTION_DOWN){int delta=k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_UP?-1:1;selected=Math.max(0,Math.min(3,selected+delta));buttons[selected].requestFocus();}return true;}return false;});
-  dialog.show();Window w=dialog.getWindow();w.setDimAmount(0);w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+  dialog.show();if(tv){buttons[0].requestFocusFromTouch();return;}Window w=dialog.getWindow();w.setDimAmount(0);w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
   int width=pet.root==null?activity.getResources().getDisplayMetrics().widthPixels:pet.root.getWidth();w.setLayout(Math.min(width,dp(480)),WindowManager.LayoutParams.WRAP_CONTENT);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xF018222E));
   buttons[0].requestFocus();
  }

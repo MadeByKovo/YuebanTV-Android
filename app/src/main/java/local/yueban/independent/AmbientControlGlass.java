@@ -128,6 +128,7 @@ final class AmbientControlGlass {
         private static final int DETAIL_WIDTH = 640, DETAIL_HEIGHT = 360;
         // Keep the Intent payload and all palette sampling at 16 x 9.
         private final Bitmap detail;
+        Bitmap preview(){return detail;}
         final Bitmap image;
         final Integer color;
         final float brightness;

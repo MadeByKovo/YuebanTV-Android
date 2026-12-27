@@ -116,11 +116,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private PreferenceConfiguration prefConfig;
     private SharedPreferences tombstonePrefs;
 
-    private NvConnection conn;
+    private volatile NvConnection conn;
     private SpinnerDialog spinner;
     private boolean displayedFailureDialog = false;
     private boolean connecting = false;
     private boolean connected = false;
+    private volatile boolean streamStopped;
     private boolean autoEnterPip = false;
     private boolean surfaceCreated = false;
     private boolean attemptedConnection = false;
@@ -170,6 +171,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     };
 
+    public static final String EXTRA_RESUME_ONLY = "ResumeOnly";
     public static final String EXTRA_HOST = "Host";
     public static final String EXTRA_PORT = "Port";
     public static final String EXTRA_HTTPS_PORT = "HttpsPort";
@@ -332,6 +334,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             e.printStackTrace();
         }
 
+        boolean resumeOnly = getIntent().getBooleanExtra(EXTRA_RESUME_ONLY, false);
+        String resumeHost = resumeOnly ? getIntent().getStringExtra(EXTRA_PC_UUID) : null;
+        if (resumeOnly && (appId <= 0 || resumeHost == null || resumeHost.isEmpty() || serverCert == null)) {
+            Toast.makeText(this, "无法确认原会话，请检查电脑配对状态", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         if (appId == StreamConfiguration.INVALID_APP_ID) {
             finish();
             return;
@@ -487,7 +496,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         conn = new NvConnection(getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
-                PlatformBinding.getCryptoProvider(this), serverCert);
+                PlatformBinding.getCryptoProvider(this), serverCert, resumeHost);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -1061,6 +1070,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        stopConnection();
         super.onDestroy();
 
         if (controllerHandler != null) {
@@ -1088,10 +1098,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void finish() {
+        // Cancelling the connection dialog calls finish() before Android dispatches onPause.
+        invalidateConnection();
+        super.finish();
+    }
+
+    @Override
     protected void onPause() {
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
-            if (controllerHandler != null) {
+            if (connecting || connected) {
+                stopConnection();
+            } else if (controllerHandler != null) {
                 controllerHandler.stop();
             }
 
@@ -1198,7 +1217,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private final Runnable toggleGrab = new Runnable() {
         @Override
         public void run() {
-            setInputGrabState(!grabbedInput);
+            if (!streamStopped) setInputGrabState(!grabbedInput);
         }
     };
 
@@ -2231,6 +2250,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (streamStopped) return;
                 if (spinner != null) {
                     spinner.setMessage(getResources().getString(R.string.conn_starting) + " " + stage);
                 }
@@ -2242,7 +2262,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public void stageComplete(String stage) {
     }
 
+    private void invalidateConnection() {
+        // The Activity owns one attempt. Invalidate queued callbacks before any async cleanup.
+        streamStopped = true;
+        if (conn != null) conn.cancelPending();
+    }
+
     private void stopConnection() {
+        invalidateConnection();
         if (connecting || connected) {
             connecting = connected = false;
             updatePipAutoEnter();
@@ -2267,6 +2294,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
+        if (streamStopped) return;
+        final String resumeFailure = conn == null ? null : conn.getResumeFailure();
+        if (resumeFailure != null) {
+            runOnUiThread(() -> {
+                if (streamStopped || isFinishing() || isDestroyed() || displayedFailureDialog) return;
+                if (spinner != null) {
+                    spinner.dismiss();
+                    spinner = null;
+                }
+                displayedFailureDialog = true;
+                Dialog.displayDialog(Game.this, "无法继续串流", resumeFailure, true);
+            });
+            return;
+        }
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -2274,6 +2315,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (streamStopped || isFinishing() || isDestroyed()) return;
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -2307,6 +2349,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        if (streamStopped) return;
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -2315,6 +2358,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (streamStopped || isFinishing() || isDestroyed()) return;
                 // Let the display go to sleep now
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -2393,7 +2437,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (prefConfig.disableWarnings) {
+                if (streamStopped || prefConfig.disableWarnings) {
                     return;
                 }
 
@@ -2420,9 +2464,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionStarted() {
+        if (streamStopped) return;
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (streamStopped || !connecting || isFinishing() || isDestroyed()) return;
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -2441,7 +2487,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 h.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        setInputGrabState(true);
+                        if (connected && !streamStopped && !isFinishing() && !isDestroyed()) {
+                            setInputGrabState(true);
+                        }
                     }
                 }, 500);
 
@@ -2456,6 +2504,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
 
         // Report this shortcut being used (off the main thread to prevent ANRs)
+        if (streamStopped) return;
         ComputerDetails computer = new ComputerDetails();
         computer.name = pcName;
         computer.uuid = Game.this.getIntent().getStringExtra(EXTRA_PC_UUID);
@@ -2472,6 +2521,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (streamStopped) return;
                 Toast.makeText(Game.this, message, Toast.LENGTH_LONG).show();
             }
         });
@@ -2479,10 +2529,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void displayTransientMessage(final String message) {
-        if (!prefConfig.disableWarnings) {
+        if (!streamStopped && !prefConfig.disableWarnings) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    if (streamStopped) return;
                     Toast.makeText(Game.this, message, Toast.LENGTH_LONG).show();
                 }
             });
@@ -2491,6 +2542,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void rumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
+        if (streamStopped) return;
         LimeLog.info(String.format((Locale)null, "Rumble on gamepad %d: %04x %04x", controllerNumber, lowFreqMotor, highFreqMotor));
 
         controllerHandler.handleRumble(controllerNumber, lowFreqMotor, highFreqMotor);
@@ -2498,6 +2550,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void rumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
+        if (streamStopped) return;
         LimeLog.info(String.format((Locale)null, "Rumble on gamepad triggers %d: %04x %04x", controllerNumber, leftTrigger, rightTrigger));
 
         controllerHandler.handleRumbleTriggers(controllerNumber, leftTrigger, rightTrigger);
@@ -2505,28 +2558,33 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void setHdrMode(boolean enabled, byte[] hdrMetadata) {
+        if (streamStopped) return;
         LimeLog.info("Display HDR mode: " + (enabled ? "enabled" : "disabled"));
         decoderRenderer.setHdrMode(enabled, hdrMetadata);
     }
 
     @Override
     public void setMotionEventState(short controllerNumber, byte motionType, short reportRateHz) {
+        if (streamStopped) return;
         controllerHandler.handleSetMotionEventState(controllerNumber, motionType, reportRateHz);
     }
 
     @Override
     public void setControllerLED(short controllerNumber, byte r, byte g, byte b) {
+        if (streamStopped) return;
         controllerHandler.handleSetControllerLED(controllerNumber, r, g, b);
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (streamStopped || isFinishing() || isDestroyed()) return;
         if (!surfaceCreated) {
             throw new IllegalStateException("Surface changed before creation!");
         }
 
         if (!attemptedConnection) {
             attemptedConnection = true;
+            connecting = true;
 
             // Update GameManager state to indicate we're "loading" while connecting
             UiHelper.notifyStreamConnecting(Game.this);
@@ -2583,9 +2641,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
 
-            if (connected) {
-                stopConnection();
-            }
+            stopConnection();
         }
     }
 

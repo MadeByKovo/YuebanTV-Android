@@ -45,12 +45,15 @@ final class RemoteHostPanel {
                 if (panel.value != null) {
                     int choice=AppleTvStyle.parse(panel.value);
                     if(choice<0)throw new PhoneSetupConfig.InputError("请选择有效的首页风格");
-                    AppleTvStyle.choose(context,choice);
+                    if(choice!=AppleTvStyle.selected(context))AppleTvStyle.choose(context,choice);
                     panel.matched=true;
                 }
                 int style=AppleTvStyle.selected(context);
-                for(int i=0;i<AppleTvStyle.NAMES.length;i++)
-                    panel.option(AppleTvStyle.wireId(i),AppleTvStyle.NAMES[i],style==i,true);
+                String[] names=AppleTvStyle.names();
+                for(int row=0;row<names.length;row++){
+                    int id=AppleTvStyle.styleAt(row);
+                    panel.option(AppleTvStyle.wireId(id),names[row],style==id,true);
+                }
                 if(panel.matched)panel.refreshHome();
                 break;
             case "home-orientation": panel.orientation(); break;
@@ -102,9 +105,15 @@ final class RemoteHostPanel {
         state.put("display",d.getDisplayId()).put("message",d.getMode().getPhysicalWidth()+" × "+d.getMode().getPhysicalHeight()
                 +(ready?"":" · 请先配对无线调试"));
         String mode=context.getSharedPreferences("mirror_output",0).getString(MirrorSettings.key(d),"auto");
+        boolean hdmi = HdmiDiagnostics.wired(d);
+        if (hdmi && value == null) {
+            JSONObject report = HdmiDiagnostics.read(context,d);
+            if (report != null) state.put("hdmi",report);
+            else state.put("diagnosisUnavailable",true);
+        }
         option("auto","自动匹配显示器",mode.equals("auto"),ready);
         for (Display.Mode m : MirrorSettings.choices(d).values())
-            option(MirrorSettings.signature(m),m.getPhysicalWidth()+" × "+m.getPhysicalHeight(),MirrorSettings.signature(m).equals(mode),ready);
+            option(MirrorSettings.signature(m),hdmi ? HdmiDiagnostics.label(m) : m.getPhysicalWidth()+" × "+m.getPhysicalHeight(),MirrorSettings.signature(m).equals(mode),ready);
         option("system","恢复系统默认尺寸",mode.equals("system"),ready);
         if (DeviceCapabilities.wiredMirror(d)) for (int r : new int[]{0,1,3})
             option("rotation:"+r,"外接屏方向 "+(90*r)+"°",d.getRotation()==r,ready);
@@ -157,7 +166,7 @@ final class RemoteHostPanel {
     private void wallpaper() throws Exception {
         boolean dynamic=VideoWallpapers.dynamic(context);
         String selectedPicture=null;
-        if(wallpaperOption("coast","晨光海岸",!dynamic && home.background().isEmpty(),null,false)) {
+        if(wallpaperOption("coast","云海初晴",!dynamic && home.background().isEmpty(),null,false)) {
             selectedPicture="";
         }
         options.getJSONObject(options.length()-1).put("fit",home.pictureFit(""));

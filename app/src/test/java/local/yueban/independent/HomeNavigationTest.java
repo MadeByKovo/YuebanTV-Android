@@ -11,7 +11,7 @@ import org.robolectric.annotation.LooperMode;
 import static org.junit.Assert.*;
 
 @RunWith(org.robolectric.RobolectricTestRunner.class)
-@Config(sdk=28,qualifiers="w960dp-h540dp-land-mdpi")
+@Config(sdk=28,qualifiers="w960dp-h540dp-land-mdpi",shadows=VisiblePosterDesktop.class)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class HomeNavigationTest {
  public static class TestHomeActivity extends HomeActivity { @Override public android.view.Display getDisplay(){return ((android.hardware.display.DisplayManager)getSystemService(android.content.Context.DISPLAY_SERVICE)).getDisplay(0);} }

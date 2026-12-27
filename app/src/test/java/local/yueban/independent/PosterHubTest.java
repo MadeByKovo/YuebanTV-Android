@@ -24,7 +24,7 @@ import static org.junit.Assert.*;
 /** Exercises the real settings page, not a second model of its navigation. */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=35,qualifiers="w1920dp-h1080dp-land-mdpi",shadows=PosterHubTest.WindowFocusShadow.class)
+@Config(sdk=35,qualifiers="w1920dp-h1080dp-land-mdpi",shadows={PosterHubTest.WindowFocusShadow.class,VisiblePosterDesktop.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class PosterHubTest {
  @Implements(Activity.class)
@@ -291,11 +291,11 @@ public class PosterHubTest {
  }
  @Test public void optionSheetsAndToggles()throws Exception{
   go("settings");
-  for(String line:new String[]{"0 interface-style 2","0 overview-info 7","0 launcher 0","1 poster-palette 5","1 frost-strength 0",
+  for(String line:new String[]{"0 interface-style 3","0 overview-info 7","0 launcher 0","1 poster-palette 5","1 frost-strength 0",
           "2 scale 4","2 margin 5","2 direction 3","4 wireless-pairing 0","5 pet-frequency 3","5 pet-position 3"}){
    String[] parts=line.split(" ");selectRow(Integer.parseInt(parts[0]),parts[1]);android.app.AlertDialog d=popup();
    if("interface-style".equals(parts[1])){
-    String[] styles={"经典桌面","海报桌面"};
+    String[] styles={"卡片桌面","海报桌面","极简桌面"};
     for(int i=0;i<styles.length;i++)assertEquals(styles[i],d.getListView().getAdapter().getItem(i).toString());
    }
    int count=Integer.parseInt(parts[2]);if(count>0)assertEquals(line,count,d.getListView().getCount());
@@ -356,12 +356,16 @@ public class PosterHubTest {
   for(int i=0;i<6;i++){int key=RemoteProfiles.TARGETS[i];entries.put(key+":0",key);}
   profiles.save("fixture","test",entries);assertTrue(profiles.enabled("fixture"));
   profiles.enable("fixture",false);assertFalse(profiles.enabled("fixture"));profiles.enable("fixture",true);
-  ActivityController<RemoteLearningActivity> child=Robolectric.buildActivity(RemoteLearningActivity.class).create();
+  ActivityController<RemoteLearningActivity> child=Robolectric.buildActivity(RemoteLearningActivity.class).setup();
   try{
    View root=child.get().getWindow().getDecorView();
-   for(String tag:new String[]{"learn","test","toggle:fixture","reset:fixture"})assertNotNull(tag,root.findViewWithTag(tag));
-   root.findViewWithTag("test").performClick();findText(child.get().getWindow().getDecorView(),"等待按键");
-  }finally{child.destroy();}
+   root.findViewWithTag("map-edit").performClick();
+   root.findViewWithTag("map-test").performClick();findText(child.get().getWindow().getDecorView(),"等待按键");
+   child.get().onBackPressed();root.findViewWithTag("map-tools").performClick();
+   for(String tag:new String[]{"learn","include-extra"})assertNull(tag,root.findViewWithTag(tag));
+   for(String tag:new String[]{"bluetooth","toggle:fixture","reset:fixture"})assertNotNull(tag,root.findViewWithTag(tag));
+   assertNull(root.findViewWithTag("test"));
+  }finally{child.close();}
   profiles.remove("fixture");assertFalse(profiles.saved().contains("fixture"));
  }
  @Test public void soundAndPetInteractions()throws Exception{
