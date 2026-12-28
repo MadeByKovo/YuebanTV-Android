@@ -51,9 +51,9 @@ public class PackageIsolationTest {
 
     @Test public void installedVersionAndPrivateIdentityMatchDistribution() throws Exception {
         PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
-        assertEquals(BuildConfig.COEXIST_TEST ? 306 : 267, info.getLongVersionCode());
+        assertEquals(BuildConfig.COEXIST_TEST ? 306 : 286, info.getLongVersionCode());
         assertEquals(BuildConfig.VERSION_CODE,info.getLongVersionCode());
-        assertEquals(BuildConfig.COEXIST_TEST ? "0.58.10-phone.71" : "1.0.5-cover.97", info.versionName);
+        assertEquals(BuildConfig.COEXIST_TEST ? "0.58.10-phone.71" : "1.0.5-cover.116", info.versionName);
         assertEquals(BuildConfig.VERSION_NAME,info.versionName);
         assertFalse((info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP) != 0);
         assertNull(info.sharedUserId);

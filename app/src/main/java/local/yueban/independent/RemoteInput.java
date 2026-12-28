@@ -29,6 +29,7 @@ public final class RemoteInput extends Application implements com.limelight.util
  }
  private WiredHomeRotation wiredRotation;
  void refreshWired(){if(wiredRotation!=null)wiredRotation.schedule();}
+ void homeWindowChanged(){if(wiredRotation!=null)wiredRotation.windowChanged();}
  boolean holdsWiredRotation(Display source){return wiredRotation!=null&&wiredRotation.holds(source);}
  private static final Set<Window> raw=Collections.newSetFromMap(new WeakHashMap<Window,Boolean>());
  // The same transformed event may be forwarded from a player into its dialog.
@@ -49,7 +50,9 @@ public final class RemoteInput extends Application implements com.limelight.util
    if(a instanceof com.limelight.Game){raw(a.getWindow());return;}
    if(!(a instanceof RemoteLearningActivity))install(a.getWindow());}
   public void onActivityResumed(Activity a){PhoneRemoteService.resumePairedSession(a);if(wiredRotation!=null)wiredRotation.schedule();if(a instanceof HomeActivity)SharedHdmiPairing.homeVisible(a);if(!(a instanceof RemoteLearningActivity)){install(a.getWindow());}}
-  public void onActivityStarted(Activity a){if(android.os.Build.VERSION.SDK_INT<29)StreamWindow.attachLegacy(a);} public void onActivityPaused(Activity a){} public void onActivityStopped(Activity a){} public void onActivitySaveInstanceState(Activity a,Bundle b){} public void onActivityDestroyed(Activity a){}
+  public void onActivityStarted(Activity a){if(android.os.Build.VERSION.SDK_INT<29)StreamWindow.attachLegacy(a);}
+  public void onActivityPaused(Activity a){if(a instanceof HomeActivity)homeWindowChanged();}
+  public void onActivityStopped(Activity a){} public void onActivitySaveInstanceState(Activity a,Bundle b){} public void onActivityDestroyed(Activity a){}
  });}
  static void install(Window w){if(w!=null)PhoneRemoteInput.trackWindow(w);if(w==null||raw.contains(w))return;Window.Callback original=w.getCallback();if(original==null||(Proxy.isProxyClass(original.getClass())&&Proxy.getInvocationHandler(original) instanceof Dispatch))return;
   w.setCallback((Window.Callback)Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),new Class<?>[]{Window.Callback.class},new Dispatch(w,original)));

@@ -26,6 +26,7 @@ final class TvPosterSettings extends DesktopSettings {
         int first=categoryId(0);
         state.putInt("hub.group",first);
         state.putBoolean("hub.content",false);
+        state.remove("hub.wizard");
         // An old item ID can otherwise override the category during template migration.
         state.remove("hub.item."+first);
         state.remove("hub.item."+first+".offset");
@@ -39,7 +40,7 @@ final class TvPosterSettings extends DesktopSettings {
         {source[0][4],source[2][2],source[2][3],source[2][4]},
         {"wifi~Wi-Fi 网络~连接无线网络",source[3][4],source[3][0],source[3][1],source[3][2]},
         {source[2][0],source[2][1],source[2][5],source[2][6]},
-        {source[6][3],source[6][0],"system~Android 系统设置~打开手机的系统设置",source[6][2],source[7][0]}
+        {source[6][3],source[6][0],"system~Android 系统设置~打开手机的系统设置",source[6][2],source[7][0],PosterSettingsHub.SYSTEM_CHECK}
     };
     private final String[][] rows;
     private String rowValue(String id){
@@ -62,6 +63,7 @@ final class TvPosterSettings extends DesktopSettings {
     final ArrayList<View> tabs=new ArrayList<>(), items=new ArrayList<>();
     LinearLayout left,right,list;
     TextView title, displayInfo;
+    private TextView wizardAction;
     private final java.util.Map<String,TextView> badges=new java.util.HashMap<>();
     private int sectionGeneration;
 
@@ -198,9 +200,43 @@ final class TvPosterSettings extends DesktopSettings {
         }
         scene.show(group,"",GROUPS[group],text.toString());
     }
+    // R48 keeps the seven category rows in place. Up from the first category
+    // reaches the header action and Down returns to that category.
+    private void addWizardAction(LinearLayout rail,TextView heading){
+        LinearLayout header=box(false);
+        header.setPadding(0,0,wide?px(26):px(16),px(wide?36:46));
+        rail.addView(header,-1,wide?px(136):-2);
+        heading.setPadding(px(wide?40:24),0,0,0);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        wizardAction=wide?scene.label("设置向导",32,false):text("设置向导",36,INK);
+        wizardAction.setTag("setting:setup-wizard");
+        wizardAction.setGravity(Gravity.CENTER);
+        wizardAction.setPadding(px(35),px(16),px(35),px(16));
+        if(!wide)wizardAction.setMinimumHeight(Math.round(48*host.getResources().getDisplayMetrics().density));
+        wizardAction.setFocusable(true);
+        wizardAction.setDefaultFocusHighlightEnabled(false);
+        header.addView(wizardAction);
+        paintWizard(false);
+        wizardAction.setOnFocusChangeListener((v,on)->{
+            paintWizard(on);
+            if(on && scene!=null)scene.show(3,"setup-wizard","设置向导",PosterSettingsHub.WIZARD_HINT);
+        });
+        wizardAction.setOnClickListener(v->{
+            if(!v.hasFocus())v.requestFocusFromTouch();
+            state.putBoolean("hub.wizard",true);
+            open.accept("setup-wizard");
+        });
+    }
+    private void paintWizard(boolean focused){
+        int fill=wide?(focused?TvSettingsScene.WHITE:0x1fffffff):(focused?ACTIVE:CARD);
+        int ink=wide?(focused?TvSettingsScene.DARK:TvSettingsScene.WHITE):(focused?FOCUS_TEXT:INK);
+        wizardAction.setBackground(TvSettingsScene.round(fill,px(25)));
+        wizardAction.setTextColor(ink);
+    }
     private void buildScene(LinearLayout root){
         scene=new TvSettingsScene(host,root,"",()->{if(!back())host.onBackPressed();});
-        title=scene.heading("设置");
+        title=scene.label("设置",54,true);title.setTag("tv:heading");
+        addWizardAction(scene.menu,title);
         // Keep both viewports measured. A category change must never collapse
         // the menu or give Android a frame in which to focus a different row.
         FrameLayout pages=new FrameLayout(host);
@@ -251,7 +287,7 @@ final class TvPosterSettings extends DesktopSettings {
         root.setOrientation(LinearLayout.HORIZONTAL);root.setPadding(0,0,0,0);root.setBackgroundColor(PAPER);
         left=column(root,true);right=column(root,false);
         TextView brand=text("悦伴",32,VALUE);brand.setPadding(px(24),0,0,px(20));left.addView(brand);
-        TextView heading=text("设置",wide?56:64,INK);heading.setPadding(px(24),0,0,px(46));left.addView(heading);
+        addWizardAction(left,text("设置",64,INK));
         LinearLayout rail=scrolling(left);
         if(!wide){
             TextView up=text("‹  悦伴设置",34,VALUE);up.setPadding(px(16),0,0,px(34));up.setOnClickListener(v->back());up.setFocusable(false);right.addView(up);
@@ -283,6 +319,7 @@ final class TvPosterSettings extends DesktopSettings {
         }
     }
     void visible(boolean child){
+        wizardAction.setVisibility(child?View.GONE:View.VISIBLE);
         if(scene!=null){
             View source=(View)(child?categories:list).getParent();
             View target=(View)(child?list:categories).getParent();
@@ -295,6 +332,7 @@ final class TvPosterSettings extends DesktopSettings {
         }
         left.setVisibility(wide||!child?0:8);right.setVisibility(wide||child?0:8);}
     void select(int index){
+        state.remove("hub.wizard");
         if(index!=group){group=index;state.putInt("hub.group",categoryId(group));fill();}
         paintRail();
     }
@@ -320,6 +358,7 @@ final class TvPosterSettings extends DesktopSettings {
             style(row,false,false,false);
             row.setOnFocusChangeListener((v,on)->{style(v,on,false,false);if(on&&ready)remember(id);});
             row.setOnClickListener(v->{
+                if(id.equals("system-check") && !v.hasFocus())v.requestFocusFromTouch();
                 remember(id);
                 state.putInt(memory()+".offset",((ScrollView)list.getParent()).getScrollY());
                 open.accept(id);
@@ -385,7 +424,25 @@ final class TvPosterSettings extends DesktopSettings {
         return !FamilyMode.visible() && state.getBoolean("hub.content",false)
                 && "family".equals(state.getString(memory()));
     }
-    void restore(){if(state.getBoolean("hub.content",false))enter(true);else if(!tabs.get(group).requestFocus() && scene!=null)tabs.get(group).requestFocusFromTouch();}
+    void restore(){
+        if(state.getBoolean("hub.content",false)){
+            enter(true);
+            // The first request can precede attachment or be cleared as the
+            // recreated window enters touch mode. Never override a newer key.
+            if(wide){
+                int ticket=sectionGeneration;
+                list.post(()->{
+                    if(ticket==sectionGeneration && state.getBoolean("hub.content",false)
+                            && list.isAttachedToWindow() && list.isShown()
+                            && !host.isFinishing() && !host.isDestroyed() && host.getCurrentFocus()==null)
+                        enter(true);
+                });
+            }
+            return;
+        }
+        View target=state.getBoolean("hub.wizard",false)?wizardAction:tabs.get(group);
+        if(!target.requestFocus() && (scene!=null || target==wizardAction))target.requestFocusFromTouch();
+    }
     boolean back(){
         if(!state.getBoolean("hub.content",false))return false;
         sectionGeneration++;
@@ -398,6 +455,15 @@ final class TvPosterSettings extends DesktopSettings {
     }
     boolean key(int key){
         boolean child=state.getBoolean("hub.content",false);
+        if(!child && wizardAction.hasFocus()){
+            if(key==KeyEvent.KEYCODE_DPAD_DOWN)tabs.get(0).requestFocus();
+            return key==KeyEvent.KEYCODE_DPAD_UP || key==KeyEvent.KEYCODE_DPAD_DOWN
+                    || key==KeyEvent.KEYCODE_DPAD_LEFT || key==KeyEvent.KEYCODE_DPAD_RIGHT;
+        }
+        if(!child && key==KeyEvent.KEYCODE_DPAD_UP && tabs.get(0).hasFocus()){
+            wizardAction.requestFocus();
+            return true;
+        }
         if(key==KeyEvent.KEYCODE_DPAD_LEFT){if(child)back();return true;}
         if(key==KeyEvent.KEYCODE_DPAD_RIGHT){if(!child)enter(false);return true;}
         if(key!=KeyEvent.KEYCODE_DPAD_DOWN&&key!=KeyEvent.KEYCODE_DPAD_UP)return false;

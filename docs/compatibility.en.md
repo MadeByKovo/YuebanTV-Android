@@ -1,5 +1,11 @@
 # Device compatibility
 
+## Build 286
+
+Android 8.0 (API 26) or later is required. To use the Galaxy Z Flip5 cover remote, install and enable cover extension 1.1. Connect HDMI before folding the phone and unlocking the cover screen. After a brief disconnect, Yueban needs to recognize the original display and task to resume automatically. If you unplug and reconnect several times, the phone's aspect ratio and text size may take a few seconds to settle. Some apps lock the screen to portrait.
+
+The cover remote’s full-screen button (全屏) requires the app remote accessibility service. Show the player controls first. If Yueban cannot identify a single full-screen button, select it in the player.
+
 ## Build 267
 
 Android 8.0 (API 26) or later is required. On a Galaxy Z Flip5 SM-F731N, build 267 installed over 266. The installed APK matched the signed release file. The data directory, default launcher and cover extension version stayed the same. The update checks in build 226 accepted the signed APK in an offline test. A direct over-the-air update from 226 on a phone was not part of that test.

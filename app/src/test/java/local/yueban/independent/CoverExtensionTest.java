@@ -17,6 +17,23 @@ import static org.junit.Assert.*;
 @Config(sdk=33,qualifiers="w960dp-h540dp-land-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
 public class CoverExtensionTest {
+    @Test public void manualInnerHomeIsPrivateToOurPackageAndSeparateFromTheCover(){
+        Intent home=CoverSession.innerHome(c);
+        assertEquals(new ComponentName(c,HomeActivity.class),home.getComponent());
+        assertEquals(c.getPackageName(),home.getComponent().getPackageName());
+        assertEquals(HomeActivity.class.getName(),c.getPackageManager().resolveActivity(home,0).activityInfo.name);
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK,home.getFlags());
+        assertNull(home.getExtras());
+    }
+    @Test public void manualMirrorSourceNeverRequestsSamsungHomeOrCoverLauncher(){
+        Intent home=CoverSession.innerHome(c.getApplicationContext());
+        assertNull(home.getAction());
+        assertNull(home.getCategories());
+        assertNull(home.getSelector());
+        assertFalse(home.hasCategory(Intent.CATEGORY_HOME));
+        assertFalse(home.hasCategory(Intent.CATEGORY_SECONDARY_HOME));
+        assertFalse(home.hasCategory(Intent.CATEGORY_LAUNCHER));
+    }
     private static String focus(String mode,String cover,String window,String app)throws Exception{
         String dump="Display: mDisplayId=1 (organized)\n"+cover+"\n"
                 +"Display: mDisplayId=0 (organized)\n"+window+"\n"
@@ -515,29 +532,6 @@ public class CoverExtensionTest {
             assertEquals(1080,tv.layout().availableWidthPx);assertEquals(1920,tv.layout().availableHeightPx);
             assertEquals(dpi,owner.getResources().getDisplayMetrics().densityDpi);
         }finally{org.robolectric.shadows.ShadowDisplayManager.removeDisplay(id);}
-    }
-    @Test public void coverPlayerBoundToMirroredLandWindow(){
-        String app="com.phoenix.read";
-        android.graphics.Rect wide=new android.graphics.Rect(0,0,1920,1080);
-        assertTrue(CoverV2.samePlayer(-1,17,0,app,wide,true));
-        assertTrue(CoverV2.samePlayer(17,17,0,app,wide,true));
-        assertFalse(CoverV2.samePlayer(16,17,0,app,wide,true));
-        assertFalse(CoverV2.samePlayer(17,17,1,app,wide,true));
-        assertFalse(CoverV2.samePlayer(17,17,138,app,wide,true));
-        assertFalse(CoverV2.samePlayer(17,17,0,"dev.eden.eden_emulator",wide,true));
-        assertFalse(CoverV2.samePlayer(17,17,0,app,wide,false));
-        assertFalse(CoverV2.samePlayer(17,17,0,app,new android.graphics.Rect(0,0,1080,1920),true));
-    }
-    @Test public void coverToggleRequiresCenteredControl(){
-        android.graphics.Rect screen=new android.graphics.Rect(0,0,1920,1080);
-        android.graphics.Rect button=new android.graphics.Rect(900,480,1020,600);
-        assertTrue(CoverV2.centerPlayButton(screen,button,true));
-        assertFalse(CoverV2.centerPlayButton(screen,button,false));
-        assertFalse(CoverV2.centerPlayButton(screen,screen,true));
-        assertFalse(CoverV2.centerPlayButton(screen,new android.graphics.Rect(1655,977,1709,1019),true));
-        assertFalse(CoverV2.centerPlayButton(screen,new android.graphics.Rect(),true));
-        assertTrue(CoverV2.centerPlayButton(new android.graphics.Rect(0,0,1280,720),
-                new android.graphics.Rect(600,320,680,400),true));
     }
     @Test public void coverHardwarePadForwardsOneCommandPerPress(){
         java.util.List<Integer> sent=new java.util.ArrayList<>();

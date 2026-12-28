@@ -3,7 +3,6 @@ package local.yueban.independent;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -14,14 +13,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
@@ -45,7 +43,7 @@ final class CoverPages {
     private final HomeStore store;
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final AppLaunchGate gate = new AppLaunchGate();
+    private final CoverLaunch launches = new CoverLaunch(main);
     private final TextView[] tabs = new TextView[3];
     private final List<AppCatalog.Entry> visible = new ArrayList<>();
     private final Map<String,AppCatalog.Entry> catalog = new LinkedHashMap<>();
@@ -57,7 +55,7 @@ final class CoverPages {
     private boolean loaded, loading, released;
 
     CoverPages(Activity owner, FrameLayout apps, FrameLayout more, Runnable toRemote,
-               Runnable flip, Runnable close, Runnable restore, IntConsumer media,
+               Runnable flip, Runnable close, Runnable restore, Consumer<String> setup,
                Consumer<String> status, IntConsumer orientation) {
         this.owner = owner;
         this.apps = apps;
@@ -108,14 +106,10 @@ final class CoverPages {
         LinearLayout display = row(content);
         button(display, "恢复双屏", restore);
         button(display, "翻转副屏", flip);
-        group(content, "媒体控制");
-        LinearLayout controls = row(content);
-        button(controls, "上一条", () -> media.accept(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        button(controls, "下一条", () -> media.accept(KeyEvent.KEYCODE_MEDIA_NEXT));
-        button(controls, "声音输出", () -> {
-            if (owner instanceof HomeActivity) ((HomeActivity)owner).coverAudioOutput();
-            else status.accept("请在悦伴首页打开声音输出");
-        });
+        group(content, "悦伴设置");
+        LinearLayout settingsRow = row(content);
+        button(settingsRow, "设置向导", () -> setup.accept("setup-wizard"));
+        button(settingsRow, "故障排查", () -> setup.accept("system-check"));
         group(content, "运行管理");
         button(row(content), "后台运行与恢复", () ->
                 status.accept("副屏随悦伴运行。电视断开时，请接好 HDMI 后点「恢复双屏」"));
@@ -128,6 +122,7 @@ final class CoverPages {
 
     void show(int tab) {
         if (released) return;
+        if (tab != 0 || launches.busy()) launches.cancel();
         if (popup != null) popup.dismiss();
         if (tab == 1) {
             refresh();
@@ -161,6 +156,7 @@ final class CoverPages {
 
     void release() {
         released = true;
+        launches.cancel();
         if (popup != null) popup.dismiss();
         loader.shutdownNow();
         main.removeCallbacksAndMessages(null);
@@ -169,8 +165,8 @@ final class CoverPages {
     private String connection() {
         Display tv = CoverHost.television(owner);
         if (tv == null) return "未连接显示器";
-        if(CoverSession.controls(owner,tv.getDisplayId()))return "正在控制：电视当前应用";
-        return PhoneRemoteInput.coverReady(tv.getDisplayId()) ? "正在控制：悦伴首页" : "控制目标尚未确认";
+        if (!CoverHost.ready(owner, tv.getDisplayId())) return "控制目标尚未确认";
+        return PhoneRemoteInput.coverReady(tv.getDisplayId()) ? "正在控制：悦伴首页" : "正在控制：电视当前应用";
     }
 
     private void diagnose() {
@@ -181,6 +177,10 @@ final class CoverPages {
     }
 
     private void select(int index) {
+        if (section != index) {
+            launches.cancel();
+            CoverHost.discardSelection(owner);
+        }
         section = index;
         for (int i = 0; i < tabs.length; i++) {
             boolean active = i == index;
@@ -192,7 +192,12 @@ final class CoverPages {
         list.setSelection(0);
     }
 
-    boolean back() {
+    void disconnected() { launches.cancel(); }
+    Object pendingLaunch() { return launches.pendingLaunch(); }
+    Object confirmedLaunch() { return launches.confirmedLaunch(); }
+
+    boolean back(Runnable pendingReturn) {
+        if (active(apps) && launches.queueBack(pendingReturn)) return true;
         if (section == COMMON || !apps.isShown()) return false;
         select(COMMON);
         return true;
@@ -220,6 +225,8 @@ final class CoverPages {
 
     private void options(View anchor, AppCatalog.Entry entry) {
         if (!active(apps)) return;
+        launches.cancel();
+        CoverHost.discardSelection(owner);
         String id = entry.id();
         boolean pinned = store.pins().contains(id);
         int index = visible.indexOf(entry);
@@ -253,62 +260,107 @@ final class CoverPages {
         catch (RuntimeException unavailable) { popup=null;status.accept("请重新打开应用列表"); }
     }
 
-    private void launch(AppCatalog.Entry entry) {
-        if (!active(apps) || !gate.enter(false, SystemClock.elapsedRealtime())) return;
-        boolean submitted = false;
+    private int launchDisplay(int attached) {
+        DisplayManager manager = owner.getSystemService(DisplayManager.class);
+        if (manager == null) return Display.INVALID_DISPLAY;
+        Display tv = CoverHost.television(owner);
+        int connected = tv == null ? Display.INVALID_DISPLAY : tv.getDisplayId();
+        // Refuse an ambiguous wired output, including a sink that was just plugged in.
+        for (Display display : manager.getDisplays()) {
+            if (display.getDisplayId() > CoverExtension.COVER && display.getDisplayId() != connected
+                    && DeviceCapabilities.wiredMirror(display)) return Display.INVALID_DISPLAY;
+        }
+        if (tv != null && CoverHost.tvHome(connected) != null) return Display.INVALID_DISPLAY;
+        CoverLaunch.Source source;
+        if (owner instanceof CoverRemoteActivity) {
+            source = CoverSession.controls(owner, connected)
+                    ? CoverLaunch.Source.MIRROR : CoverLaunch.Source.UNAVAILABLE;
+        } else {
+            source = CoverSession.mirroring() ? CoverLaunch.Source.UNAVAILABLE : CoverLaunch.Source.HOME;
+        }
+        boolean independent = source == CoverLaunch.Source.HOME && tv != null
+                && ScreenRoute.target(owner) == CoverExtension.COVER && tv.getState() == Display.STATE_ON
+                && DeviceCapabilities.isPresentation(tv) && owner.getPackageManager()
+                .hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS);
+        return CoverLaunch.target(attached, connected, source, independent);
+    }
+
+    private boolean wirelessControl() {
+        return SharedHdmiPairing.wirelessEnabled(owner) && WirelessAdbClient.hasSavedIdentity(owner);
+    }
+
+    private boolean currentDisplay(int output, int display) {
         try {
-            Display tv = CoverHost.television(owner);
-            if(tv==null && owner instanceof CoverRemoteActivity){
-                status.accept("电视连接已断开");
+            return active(apps) && CoverHost.attachedOutput(owner) == output
+                    && launchDisplay(output) == display
+                    && (display <= CoverExtension.COVER || wirelessControl());
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private void launch(AppCatalog.Entry entry) {
+        if (!active(apps) || launches.busy() || popup != null) return;
+        CoverHost.discardSelection(owner);
+        try {
+            int output = CoverHost.attachedOutput(owner);
+            int display = launchDisplay(output);
+            if (display == Display.INVALID_DISPLAY) {
+                status.accept("当前无法在目标屏幕打开应用，请检查连接或恢复双屏");
                 return;
             }
-            if (tv == null && CoverExtension.panel(owner)!=null) {
-                Intent local=Intent.makeMainActivity(entry.component);
-                ActivityManager am=owner.getSystemService(ActivityManager.class);
-                if(am==null || !am.isActivityStartAllowedOnDisplay(owner,CoverExtension.COVER,local))
-                    throw new SecurityException();
-                if(CoverHost.television(owner)!=null)return;
-                owner.startActivity(local,ActivityOptions.makeBasic().setLaunchDisplayId(CoverExtension.COVER).toBundle());
-                submitted=true;
-                store.recordLaunch(entry,catalog.values());
+            if (display > CoverExtension.COVER && !wirelessControl()) {
+                status.accept("请先完成配对并开启无线调试，以便遥控电视应用");
                 return;
             }
-            if (tv == null || !tv.isValid() || !DeviceCapabilities.wiredMirror(tv) || tv.getDisplayId() <= 1) {
-                status.accept("请先连接 HDMI 电视");
-                return;
-            }
-            int id = tv.getDisplayId();
             PackageManager pm = owner.getPackageManager();
             ActivityInfo info = pm.getActivityInfo(entry.component, 0);
             if (!info.enabled || !info.exported || !info.applicationInfo.enabled
                     || (info.applicationInfo.flags & ApplicationInfo.FLAG_SUSPENDED) != 0)
                 throw new SecurityException();
-            Intent intent = Intent.makeMainActivity(entry.component).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            ActivityManager manager = owner.getSystemService(ActivityManager.class);
-            boolean mirror=CoverSession.controls(owner,id);
-            int target=mirror?Display.DEFAULT_DISPLAY:id;
-            if ((owner instanceof CoverRemoteActivity && !mirror) || CoverHost.tvHome(id) != null || !DeviceCapabilities.isPresentation(tv)
-                    || !pm.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)
-                    || manager == null || !manager.isActivityStartAllowedOnDisplay(owner, target, intent)) {
-                status.accept("当前 HDMI 只支持显示悦伴，系统不允许在电视上打开其他应用");
+            boolean local = display == CoverExtension.COVER;
+            String pkg = entry.component.getPackageName();
+            if (!local && !CoverTarget.application(pkg)) {
+                status.accept("当前应用不支持电视遥控，请在手机上打开");
                 return;
             }
-            if (CoverHost.outputId(owner) != id) {
-                status.accept("电视连接已变化，请重试");
-                return;
-            }
-            // A generic app launch would target the cover activity's display.
-            owner.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(target).toBundle());
-            submitted = true;
-            store.recordLaunch(entry,catalog.values());
-            toRemote.run();
-            status.accept("已请求在电视打开" + entry.title);
+            launches.start(display, pkg,
+                    () -> currentDisplay(output, display),
+                    () -> local ? launchLocal(entry) : CoverHost.launchOnTv(owner, display, entry),
+                    (id, name, result) -> CoverHost.foreground(owner, id, name, result),
+                    () -> {
+                        if (!local) {
+                            CoverHost.launched(owner, display, pkg);
+                            toRemote.run();
+                            status.accept("电视已打开" + entry.title);
+                        }
+                        try { store.recordLaunch(entry, catalog.values()); }
+                        catch (RuntimeException unavailable) {
+                            android.util.Log.w("YuebanCover", "Cannot update launch history", unavailable);
+                        }
+                    },
+                    () -> {
+                        if (!local && !currentDisplay(output, display))
+                            CoverHost.discardSelection(owner);
+                        if (active(apps)) status.accept(local ? "副屏连接已变化，请重新选择"
+                                : "未能确认应用已在电视打开，请检查电视画面");
+                    },
+                    () -> {
+                        if (active(apps)) status.accept("未能启动，请稍后重试或先回到悦伴桌面");
+                    });
         } catch (PackageManager.NameNotFoundException | RuntimeException denied) {
-            status.accept("无法在电视上打开该应用，请检查安装状态和显示权限");
-        } finally {
-            gate.finish(submitted, SystemClock.elapsedRealtime());
+            status.accept("无法打开该应用，请检查安装状态和显示权限");
         }
+    }
+
+    // Without HDMI the app must stay in the cover task, not create a TV task.
+    private boolean launchLocal(AppCatalog.Entry entry) {
+        Intent intent = Intent.makeMainActivity(entry.component);
+        ActivityManager manager = owner.getSystemService(ActivityManager.class);
+        if (manager == null || !manager.isActivityStartAllowedOnDisplay(owner, CoverExtension.COVER, intent))
+            throw new SecurityException();
+        owner.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(CoverExtension.COVER).toBundle());
+        return true;
     }
 
     private static int dp(Context c, int n) {

@@ -7,10 +7,11 @@ import android.graphics.*;
 import android.media.AudioManager;
 import android.os.*;
 import android.view.*;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.*;
 import java.util.*;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /** CoverPanel V2, matched to the 265 control page. The signed companion supplies
  * the view hierarchy and selectors. All callbacks run in the allowed cover task. */
@@ -21,6 +22,8 @@ final class CoverV2 {
     final View root;
     private final CoverPages pages;
     private final LocalReturn localReturn;
+    private final Back back;
+    private final android.util.LongSparseArray<Long> heldPad=new android.util.LongSparseArray<>();
     private final AudioManager audio;
     private final SharedPreferences prefs;
     private boolean arrows;
@@ -48,12 +51,29 @@ final class CoverV2 {
     static Insets panelInsets(Insets safe,boolean flip){
         return flip ? Insets.of(safe.right,safe.bottom,safe.left,safe.top) : safe;
     }
+    // The platform may invoke Dialog.onBackPressed directly, without sending
+    // a KeyEvent. Its default implementation would cancel the entire session.
+    private static final class PanelDialog extends Dialog {
+        Back back;
+        PanelDialog(Activity owner,int theme){super(owner,theme);}
+        @Override public void onBackPressed(){if(back!=null)back.invoke();}
+    }
+    private static final class PanelPresentation extends Presentation {
+        Back back;
+        PanelPresentation(Activity owner,Display panel,int theme){super(owner,panel,theme);}
+        @Override public void onBackPressed(){if(back!=null)back.invoke();}
+    }
+    static Dialog window(Activity owner,Display panel,int theme){
+        return ScreenRoute.target(owner)==CoverExtension.COVER
+                ? new PanelDialog(owner,theme) : new PanelPresentation(owner,panel,theme);
+    }
     CoverV2(CoverHost host,Activity owner,Dialog window,View root){
         this.host=host;this.owner=owner;this.root=root;
         prefs=CoverExtension.prefs(owner);
         audio=owner.getSystemService(AudioManager.class);
         pages=new CoverPages(owner,(FrameLayout)view("apps"),(FrameLayout)view("more"),()->select(0),
-                this::flip,host::close,host::restore,this::media,this::feedback,host::orient);
+                this::flip,host::close,host::restore,this::openSetup,this::feedback,host::orient);
+        back=new Back(this::backTarget,pages::pendingLaunch,this::performBack);
         root.setRotation(prefs.getBoolean("restoredFlip",false)?180:0);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             Insets safe=Insets.max(insets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout()),
@@ -65,7 +85,11 @@ final class CoverV2 {
         });
         click("settings",()->select(2));
         click("status",()->select(2));
-        click("play",()->media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        // Keep the signed companion's slot and styling, overriding its legacy label.
+        TextView fullscreenButton=text("play");
+        fullscreenButton.setText("全屏");
+        fullscreenButton.setContentDescription(fullscreenButton.getText());
+        click("play",this::fullscreen);
         for(int i=0;i<3;i++){int n=i;click("tab"+i,()->select(n));}
         localReturn=owner instanceof CoverRemoteActivity ? new LocalReturn(root,()->{
             if(!released && host.valid()){
@@ -82,24 +106,106 @@ final class CoverV2 {
         click("plus",()->{host.volume(1);volume();});
         arrows=prefs.getBoolean("selection",true);
         click("mode",()->{arrows=!arrows;prefs.edit().putBoolean("selection",arrows).apply();mode();});
-        window.setOnKeyListener((d,key,e)->{
-            if(key!=KeyEvent.KEYCODE_BACK && remoteVisible() && !PhoneRemoteInput.dispatchingKey()){
-                // The cover dialog can own hardware focus even when HDMI shows the TV home.
-                InputDevice device=e.getDevice();
-                if(device!=null && !device.isVirtual() && host.valid()){
-                    int id=CoverHost.outputId(owner);
-                    boolean ready=id>1 && (owner instanceof CoverRemoteActivity
-                            ? CoverSession.controls(owner,id) : PhoneRemoteInput.coverReady(id));
-                    if(forwardPad(e,ready,host::send))return true;
-                }
-            }
-            if(key!=KeyEvent.KEYCODE_BACK || tab==0)return false;
-            if(e.getAction()==KeyEvent.ACTION_UP && !e.isCanceled() && !pages.back())select(0);
-            return true;
-        });
+        if(window instanceof PanelDialog)((PanelDialog)window).back=back;
+        if(window instanceof PanelPresentation)((PanelPresentation)window).back=back;
+        if(owner instanceof CoverRemoteActivity){
+            CoverRemoteActivity activity=(CoverRemoteActivity)owner;
+            activity.back=back;
+            activity.panel=this;
+        }
+        window.setOnKeyListener((d,key,e)->back.key(e) || padKey(e));
         root.setFocusableInTouchMode(true);
         root.requestFocus();
         mode();volume();
+    }
+    private int backTarget(){
+        if(released || tab<0 || !root.isShown())return Back.NONE;
+        return tab==0 ? remoteTarget() : Back.PAGE;
+    }
+    private int remoteTarget(){
+        int id=host.output();
+        if(id!=CoverHost.outputId(owner) || !host.valid())return Back.NONE;
+        if(id==Display.INVALID_DISPLAY && !(owner instanceof CoverRemoteActivity))return Back.LOCAL;
+        if(id<=1)return Back.NONE;
+        return (owner instanceof CoverRemoteActivity ? CoverSession.controls(owner,id) : host.remoteReady(id))
+                ? id : Back.NONE;
+    }
+    private void performBack(int target){
+        if(released)return;
+        if(target==Back.PAGE){
+            if(!pages.back(host::pendingBack))select(0);
+        }else if(target==Back.LOCAL)host.close();
+        else if(target==Back.CONFIRMED)host.pendingBack();
+        else if(target>1)host.send(6);
+        else if(remoteVisible())feedback("电视暂时无法响应返回，请检查连接");
+    }
+    // Match a complete physical press in the same tab and on the same output.
+    // Always consume the return family here, even if the target has disappeared.
+    static final class Back {
+        static final int CONFIRMED=-4,NONE=-3,PAGE=-2,LOCAL=-1;
+        private final IntSupplier target;
+        private final Supplier<Object> pending;
+        private final IntConsumer perform;
+        private final android.util.LongSparseArray<Press> held=new android.util.LongSparseArray<>();
+        private static final class Press {
+            final long down;
+            final int destination;
+            final Object launch;
+            boolean confirmed;
+            Press(long down,int destination,Object launch){
+                this.down=down;this.destination=destination;this.launch=launch;
+            }
+        }
+        Back(IntSupplier target,Supplier<Object> pending,IntConsumer perform){
+            this.target=target;this.pending=pending;this.perform=perform;
+        }
+        static boolean matches(int code){return RemoteKeys.normalize(code,false)==KeyEvent.KEYCODE_BACK;}
+        void cancel(){held.clear();}
+        // A launch may become visible between DOWN and UP. Keep only the
+        // matching launch's press when its confirmation opens the remote.
+        void pageChanged(Object confirmed){
+            for(int i=held.size()-1;i>=0;i--){
+                Press p=held.valueAt(i);
+                if(confirmed!=null && p.launch==confirmed)p.confirmed=true;
+                else held.removeAt(i);
+            }
+        }
+        void invoke(){
+            cancel();
+            if(!PhoneRemoteInput.dispatchingKey())perform.accept(target.getAsInt());
+        }
+        boolean key(KeyEvent event){
+            if(!matches(event.getKeyCode()))return false;
+            long id=((long)event.getDeviceId()<<32)|(event.getKeyCode()&0xffffffffL);
+            int action=event.getAction();
+            if(event.isCanceled() || !event.hasNoModifiers() || PhoneRemoteInput.dispatchingKey()){
+                held.remove(id);
+                return true;
+            }
+            if(action==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0){
+                held.remove(id);
+                int destination=target.getAsInt();
+                Object launch=destination==PAGE ? pending.get() : null;
+                // A synthesized TV key must never be sent around a second time.
+                if(destination>1 || launch!=null){
+                    InputDevice device=event.getDevice();
+                    if(event.getDeviceId()<=0 || (device!=null && device.isVirtual()))return true;
+                }
+                held.put(id,new Press(event.getDownTime(),destination,launch));
+            }else if(action==KeyEvent.ACTION_UP){
+                Press press=held.get(id);
+                if(press==null || press.down!=event.getDownTime())return true;
+                held.remove(id);
+                int now=target.getAsInt();
+                if(press.confirmed){
+                    cancel();
+                    if(now>1)perform.accept(CONFIRMED);
+                }else if(press.destination==now && (now!=PAGE || press.launch==pending.get())){
+                    perform.accept(now);
+                }
+            }
+            return true;
+        }
     }
     // In concurrent mode One UI can supply no navigation bar on display 1.
     // Bind only the tab strip and its bottom inset. Coordinates here have
@@ -202,6 +308,11 @@ final class CoverV2 {
     }
     void select(int index){
         if(released || index==tab)return;
+        if(tab==0)host.cancelHongguo();
+        fullscreenRequest=null;
+        cancelSetup();
+        back.pageChanged(index==0 ? pages.confirmedLaunch() : null);
+        heldPad.clear();
         if(activePad!=null)activePad.cancel();
         tab=index;
         String[] tags={"remote","apps","more"};
@@ -209,7 +320,8 @@ final class CoverV2 {
             view(tags[i]).setVisibility(index==i?View.VISIBLE:View.GONE);
             view("tab"+i).setSelected(index==i);
         }
-        if(index!=0)pages.show(index);
+        pages.show(index);
+        host.pageChanged(index);
     }
     private void mode(){
         if(activePad!=null)activePad.cancel();
@@ -217,7 +329,36 @@ final class CoverV2 {
         view("dpad").setVisibility(arrows?View.VISIBLE:View.GONE);
         view("pad").setVisibility(arrows?View.GONE:View.VISIBLE);
     }
+    boolean launchPending(){return pages.pendingLaunch()!=null;}
+    void disconnected(){
+        pages.disconnected();
+        clearFeedback();
+    }
+    void clearFeedback(){feedbackUntil=0;}
+    void cancelInput(){
+        fullscreenRequest=null;
+        cancelSetup();
+        back.cancel();
+        heldPad.clear();
+        if(activePad!=null)activePad.cancel();
+    }
     boolean remoteVisible(){return !released && tab==0 && root.isShown();}
+    // The Activity and dialog can trade focus during one physical press.
+    // Share its identity across both windows, but leave local page navigation alone.
+    boolean padKey(KeyEvent event){
+        if(!remoteVisible() || PhoneRemoteInput.dispatchingKey() || event.getDeviceId()<=0)return false;
+        InputDevice device=event.getDevice();
+        if(device==null || device.isVirtual())return false;
+        long key=((long)event.getDeviceId()<<32)|(event.getKeyCode()&0xffffffffL);
+        Long down=heldPad.get(key);
+        boolean same=down!=null && down==event.getDownTime();
+        if(same && (event.getAction()==KeyEvent.ACTION_UP || event.isCanceled()))heldPad.remove(key);
+        return forwardPad(event,remoteTarget()>1,button->{
+            if(same)return;
+            heldPad.put(key,event.getDownTime());
+            host.send(button);
+        });
+    }
     static boolean forwardPad(KeyEvent event,boolean ready,java.util.function.IntConsumer send){
         // host.send synthesizes a complete down/up pair. Never relay its virtual keys.
         if(!ready || event.getDeviceId()<=0 || !event.hasNoModifiers())return false;
@@ -248,6 +389,7 @@ final class CoverV2 {
         if(tab!=0)CoverExtension.toast(owner,message);
     }
     void update(String state){
+        if("控制异常".equals(state) || "未连接 HDMI".equals(state))feedbackUntil=0;
         if(!released && SystemClock.elapsedRealtime()>=feedbackUntil)text("status").setText(state);
         volume();
     }
@@ -258,107 +400,60 @@ final class CoverV2 {
         text("volume").setText("媒体音量 "+percent+"%");
         ((ProgressBar)view("bar")).setProgress(percent,true);
     }
-    private void media(int key){
-        if(released || !host.valid() || audio==null)return;
-        if(key!=KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && key!=KeyEvent.KEYCODE_MEDIA_NEXT && key!=KeyEvent.KEYCODE_MEDIA_PREVIOUS)return;
-        try{
-            if(key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && owner instanceof CoverRemoteActivity){
-                int output=CoverHost.outputId(owner);
-                if(!CoverSession.controls(owner,output))return;
-                if(playerToggle(output,-1,0))return;
-            }
-            KeyEvent down=new KeyEvent(KeyEvent.ACTION_DOWN,key);
-            audio.dispatchMediaKeyEvent(down);
-            audio.dispatchMediaKeyEvent(KeyEvent.changeAction(down,KeyEvent.ACTION_UP));
-            feedback("已发送媒体按键");
-        }catch(RuntimeException unavailable){feedback("无法控制当前媒体");}
+    private Runnable cancelOpening;
+    private void cancelSetup(){
+        Runnable cancel=cancelOpening;
+        cancelOpening=null;
+        if(cancel!=null)cancel.run();
     }
-    // Hongguo 7.4.3 has a separate full-screen player. Its Audio session
-    // accepts media keys without pausing. Only this cover action uses the UI.
-    private long toggleUntil;
-    static boolean samePlayer(int expected,int window,int display,String pkg,Rect bounds,boolean video){
-        return window>=0 && (expected<0 || expected==window) && display==Display.DEFAULT_DISPLAY
-                && HongguoPhoneFocus.PACKAGE.equals(pkg) && video && !bounds.isEmpty()
-                && bounds.left==0 && bounds.top==0 && bounds.width()>bounds.height();
-    }
-    static boolean centerPlayButton(Rect screen,Rect button,boolean clickable){
-        return clickable && screen.contains(button) && !button.isEmpty()
-                && button.contains(screen.centerX(),screen.centerY())
-                && button.width()<=screen.height()/4 && button.height()<=screen.height()/4;
-    }
-    private static boolean playerSurface(AccessibilityNodeInfo root,Rect screen){
-        List<AccessibilityNodeInfo> nodes=root.findAccessibilityNodeInfosByViewId(HongguoPhoneFocus.PACKAGE+":id/i3q");
-        try{
-            for(AccessibilityNodeInfo n:nodes){
-                Rect r=new Rect();n.getBoundsInScreen(r);
-                if(n.isVisibleToUser() && r.contains(screen.centerX(),screen.centerY()))return true;
-            }
-            return false;
-        }finally{for(AccessibilityNodeInfo n:nodes)n.recycle();}
-    }
-    private static AccessibilityNodeInfo innerPlayer(PhoneRemoteAccessibility service){
-        android.util.SparseArray<List<AccessibilityWindowInfo>> all=service.getWindowsOnAllDisplays();
-        try{
-            List<AccessibilityWindowInfo> inner=all.get(Display.DEFAULT_DISPLAY);
-            if(inner!=null)for(AccessibilityWindowInfo w:inner){
-                if(w.getDisplayId()!=Display.DEFAULT_DISPLAY)return null;
-                if(w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION)return w.getRoot();
-                if(w.isFocused() || w.isActive())return null;
-            }
-            return null;
-        }finally{
-            for(int i=0;i<all.size();i++)for(AccessibilityWindowInfo w:all.valueAt(i))w.recycle();
+    private void openSetup(String mode){
+        if(released || tab!=2 || cancelOpening!=null)return;
+        int display=host.playerDisplay(), sink=host.output();
+        if(display==Display.INVALID_DISPLAY){
+            feedback("请接好 HDMI 并恢复双屏后再试");
+            return;
         }
+        host.prepareSetup();
+        feedback("正在打开"+("setup-wizard".equals(mode)?"设置向导":"故障排查")+"…");
+        cancelOpening=RemoteSetup.openCover(owner.getApplicationContext(),mode,sink,display,
+                ()->!released && tab==2 && host.output()==sink && host.playerDisplay()==display,
+                error->{
+                    cancelOpening=null;
+                    if(released || tab!=2)return;
+                    if(error!=null){feedback(error);return;}
+                    feedback("已连接");
+                    select(0);
+                });
     }
-    private boolean playerToggle(int output,int expected,int attempt){
+    // The worker checks this token again immediately before clicking the player.
+    private volatile Object fullscreenRequest;
+    private long fullscreenUntil;
+    private void fullscreen(){
+        if(!remoteVisible() || fullscreenRequest!=null || SystemClock.uptimeMillis()<fullscreenUntil)return;
+        int display=host.playerDisplay(), sink=host.output();
+        if(display==Display.INVALID_DISPLAY){feedback("请连接 HDMI 并在电视上打开视频");return;}
         PhoneRemoteAccessibility service=PhoneRemoteAccessibility.connected;
-        if(service==null || Build.VERSION.SDK_INT<30)return false;
-        if(attempt==0 && SystemClock.uptimeMillis()<toggleUntil)return true;
-        AccessibilityNodeInfo video=null;
-        try{
-            video=innerPlayer(service);
-            if(video==null || !HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(video.getPackageName())))return false;
-            int window=video.getWindowId();
-            Rect screen=new Rect();video.getBoundsInScreen(screen);
-            if(!samePlayer(expected,window,Display.DEFAULT_DISPLAY,String.valueOf(video.getPackageName()),
-                    screen,playerSurface(video,screen)))return false;
-            if(PhoneRemoteAccessibility.episodeGridVisible(video)){feedback("请先收起选集");return true;}
-            List<AccessibilityNodeInfo> buttons=video.findAccessibilityNodeInfosByViewId(HongguoPhoneFocus.PACKAGE+":id/dd");
-            try{
-                for(AccessibilityNodeInfo button:buttons){
-                    Rect r=new Rect();button.getBoundsInScreen(r);
-                    if(!centerPlayButton(screen,r,button.isClickable()) || !HongguoPhoneFocus.reachable(button,screen)
-                            || !"android.widget.ImageView".contentEquals(String.valueOf(button.getClassName())))continue;
-                    boolean clicked=button.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                    toggleUntil=SystemClock.uptimeMillis()+200;
-                    feedback(clicked?"已点击播放 / 暂停":"播放器未响应");
-                    android.util.Log.i("YuebanCover","Player control activated="+clicked);
-                    return true;
-                }
-            }finally{for(AccessibilityNodeInfo b:buttons)b.recycle();}
-            // Reveal once away from the toggle. Never send a blind second tap.
-            if(attempt==0){
-                if(!service.gesture(Display.DEFAULT_DISPLAY,false,screen.width()*.40f,screen.exactCenterY(),0,0)){
-                    feedback("请先显示播放控件");return true;
-                }
-                toggleUntil=SystemClock.uptimeMillis()+1200;
-            }
-            if(attempt<5){
-                root.postDelayed(()->{
-                    if(!released && host.valid() && service==PhoneRemoteAccessibility.connected
-                            && SystemClock.uptimeMillis()<toggleUntil && CoverSession.controls(owner,output))
-                        playerToggle(output,window,attempt+1);
-                },attempt==0?240:140);
-            }else feedback("未找到红果播放控件");
-            return true;
-        }catch(RuntimeException changed){
-            feedback("播放窗口已变化，请重试");return true;
-        }finally{if(video!=null)video.recycle();}
+        if(service==null){feedback("请先开启悦伴的应用遥控无障碍服务");return;}
+        Object request=new Object();
+        fullscreenRequest=request;
+        service.watch.manual();
+        CoverFullscreen.request(service,display,sink,()->fullscreenRequest==request,message->{
+            if(fullscreenRequest!=request)return;
+            fullscreenRequest=null;
+            if(!remoteVisible() || host.output()!=sink || host.playerDisplay()!=display)return;
+            if(CoverFullscreen.CLICKED.equals(message))fullscreenUntil=SystemClock.uptimeMillis()+650;
+            feedback(message);
+        });
     }
     void release(){
         released=true;
+        cancelInput();
+        if(owner instanceof CoverRemoteActivity){
+            CoverRemoteActivity activity=(CoverRemoteActivity)owner;
+            if(activity.back==back)activity.back=null;
+            if(activity.panel==this)activity.panel=null;
+        }
         if(localReturn!=null)localReturn.release();
-        if(activePad!=null)activePad.cancel();
         pages.release();
     }
 }

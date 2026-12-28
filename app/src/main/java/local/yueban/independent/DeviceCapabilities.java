@@ -63,12 +63,28 @@ final class DeviceCapabilities {
         return publicSecondary(display) && hasWiredConnection(display);
     }
 
-    private static boolean hasWiredConnection(Display display) {
+    // Observation only. Never select a destination or relax wiredMirror() on this evidence.
+    static boolean coverWireHint(Display d) {
+        if (d == null || d.getDisplayId() <= CoverExtension.COVER || !d.isValid()
+                || (d.getFlags() & Display.FLAG_PRIVATE) != 0 || builtInPanel(d)) return false;
+        String text = d.toString();
+        // A user-editable name alone cannot establish a pre-fold cable insertion.
+        if (text.contains("type VIRTUAL") || text.contains("type WIFI") || text.contains("type OVERLAY"))
+            return false;
+        return wiredProduct(d) || text.contains("type EXTERNAL") || text.contains("type HDMI");
+    }
+
+    private static boolean wiredProduct(Display display) {
         if (Build.VERSION.SDK_INT >= 31 && display.getDeviceProductInfo() != null) {
             int connection = display.getDeviceProductInfo().getConnectionToSinkType();
             if (connection == android.hardware.display.DeviceProductInfo.CONNECTION_TO_SINK_DIRECT
                     || connection == android.hardware.display.DeviceProductInfo.CONNECTION_TO_SINK_TRANSITIVE) return true;
         }
+        return false;
+    }
+
+    private static boolean hasWiredConnection(Display display) {
+        if (wiredProduct(display)) return true;
         String info = display.toString();
         return "HDMI".equalsIgnoreCase(display.getName()) || info.contains("type EXTERNAL") || info.contains("type HDMI");
     }

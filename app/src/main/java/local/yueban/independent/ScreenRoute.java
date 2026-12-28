@@ -29,6 +29,9 @@ final class ScreenRoute {
     }
 
     static Display television(Context context) {
+        // During the fold handoff and for the entire concurrent session the
+        // existing display-0 task is the HDMI source, including after Back.
+        if (CoverSession.mirroring() && target(context)==Display.DEFAULT_DISPLAY) return null;
         if(CoverExtension.supportedDevice(Build.MODEL) && CoverExtension.enabled(context)
                 && CoverExtension.installed(context)!=null){
             // Samsung marks the small internal display as FLAG_PRESENTATION too.
@@ -50,6 +53,7 @@ final class ScreenRoute {
 
     /** Some phones mirror the primary task or disallow activities on their presentation display. */
     static boolean openTelevisionHome(Activity activity, Display television) {
+        if (CoverSession.mirroring() && target(activity)==Display.DEFAULT_DISPLAY) return false;
         if (!DeviceCapabilities.canOpenHome(activity, television))
             return false;
         Intent intent = new Intent(activity, HomeActivity.class)

@@ -23,10 +23,22 @@ final class PosterSettingsHub extends DesktopSettings {
         {"storage~手机存储~查看设备的存储空间","system~Android系统设置~打开手机的系统设置","check-update~版本与更新~检查新版本，管理自动检查","feature-management~功能管理~管理按需运行、后台遥控与图片缓存"},
         {"support~支持悦伴~项目主页、分享软件、反馈建议与赞赏"}
     };
+    static final String WIZARD_HINT="设置手机遥控、默认桌面和外接显示";
+    static final String SYSTEM_CHECK="system-check~系统检测与故障排查~查看本机状态，直接处理异常项";
+    // The minimal desktop has its own header shortcut. Other layouts keep both
+    // actions together, after the existing System rows shared by all templates.
+    private static String[][] withSetupActions(){
+        String[][] result=ROWS.clone();
+        int count=ROWS[6].length;
+        result[6]=java.util.Arrays.copyOf(ROWS[6],count+2);
+        result[6][count]="setup-wizard~设置向导~"+WIZARD_HINT;
+        result[6][count+1]=SYSTEM_CHECK;
+        return result;
+    }
     private final MaterialStyle material;
     private final String[][] rows;
     static String[][] materialRows(){
-        String[][] result=ROWS.clone();
+        String[][] result=withSetupActions();
         ArrayList<String> desktop=new ArrayList<>(java.util.Arrays.asList(ROWS[0]));
         desktop.add(2,"material-rail_mode~侧栏显示~进入内容时收起侧栏，或始终显示完整侧栏");
         desktop.add(3,"material-nav_preview~栏目导航~选择确认切栏或焦点预览");
@@ -89,7 +101,7 @@ final class PosterSettingsHub extends DesktopSettings {
     }
     PosterSettingsHub(Activity a,Bundle b,Function<String,String> read,Consumer<String> action,MaterialStyle palette){
         material=palette;
-        rows=palette==null?ROWS:materialRows();
+        rows=palette==null?withSetupActions():materialRows();
         host=a; state=b; value=read; open=action;
         AmbientStyle style=AmbientStyle.from(a);
         if(material!=null){
@@ -284,7 +296,8 @@ final class PosterSettingsHub extends DesktopSettings {
             row.addView(text("›",40,MUTED));style(row,false,false,false);
             row.setOnFocusChangeListener((v,on)->{style(v,on,false,false);if(on&&ready)remember(id);});
             row.setOnClickListener(v->{
-                if(material!=null && !v.isFocused())v.requestFocusFromTouch();
+                if((material!=null || id.equals("setup-wizard") || id.equals("system-check")) && !v.isFocused())
+                    v.requestFocusFromTouch();
                 remember(id);
                 state.putInt(memory()+".offset",((ScrollView)list.getParent()).getScrollY());
                 open.accept(id);

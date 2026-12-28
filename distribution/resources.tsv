@@ -16,7 +16,7 @@ app/src/main/assets/licenses/NotoSansSC-OFL.txt	6a73f9541c2de74158c0e7cf6b0a58ef
 app/src/main/assets/licenses/TitleDB-LICENSE.txt	55995f3a0fca47c7410c70764c5d99d237b8765551b2fd2f09d94736b87b6e45	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/licenses/yueban_wordmark.txt	14a2df62fda5d2bc5c18998799274f1efef67b45fcf0d45f756102cf96d54704	licensed	公开候选逐项核验记录；保留该文件既有归属声明。
 app/src/main/assets/phone-order.html	4d44262c5602fa56978a2add497af95a0e3734dc3dae14c147b6788cdb207b63	first-party	公开候选逐项核验记录；第一方工程输入。
-app/src/main/assets/phone-remote.html	3d7527fac38612f75346af7b711248c8ef2c88fe58d838ac2dbca348389700d7	first-party	公开候选逐项核验记录；第一方工程输入。
+app/src/main/assets/phone-remote.html	f816859305a0a5e4a3fd5041b442351447c3c00ba5064e6f822f4dccb343c613	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/phone-setup.html	9a9ac8871c4d99057a2244191ba1d449164448158521e7796280a3ebdc255109	first-party	公开候选逐项核验记录；第一方工程输入。
 app/src/main/assets/remote-guide-images.json	f37d103cb123b4e300281befc0cd1f87704363f013f0041324d2b7ac0e478df9	first-party	Original public artwork or documented Apache-2.0 procedural artwork. See third_party/artwork.
 app/src/main/assets/remote-guide.json	11acedd072d01ab19b8b5ce16931a6e19464dc6aaa964a28841efd4be5e6d7c3	first-party	公开候选逐项核验记录；第一方工程输入。

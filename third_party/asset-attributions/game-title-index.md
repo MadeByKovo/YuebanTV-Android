@@ -1,6 +1,6 @@
 # 游戏名称索引与版权声明 · Game title index and attribution
 
-悦伴 267 沿用 190 号索引 · YuebanTV 267 uses the same index as build 190 · [English](#english) · [校验值 / Checksums](#checksums)
+悦伴 286 沿用 190 号索引 · YuebanTV 286 uses the same index as build 190 · [English](#english) · [校验值 / Checksums](#checksums)
 
 ## 中文
 

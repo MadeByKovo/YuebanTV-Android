@@ -23,8 +23,12 @@ import android.widget.TextView;
 
 /** The QR is only an invitation. Closing this screen leaves the paired remote online. */
 public final class PhonePairActivity extends PosterSettingsActivity implements DisplayManager.DisplayListener {
+    static final String GUIDE_PAIR="ordinary.setup.qr";
     static final String FROM_SETTINGS="from_home_settings";
     static final String MIRRORED="mirrored_pair_overlay";
+    OrdinarySetup setup;
+    String acceptedSetupRequest;
+    long acceptedSetupReturn;
     private final HomeRotation rotation=new HomeRotation(this,false);
     private Runnable fitPair;
     private boolean mirrored(){
@@ -52,8 +56,15 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
     private long generation;
 
     @Override protected void onCreate(Bundle state) {
-        setTheme(R.style.PhonePairPopupTheme);
+        boolean guided=getIntent().getBooleanExtra("welcome",false) || getIntent().hasExtra(OrdinarySetup.MODE);
+        setTheme(guided?R.style.AppTheme:R.style.PhonePairPopupTheme);
         super.onCreate(state);
+        if(guided){
+            RemoteSetup.restore(this,state);
+            setup=new OrdinarySetup(this,SetupReturn.restore(this,state));
+            fitPair=setup::fit;
+            return;
+        }
         host = PhoneRemoteHost.get(this);
         generation = state == null ? host.pairGeneration() : state.getLong("generation", host.pairGeneration());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -180,10 +191,17 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
 
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
+        if(setup!=null){
+            if(focused && (!SetupReturn.valid(this) || !RemoteSetup.accept(this,true))){finish();return;}
+            if(focused)SetupReturn.focused(this);
+            setup.windowFocus(focused);
+            return;
+        }
         if(focused)ensurePairFocus();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event){
+        if(setup!=null && setup.key(event))return true;
         int key=event.getKeyCode();
         if(tvPair && (key==KeyEvent.KEYCODE_DPAD_UP || key==KeyEvent.KEYCODE_DPAD_DOWN)){
             if(event.getAction()==KeyEvent.ACTION_DOWN){
@@ -271,8 +289,10 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
 
     @Override protected void onResume() {
         super.onResume();
+        if(setup!=null && (!SetupReturn.valid(this) || !RemoteSetup.accept(this,false))){finish();return;}
         syncOutput();
         getSystemService(DisplayManager.class).registerDisplayListener(this, main);
+        if(setup!=null){SetupReturn.resumed(this);setup.resume();return;}
         host.openPairingScreen();
         poll.run();
     }
@@ -283,6 +303,7 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         else rotation.release();
         main.removeCallbacks(poll);
         getSystemService(DisplayManager.class).unregisterDisplayListener(this);
+        if(setup!=null){setup.pause();super.onPause();return;}
         PhoneRemoteService.resumePairedSession(this);
         host.closePairingScreen();
         super.onPause();
@@ -290,10 +311,27 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putLong("generation", generation);
+        if(setup!=null){
+            setup.save(state);
+            SetupReturn.saveAcceptance(this,state);
+            RemoteSetup.save(this,state);
+        }
+        else state.putLong("generation", generation);
     }
 
+    @Override public void onBackPressed(){
+        if(setup!=null)setup.back();
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy(){
+        if(setup!=null){setup.close();SetupReturn.destroyed(this);}
+        super.onDestroy();
+    }
     @Override public void onDisplayAdded(int id) {
+        if(setup!=null){updateSetupOutput();return;}
+        // Returning to the guide must survive cable insertion during scanning.
+        if(getIntent().getBooleanExtra(GUIDE_PAIR,false))return;
         if (ScreenRoute.target(this) != Display.DEFAULT_DISPLAY || isFinishing()) return;
         Display television = ScreenRoute.television(this);
         if (television != null && television.getDisplayId() == id && ScreenRoute.openTelevisionHome(this, television))
@@ -305,15 +343,22 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         if(fitPair!=null && hasWindowFocus())syncOutput();
     }
     @Override public void onDisplayChanged(int id) {
+        if(setup!=null && !updateSetupOutput())return;
         if(id==ScreenRoute.target(this) && hasWindowFocus()){
             main.removeCallbacks(fitPair);
             main.postDelayed(fitPair,120);
         }
     }
     @Override public void onDisplayRemoved(int id) {
+        if(setup!=null && !updateSetupOutput())return;
         if(!isFinishing() && getIntent().getBooleanExtra(MIRRORED,false)) {
             MonitorLayout.fitWindow(this);
             syncOutput();
         }
+    }
+    private boolean updateSetupOutput(){
+        if(!RemoteSetup.accept(this,false)){finish();return false;}
+        setup.displayChanged();
+        return true;
     }
 }

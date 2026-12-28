@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
+import java.util.concurrent.CopyOnWriteArraySet;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -18,29 +19,58 @@ final class SharedHdmiPairing {
     private static final long STATUS_TTL_MS = 15000;
     private static boolean starting;
     private static volatile long wirelessGeneration;
+    private static long verificationTicket, verifiedAt;
+    private static String verification;
     private static long checkedAt;
     private static String state = "waiting";
+    private static final CopyOnWriteArraySet<Runnable> observers = new CopyOnWriteArraySet<>();
 
     private SharedHdmiPairing() {}
+
+    // The callback only schedules a passive refresh on the owner's UI thread.
+    static void watch(Runnable callback) { observers.add(callback); }
+    static void unwatch(Runnable callback) { observers.remove(callback); }
+
+    private static void changed() {
+        for (Runnable observer : observers) {
+            try { observer.run(); }
+            catch (RuntimeException unavailable) { /* a detached window must not stop recovery */ }
+        }
+    }
 
     static boolean supported() {
         return Build.VERSION.SDK_INT >= 30 && !BuildConfig.COEXIST_TEST;
     }
 
-    static void enable(Context context) {
-        if (!supported() || !WirelessAdbClient.hasSavedIdentity(context)) return;
-        context.getSharedPreferences(PREFS, 0).edit().putBoolean("enabled", true).apply();
-        resume(context, true);
+    // Called after a successful pairing handshake, including local and split-screen
+    // pairing. An earlier verification cannot describe the new pairing.
+    static synchronized void enable(Context context) {
+        verificationTicket++;
+        verification = null;
+        enable(context,null);
+    }
+
+    // A manual retry of the monitor keeps the existing verification independent.
+    static void enable(Context context,Runnable finished) {
+        if (supported() && WirelessAdbClient.hasSavedIdentity(context)) {
+            context.getSharedPreferences(PREFS, 0).edit().putBoolean("enabled", true).apply();
+            if (resume(context, true, finished)) return;
+        }
+        // No new worker owns the callback if a concurrent start or a switch change won.
+        if (finished != null) finished.run();
     }
 
     // A ready result is valid only for the wireless session that produced it.
     // Keep the single-flight guard until any running attempt actually exits.
     static synchronized void wirelessChanged() {
         wirelessGeneration++;
+        verificationTicket++;
+        verification = null;
         ControlConnection.disconnect();
         MirrorSettings.connectionChanged();
         checkedAt = 0;
         state = "waiting";
+        changed();
     }
 
     // The monitor survives a return to Home. Recheck it on a real sink attachment,
@@ -49,6 +79,7 @@ final class SharedHdmiPairing {
         if (!"ready".equals(state)) return;
         state = "waiting";
         checkedAt = 0;
+        changed();
     }
 
     static synchronized void homeVisible(Context context) {
@@ -71,7 +102,8 @@ final class SharedHdmiPairing {
         final long generation = wirelessGeneration;
         starting = true;
         new Thread(() -> {
-            String result = "waiting";
+            changed();
+            String result = "failed";
             try {
                 if (wirelessEnabled(app)) result = connect(app,generation);
             } catch (Exception | LinkageError error) {
@@ -92,7 +124,10 @@ final class SharedHdmiPairing {
                 try {
                     if (stale) handedOff = resume(app, false, finished);
                 } finally {
-                    if (!handedOff && finished != null) finished.run();
+                    if (!handedOff) {
+                        changed();
+                        if (finished != null) finished.run();
+                    }
                 }
             }
         }, "SharedHdmiPanel").start();
@@ -110,7 +145,48 @@ final class SharedHdmiPairing {
     }
 
     static boolean wirelessEnabled(Context app) {
-        return Settings.Global.getInt(app.getContentResolver(), WIRELESS_SETTING, -1) != 0;
+        return wirelessSetting(app) != 0;
+    }
+
+    static int wirelessSetting(Context app) {
+        try { return Settings.Global.getInt(app.getContentResolver(), WIRELESS_SETTING, -1); }
+        catch (RuntimeException unavailable) { return -1; }
+    }
+
+    static boolean paired(Context app) {
+        if (!WirelessAdbClient.hasSavedIdentity(app)) return false;
+        android.content.SharedPreferences record = app.getSharedPreferences("wireless_status", 0);
+        return record.getBoolean("paired", false) || record.getBoolean("verified", false);
+    }
+
+    // Only an explicit verification can supply this short-lived result. Background
+    // monitor recovery may confirm saved pairing, but is never a user verification.
+    static synchronized long beginVerification() {
+        verification = null;
+        return ++verificationTicket;
+    }
+
+    static synchronized void finishVerification(Context app, long ticket, boolean connected) {
+        if (ticket != verificationTicket || !wirelessEnabled(app) || !WirelessAdbClient.hasSavedIdentity(app)) return;
+        if (connected)
+            app.getSharedPreferences("wireless_status", 0).edit().putBoolean("verified", true).apply();
+        verifiedAt = SystemClock.elapsedRealtime();
+        verification = connected ? "connected" : "disconnected";
+        changed();
+    }
+
+    static synchronized String recentVerification() {
+        return SystemClock.elapsedRealtime() - verifiedAt < STATUS_TTL_MS ? verification : null;
+    }
+
+    // A page opened late in a receipt's lifetime must not extend that lifetime.
+    static synchronized long refreshInMs(String wireless, String panel) {
+        long now = SystemClock.elapsedRealtime(), remaining = STATUS_TTL_MS;
+        if ("connected".equals(wireless) || "disconnected".equals(wireless))
+            remaining = Math.min(remaining, STATUS_TTL_MS - (now - verifiedAt));
+        if ("ready".equals(panel) || "busy".equals(panel))
+            remaining = Math.min(remaining, STATUS_TTL_MS - (now - checkedAt));
+        return Math.max(0, remaining) + 50;
     }
 
     private static String connect(Context app,long generation) throws Exception {
@@ -118,9 +194,10 @@ final class SharedHdmiPairing {
         String failure=ControlConnection.use(app,8,()->generation==wirelessGeneration,
                 (client,port)->result[0]=client.startSharedHdmiPanel(port));
         synchronized(SharedHdmiPairing.class){
-            if(failure!=null || generation!=wirelessGeneration)return "waiting";
+            if(generation!=wirelessGeneration)return "waiting";
+            if(failure!=null)return "no-local-port".equals(failure) ? "no-port" : "failed";
             app.getSharedPreferences("wireless_status", 0).edit().putBoolean("verified", true).apply();
-            return result[0];
+            return "waiting".equals(result[0]) ? "unconfirmed" : result[0];
         }
     }
 
@@ -129,6 +206,30 @@ final class SharedHdmiPairing {
         String current = !enabled ? "disabled" : !wirelessEnabled(app) ? "off" : starting ? "starting" : state;
         return new JSONObject().put("state", current).put("ready", "ready".equals(current))
                 .put("canEnable", supported() && WirelessAdbClient.hasSavedIdentity(app));
+    }
+
+    // The guide reads the existing monitor. It never starts a check implicitly.
+    // A cached outcome controls recovery but cannot prove current readiness.
+    static synchronized String observedState(Context app) throws JSONException {
+        String result=status(app).getString("state");
+        int enabled = wirelessSetting(app);
+        if (enabled == 0) return "off";
+        if (enabled != 1 && ("ready".equals(result) || "busy".equals(result))) return "unknown";
+        if(("ready".equals(result) || "busy".equals(result))
+                && (checkedAt==0 || SystemClock.elapsedRealtime()-checkedAt>=STATUS_TTL_MS))
+            return "previous-"+result;
+        return result;
+    }
+
+    static synchronized JSONObject observedStatus(Context app) throws JSONException {
+        String current = observedState(app);
+        boolean paired = paired(app);
+        boolean developerOff = wirelessSetting(app) != 1 && Boolean.FALSE.equals(
+                OrdinaryChecks.setting(app, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED));
+        boolean canEnable = supported() && paired && !"off".equals(current) && !"starting".equals(current)
+                && !developerOff && !"ready".equals(current) && !"busy".equals(current);
+        return new JSONObject().put("state", current).put("ready", "ready".equals(current))
+                .put("paired", paired).put("canEnable", canEnable);
     }
 
     static String parseReadiness(String output) {

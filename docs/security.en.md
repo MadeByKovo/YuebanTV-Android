@@ -8,7 +8,7 @@ A paired phone can view and reorder favorite apps and adjust home positions. On 
 
 The phone remote uses HTTP. A party able to observe traffic on the LAN may read pairing or session credentials and control the host. Use a trusted home network, avoid public or guest Wi-Fi, and do not forward the remote port. After suspected exposure, leave the untrusted network, revoke pairing on the host, confirm the old remote cannot reconnect and pair again.
 
-Auto-hide stores the original system bar setting locally and changes it across apps. Restore the previous setting before you revoke authorization, clear storage or uninstall. HDMI matching may temporarily change display size and density. The optional cover extension checks local display, lock and task state. It keeps a reconnection summary locally for up to two minutes after HDMI disconnects.
+Auto-hide stores the original system bar setting locally and changes it across apps. Restore the previous setting before you revoke authorization, clear storage or uninstall. HDMI matching may temporarily change display size and density. The optional cover extension checks local display, lock and task state. It keeps a reconnection summary locally for up to two minutes after the first HDMI disconnect. Repeated disconnects do not restart the timer.
 
 Hongguo history is off by default. If enabled, accessibility can record recent titles, episodes and times locally. Separately authorized cover capture can process a playback window in memory. Manage these records in Yueban.
 

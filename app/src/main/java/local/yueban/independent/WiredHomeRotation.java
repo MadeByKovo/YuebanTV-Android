@@ -53,6 +53,19 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
         handler.post(refresh);
     }
 
+    // Read the resumed window on the main thread. A stopped Home behind
+    // the player, the cover remote and a separate presentation do not own 0.
+    static boolean innerHomeFocused() {
+        android.app.Activity a=PhoneRemoteInput.televisionActivity(Display.DEFAULT_DISPLAY,false);
+        return a!=null && a.getClass()==HomeActivity.class && a.hasWindowFocus();
+    }
+
+    void windowChanged() {
+        if (!CoverSession.active()) return;
+        rotation.deferInner(!innerHomeFocused());
+        schedule();
+    }
+
     boolean holds(Display source) {
         return source.getDisplayId() == Display.DEFAULT_DISPLAY && shouldHold(source);
     }
@@ -91,6 +104,7 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
     private void refresh() {
         Display source = displays.getDisplay(Display.DEFAULT_DISPLAY);
         if (source == null) return;
+        rotation.deferInner(CoverSession.active() && !innerHomeFocused());
         if (shouldHold(source)) {
             // The process may have started on the cover. Bind size and rotation
             // queries to the mirrored display instead of the process resources.

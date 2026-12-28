@@ -64,6 +64,7 @@ final class PhoneRemoteInput {
                 }
                 resumed = activity;
                 contentDisplay = activity.getWindowManager().getDefaultDisplay().getDisplayId();
+                if(contentDisplay==Display.DEFAULT_DISPLAY)LocalPairPad.returned();
             }
             public void onActivityPaused(Activity activity) {
                 ACTIVITIES.put(activity, false);
@@ -117,7 +118,7 @@ final class PhoneRemoteInput {
                 : DeviceCapabilities.wiredMirror(display);
     }
 
-    private static Activity televisionActivity(int id, boolean homeOnly) {
+    static Activity televisionActivity(int id, boolean homeOnly) {
         Activity fallback = null;
         for (Map.Entry<Activity, Boolean> entry : ACTIVITIES.entrySet()) {
             Activity a = entry.getKey();
@@ -381,7 +382,11 @@ final class PhoneRemoteInput {
         }
         int key = keyCode(action);
         if (root != null) {
-            if (!press(root, key)) throw error("当前界面没有响应此按键");
+            boolean previous=handsetKey;
+            handsetKey=true;
+            try {
+                if (!press(root, key)) throw error("当前界面没有响应此按键");
+            } finally { handsetKey=previous; }
         } else {
             if (service == null) throw externalPermission();
             if (!service.key(contentDisplay, key))
@@ -462,6 +467,10 @@ final class PhoneRemoteInput {
         MAIN.postDelayed(clearMarker, 4500);
     }
 
+    // Only the paired web controller goes through perform(). The cover and
+    // generic key helpers also use press(), but cannot validate a phone.
+    private static boolean handsetKey;
+    static boolean fromHandset() { return handsetKey && dispatchingKey; }
     private static boolean dispatchingKey;
 
     static boolean dispatchingKey() { return dispatchingKey; }

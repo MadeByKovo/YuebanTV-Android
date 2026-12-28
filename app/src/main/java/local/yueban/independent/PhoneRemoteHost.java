@@ -66,6 +66,15 @@ final class PhoneRemoteHost {
         synchronized (host) { return host.network != null; }
     }
 
+    // Diagnostics must never create a host or issue a new invitation. A running
+    // worker alone is insufficient while the listener is binding or changing LAN.
+    static synchronized PhoneRemoteHost existing() { return instance; }
+
+    synchronized String listenerOn(Inet4Address current) {
+        return current != null && current.equals(address) && server != null && server.active()
+                ? Integer.toHexString(System.identityHashCode(server)) : "";
+    }
+
     synchronized void openPairingScreen() {
         visiblePairingScreens++;
         if (visiblePairingScreens == 1 && network != null && server == null) {
@@ -373,6 +382,14 @@ final class PhoneRemoteHost {
             case "guideOpen":
                 android.content.Intent target;
                 switch (input.optString("target")) {
+                    case "setup-wizard":
+                    case "system-check":
+                        RemoteSetup.open(app, input.getString("target"), () -> {
+                            synchronized (this) {
+                                return generation == acceptedGeneration && authorized(source, "/api/guideOpen", auth);
+                            }
+                        });
+                        return new JSONObject().put("ok", true);
                     case "launcher": target = new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS); break;
                     case "bluetooth": target = new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS); break;
                     default: throw new PhoneSetupConfig.InputError("未知配置入口");
@@ -395,12 +412,13 @@ final class PhoneRemoteHost {
             case "wirelessPair":
                 HongguoDisplay.pairFromRemote(app, input.optInt("port",0), input.optString("code",""));
                 SharedHdmiPairing.enable(app);
-                return SharedHdmiPairing.status(app).put("ok", true);
+                return SharedHdmiPairing.observedStatus(app).put("ok", true);
             case "enableSharedHdmi":
-                SharedHdmiPairing.enable(app);
-                return SharedHdmiPairing.status(app);
+                if (SharedHdmiPairing.observedStatus(app).getBoolean("canEnable"))
+                    SharedHdmiPairing.enable(app, null);
+                return SharedHdmiPairing.observedStatus(app);
             case "sharedHdmiState":
-                return SharedHdmiPairing.status(app);
+                return SharedHdmiPairing.observedStatus(app);
             case "endAccessWalk":
                 authorizationPanel(app, false);
                 return new JSONObject().put("ok", true);

@@ -1,24 +1,22 @@
 # YuebanTV · 悦伴
 
-[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.97) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.97/Yueban-267.apk)
+[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.116) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.116/Yueban-286.apk)
 
 Use an Android phone as a living-room launcher. Open apps on a connected TV, organize your own media and games, or pair a second phone as a remote on your home network.
 
-**Android 8.0+ · 1.0.5-cover.97 · build 267 · `local.yueban.android`**
+**Android 8.0+ · 1.0.5-cover.116 · build 286 · `local.yueban.android`**
 
-Install [Yueban-267.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.97/Yueban-267.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.97) carries the same files and is the sole source for in-app updates.
+Install [Yueban-286.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.116/Yueban-286.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.116) carries the same files and is the sole source for in-app updates.
 
-APK SHA-256 `bb73da174d21c9f5ee79895a0779f2bfbab51567b3a7e3aebfa6c7a004024564`
+APK SHA-256 `2ae52651f24cd8667cac0c77efa53a7f69e5857a6ae0d761080adad5d971b316`
 
-## New in build 267
+## New in build 286
 
-YuebanTV 267 introduces the Minimal desktop (极简桌面) and a new cloudscape wallpaper. New installations open on Minimal. Classic is now called Cards (卡片桌面). Switch between them in 界面风格. Your custom wallpaper stays in place.
+YuebanTV 286 improves TV control from the Galaxy Z Flip5 cover screen. If HDMI drops briefly, keep the phone folded, reconnect the same display and unlock the cover screen within two minutes of the first disconnect. Yueban will try to resume the original task.
 
-On Minimal, Quick Controls now has two rows of five shortcuts by default. Open 镜像画面 at the top right for mirroring options, or 关于悦伴 at the bottom right to check for updates or support the project. Custom panels keep their order. Hold OK and choose 添加入口 to add a shortcut.
+Remote commands are less likely to reach the previous app when you switch players or return home. This update also improves navigation and the Back button in Hongguo (红果). Tap 全屏 on the cover remote to use a supported player’s own full-screen button.
 
-Pin apps in place, group them in folders, or use a paired phone to reorder favorites, rename apps and change their icons. Use 桌面迁移 to export a layout and import it on another device.
-
-Skip optional buttons when teaching Yueban a physical remote. Filter games by gamepad or remote support. This update fixes phone remote input going to the wrong screen when the phone is folded and a problem saving app order after switching desktops. It also improves HDMI status checks and PC pairing retries.
+Open 设置向导 in Yueban settings for help setting up the phone remote, default launcher and external display. To troubleshoot a connection, choose 系统检测与故障排查 in settings or 更多 → 故障排查 on the cover screen.
 
 Install over the existing app without uninstalling or clearing data. If cover extension 1.1 is already installed, update only the main app.
 

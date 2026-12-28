@@ -84,15 +84,37 @@ final class CoverExtension {
     }
     // One handoff per foreground inner-screen session. On One UI the inner
     // task briefly resumes at unlock, then sleeps behind the system cover home.
+    static boolean defaultHome(Context c){
+        Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        return WiredHomeRotation.ownsDefaultHome(c,c.getPackageManager().resolveActivity(home,PackageManager.MATCH_DEFAULT_ONLY));
+    }
     static final class Handoff {
         private boolean foreground;
         private int output=Display.INVALID_DISPLAY;
+        private int claimed=Display.INVALID_DISPLAY;
+        private boolean recorded,requiresDefault;
         private long until;
         void focused(int display){
             cancel();
             foreground=display==Display.DEFAULT_DISPLAY;
         }
-        void cancel(){foreground=false;output=Display.INVALID_DISPLAY;}
+        void cancel(){foreground=recorded=requiresDefault=false;claimed=output=Display.INVALID_DISPLAY;}
+        void rememberOrigin(HomeActivity a){
+            if(recorded)return;
+            recorded=true;
+            requiresDefault=defaultHome(a);
+        }
+        boolean owns(int id){return id>1 && (id==output || id==claimed);}
+        boolean valid(HomeActivity a,long now){
+            int id=output>1?output:claimed;
+            if(id>1 && requiresDefault && !defaultHome(a)){
+                CoverSession.lostDefault(a,id);
+                return false;
+            }
+            return id>1 && now<=until && !a.isFinishing() && !a.isDestroyed() && enabled(a)
+                    && ScreenRoute.target(a)==Display.DEFAULT_DISPLAY && !CoverHost.showing()
+                    && !CoverSession.blocksHome(id);
+        }
         void leavingInner(long now,int wired){
             if(!foreground)return;
             foreground=false;
@@ -103,26 +125,41 @@ final class CoverExtension {
         boolean take(long now,int wired,boolean innerOff,boolean ready){
             if(!pending(now) || wired!=output){cancel();return false;}
             if(!innerOff || !ready)return false;
-            cancel();
+            claimed=output;
+            output=Display.INVALID_DISPLAY;
             return true;
         }
+    }
+    private static boolean handoffReady(HomeActivity a){
+        PowerManager power=a.getSystemService(PowerManager.class);
+        Display inner=a.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        return power!=null && power.isInteractive() && inner!=null && inner.getState()==Display.STATE_OFF
+                && panel(a)!=null && !locked(a);
     }
     static void handoff(HomeActivity a){
         Handoff h=a.coverHandoff;
         long now=SystemClock.elapsedRealtime();
         if(!h.pending(now))return;
-        if(a.isFinishing()||a.isDestroyed()||!enabled(a)||ScreenRoute.target(a)!=Display.DEFAULT_DISPLAY
-                || CoverHost.showing()){h.cancel();return;}
-        Display inner=a.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-        if(!h.take(now,CoverHost.outputId(a),inner!=null && inner.getState()==Display.STATE_OFF,
-                panel(a)!=null && !locked(a)))return;
+        h.rememberOrigin(a);
+        if(!h.valid(a,now)){h.cancel();return;}
+        if(CoverSession.observing(h.output))return;
+        if(!h.take(now,CoverHost.outputId(a),true,handoffReady(a)))return;
         if(!CoverHost.hasLayout(installed(a)))return;
         if(CoverSession.deferHome(a))return;
-        openCoverHome(a);
+        openCoverHome(a,0);
     }
-    static void openCoverHome(HomeActivity a){
+    static void openCoverHome(HomeActivity a,long failedTicket){
+        Handoff h=a.coverHandoff;
+        long now=SystemClock.elapsedRealtime();
+        if(!h.valid(a,now) || !handoffReady(a) || !CoverHost.hasLayout(installed(a)))return;
+        int id=CoverHost.outputId(a);
+        // A fast failure can arrive before the first 180 ms Home callback.
+        if(failedTicket>0 && h.pending(now) && !h.take(now,id,true,true))return;
+        if(id<=1 || h.claimed!=id)return;
+        h.cancel();
         try{
             Intent i=Intent.makeMainActivity(new ComponentName(a,HomeActivity.class));
+            if(failedTicket>0)CoverSession.markFallback(i,failedTicket,h.until);
             new DisplayRouter(a).launchPublic(i,COVER);
             android.util.Log.i("YuebanCover","Requested cover home after fold");
         }catch(RuntimeException denied){
@@ -133,6 +170,8 @@ final class CoverExtension {
     // Recreate only the foreground home, at most once until a successful attach.
     static final class Startup {
         private static final String KEY="coverWindowRebound";
+        static final String ORIGIN="local.yueban.android.coverFallback";
+        String fallback;
         private int origin;
         private boolean rebound,recreating;
         private int failures;
@@ -140,7 +179,11 @@ final class CoverExtension {
             origin=display;
             rebound=state!=null && state.getBoolean(KEY);
         }
-        void save(Bundle state){state.putBoolean(KEY,rebound);}
+        void source(Intent intent,Bundle state){
+            fallback=state!=null && state.containsKey(ORIGIN)?state.getString(ORIGIN)
+                    :intent==null?null:intent.getStringExtra(ORIGIN);
+        }
+        void save(Bundle state){state.putBoolean(KEY,rebound);state.putString(ORIGIN,fallback);}
         boolean rebind(int target){
             if(target!=COVER || rebound || recreating || (origin!=Display.DEFAULT_DISPLAY && failures==0))return false;
             rebound=recreating=true;
@@ -188,7 +231,10 @@ final class CoverExtension {
             a.recreate();
             return true;
         }
-        if(CoverSession.manual(a))return true;
+        CoverSession.Route route=CoverSession.route(a);
+        if(route==CoverSession.Route.STOP)return false;
+        if(route==CoverSession.Route.COMPATIBILITY)android.util.Log.i("YuebanCover","One compatibility retry from cover root");
+        if(route!=CoverSession.Route.PRESENT && CoverSession.manual(a))return true;
         String error=launch(a);
         if(error!=null){a.coverStartup.failed();toast(a,error);}
         return false;

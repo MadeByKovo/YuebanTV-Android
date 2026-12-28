@@ -116,7 +116,7 @@ final class HongguoPhoneFocus {
         int ticket = generation;
         afterScroll = () -> {
             if (ticket != generation || pendingEpisode != 0) return;
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = service.hongguoCallbackRoot(window);
             try {
                 if (root == null || root.getWindowId() != window) { clear(); return; }
                 List<AccessibilityNodeInfo> cells = visibleEpisodes(root);
@@ -532,7 +532,7 @@ final class HongguoPhoneFocus {
         int ticket = generation;
         scrollHandler.postDelayed(() -> {
             if (ticket != generation || selected != null || !returns.containsKey(window)) return;
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = service.hongguoCallbackRoot(window);
             List<AccessibilityNodeInfo> items = new ArrayList<>();
             try {
                 if (root == null || root.getWindowId() != window || !PACKAGE.contentEquals(String.valueOf(root.getPackageName()))
@@ -579,7 +579,7 @@ final class HongguoPhoneFocus {
     private void restoreEpisode(PhoneRemoteAccessibility service, int window, int key, int ticket, int attempt) {
         scrollHandler.postDelayed(() -> {
             if (ticket != generation) return;
-            AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            AccessibilityNodeInfo root = service.hongguoCallbackRoot(window);
             try {
                 if (root == null || root.getWindowId() != window ||
                         !PACKAGE.contentEquals(String.valueOf(root.getPackageName()))) { clear(); return; }

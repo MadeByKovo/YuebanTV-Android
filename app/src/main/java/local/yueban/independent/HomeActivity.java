@@ -62,10 +62,6 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         else focus.remove(page);
         renderContent(false);
     }
-    void coverAudioOutput(){
-        if(projected!=null)go("audio_output");
-        else CoverExtension.toast(this,"请在电视悦伴设置中打开播放声音输出");
-    }
 
     private HomeWeatherController weather;
     private HomeOverview homeOverview;
@@ -89,6 +85,19 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         return true;
     }
 
+    private void openSetup(boolean checks) {
+        openSetup(new Intent(this,PhonePairActivity.class)
+                .putExtra(OrdinarySetup.MODE,checks?"system-check":"setup-wizard"),null);
+    }
+
+    void openSetup(Intent intent,Bundle options) {
+        rememberSettingsBehindChild();
+        boolean mirror=(posterStyle!=null || materialPalette!=null) && MonitorLayout.enabled(this) && layout().width>layout().height;
+        if(mirror)intent.putExtra(PhonePairActivity.MIRRORED,true);
+        startActivity(AmbientControlGlass.child(this,intent),options);
+        openingMirroredChild=mirror;
+    }
+
     private void openPhonePairing() { openPhonePairing(false); }
     private void openPhonePairing(boolean fromQuick) {
         Intent intent=AmbientControlGlass.child(this,new Intent(this,PhonePairActivity.class));
@@ -100,15 +109,22 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         openingMirroredChild=mirror;
     }
 
+    private boolean setupHomeRequest;
     private void preparePhoneEdition() {
         if (!resumed || isFinishing()) return;
         startupRoutingComplete = false;
+        if (setupHomeRequest) {
+            setupHomeRequest = false;
+            if (SetupReturn.resumeHome(this)) return;
+        }
         Display television = ScreenRoute.television(this);
         if (television != null && attemptedTelevision != television.getDisplayId()
                 && displays.current() == Display.DEFAULT_DISPLAY) {
             attemptedTelevision = television.getDisplayId();
             if (ScreenRoute.openTelevisionHome(this, television)) {
-                finish();
+                if(CoverExtension.independentOutput(this,television))
+                    verifyTelevisionHome(attemptedTelevision,0);
+                else finish();
                 return;
             }
         }
@@ -121,6 +137,23 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             startupRoutingComplete = true;
             checkStartupUpdate();
         }
+    }
+    private void verifyTelevisionHome(int id,int attempt){
+        if(isFinishing() || isDestroyed() || attemptedTelevision!=id
+                || ScreenRoute.target(this)!=Display.DEFAULT_DISPLAY)return;
+        if(!CoverSession.mirroring() && CoverHost.outputId(this)==id){
+            Activity destination=PhoneRemoteInput.televisionActivity(id,false);
+            if(destination instanceof HomeActivity && destination!=this && destination.hasWindowFocus()){
+                finish();
+                return;
+            }
+            if(attempt<12){
+                handler.postDelayed(()->verifyTelevisionHome(id,attempt+1),150);
+                return;
+            }
+        }
+        // A rejected launch must leave the original task and startup flow intact.
+        if(resumed)preparePhoneEdition();
     }
 
     boolean canPromptForUpdate() {
@@ -344,6 +377,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             case "mute":toggleMediaMute(getSystemService(AudioManager.class));break;
             case "wifi":system(Settings.ACTION_WIFI_SETTINGS);break;
             case "bluetooth":system(Settings.ACTION_BLUETOOTH_SETTINGS);break;
+            case "setup-wizard":openSetup(false);break;
+            case "system-check":openSetup(true);break;
             case "phone-remote":openPhonePairing();break;
             case "remote-permission":openRemoteAccessibility();break;
             case "wireless-pairing":HongguoDisplay.showWirelessPairing(this);break;
@@ -368,6 +403,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private final Runnable handoffCheck=()->CoverExtension.handoff(this);
     private void scheduleHandoff(){
         if(!coverHandoff.pending(SystemClock.elapsedRealtime()))return;
+        CoverSession.rememberHandoff(this);
         handler.removeCallbacks(handoffCheck);
         handler.postDelayed(handoffCheck,180);
         handler.postDelayed(handoffCheck,850);
@@ -425,7 +461,12 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
 
     void recoverInputFocus(){
         if(root==null)return;final FrameLayout frame=root;
-        frame.post(()->{if(root!=frame||!resumed||isFinishing()||isDestroyed()||getCurrentFocus()!=null)return;
+        frame.post(()->{if(root!=frame||!resumed||isFinishing()||isDestroyed())return;
+            if(mirroredDesktop()){
+                recoverMirrorFocus();
+                return;
+            }
+            if(getCurrentFocus()!=null)return;
             if(projected!=null){
                 if(!"home".equals(page) || appsExpanded || (materialHome() && !"home".equals(materialPosition.section))
                         || !frame.isLaidOut() || !frame.isShown()
@@ -444,7 +485,52 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             if(chosen!=null)chosen.requestFocus();
         });
     }
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(topology!=null)topology.log("window-focus="+focused);if(focused){coverHandoff.focused(ScreenRoute.target(this));recoverInputFocus();scheduleOutputRefresh();checkCoverAfterTransition();checkStartupUpdate();}}
+    private boolean mirroredDesktop(){
+        return projected==null && CoverSession.active() && getClass()==HomeActivity.class
+                && ScreenRoute.target(this)==Display.DEFAULT_DISPLAY && !appsExpanded
+                && familyDesktop==null && navigationPreferences().pages().contains(page);
+    }
+    private static boolean usableItem(View item){
+        return item!=null && item.isEnabled() && item.isFocusable() && item.isShown()
+                && item.getGlobalVisibleRect(new android.graphics.Rect());
+    }
+    private boolean focusMirrorItem(View item){
+        if(!usableItem(item) || item instanceof EditText)return false;
+        if(!item.isInTouchMode() || item.isFocusableInTouchMode())return item.requestFocus();
+        mirrorTouchChanged(false);
+        CoverTv.keepFocus(item);
+        mirrorTouchItem=item;
+        if(item.requestFocus())return true;
+        mirrorTouchChanged(false);
+        return false;
+    }
+    // A cover touch can have left the entire display group in touch mode
+    // before the resumed Home registered its touch mode listener.
+    private void recoverMirrorFocus(){
+        if(!hasWindowFocus() || !root.isLaidOut() || !root.isShown()
+                || root.getWindowVisibility()!=View.VISIBLE || rebuilding)return;
+        View active=getCurrentFocus();
+        if(active instanceof EditText || usableItem(active))return;
+        boolean material=materialDesktop()!=null;
+        String tag=material?materialPosition.tag:focus.get(page);
+        View saved=tag==null?null:root.findViewWithTag(tag);
+        if(focusMirrorItem(saved))return;
+        View tab=material?root.findViewWithTag("material:nav-"+materialPosition.section):currentTopTab();
+        if(focusMirrorItem(tab))return;
+        for(View item:root.getFocusables(View.FOCUS_FORWARD)){
+            if(focusMirrorItem(item))return;
+        }
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(topology!=null)topology.log("window-focus="+focused);
+        if(getApplication() instanceof RemoteInput)((RemoteInput)getApplication()).homeWindowChanged();
+        if(focused && CoverSession.active()){
+            CoverHost.confirmReturn();
+            CoverSession.homeFocused(this);
+        }
+        if(focused){coverHandoff.focused(ScreenRoute.target(this));recoverInputFocus();scheduleOutputRefresh();checkCoverAfterTransition();checkStartupUpdate();}
+    }
 
     private final java.util.List<java.util.List<View>> focusRows=new ArrayList<>();
     private ScrollView browseScroll;
@@ -598,7 +684,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     private void materialAction(String id){
         if(id.equals("material-theme")){materialTheme();return;}
         if(id.equals("background-mode")){chooseMaterialBackground();return;}
-        if(id.equals("welcome-guide")){openPhonePairing();return;}
+        if(id.equals("welcome-guide")){openSetup(false);return;}
         if(id.equals("motion")){store.reduceMotion(!store.reduceMotion());render();return;}
         for(int i=0;i<MATERIAL_KEYS.length;i++){
             if(!id.equals("material-"+MATERIAL_KEYS[i]))continue;
@@ -728,7 +814,9 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(ScreenPreferences.wrap(base));}
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        setupHomeRequest=state==null && SetupReturn.homeIntent(getIntent());
         coverStartup.created(ScreenRoute.target(this),state);
+        coverStartup.source(getIntent(),state);
         DisplayHelper.registerPanel(this);
         attemptedTelevision = state == null ? getIntent().getIntExtra("tv_route_attempted", Display.INVALID_DISPLAY)
                 : state.getInt("attemptedTelevision", Display.INVALID_DISPLAY);
@@ -751,6 +839,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         store.migrate();applyHomeOrientation();displays=new DisplayRouter(this);
         page=navigationPreferences().startup();
         if(materialSelected())startMaterial();
+        if(setupHomeRequest && getClass()==HomeActivity.class && CoverSession.active())
+            restoreCoverTab(CoverHost.replacementOrigin(this));
         if(state!=null){
             if(familyMode!=null && state.containsKey("familyFocus"))focus.put("family",state.getString("familyFocus"));
             materialPosition.restore(state.getBundle("materialPosition"));
@@ -893,8 +983,31 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         CoverTv.keepFocus(item);
         mirrorTouchItem=item;
     }
+    // Samsung can create a fresh HOME task on the first return. Only carry
+    // a still-enabled desktop tab and its item, never dialogs or child tasks.
+    void restoreCoverTab(HomeActivity previous){
+        if(previous==null || previous==this || previous.isDestroyed() || previous.isFinishing()
+                || previous.renderedStyle!=AppleTvStyle.selected(this) || previous.familyDesktop!=null
+                || previous.getClass()!=HomeActivity.class || previous.projected!=null
+                || ScreenRoute.target(previous)!=Display.DEFAULT_DISPLAY)return;
+        boolean material=materialSelected();
+        if(material && !"home".equals(previous.page))return;
+        String tab=material?previous.materialPosition.section:previous.page;
+        if(!navigationPreferences().pages().contains(tab) || !pageAllowed(tab))return;
+        if(material){
+            materialPosition.section=tab;
+            materialPosition.tag=previous.materialPosition.tag;
+        }else{
+            if(!tab.equals(page))history.push(page);
+            page=tab;
+            String tag=previous.focus.get(tab);
+            if(tag!=null && !previous.appsExpanded)focus.put(tab,tag);
+        }
+    }
     @Override protected void onResume(){
         super.onResume();
+        CoverSession.homeResumed(this);
+        CoverHost.returning(this);
         EdenExit.returned(this);
         CoverExtension.handoff(this);
         scheduleHandoff();
@@ -932,6 +1045,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         }
     }
     @Override protected void onPause(){
+        CoverSession.homePaused(this);
         getWindow().getDecorView().getViewTreeObserver().removeOnTouchModeChangeListener(mirrorTouch);
         mirrorTouchChanged(false);
         dockMove=null;
@@ -941,7 +1055,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         handler.removeCallbacks(innerCheck);
         if(CoverExtension.supportedDevice(Build.MODEL) && CoverExtension.enabled(this)
                 && ScreenRoute.target(this)==Display.DEFAULT_DISPLAY && !isFinishing()){
-            coverHandoff.leavingInner(SystemClock.elapsedRealtime(),CoverHost.outputId(this));
+            coverHandoff.leavingInner(SystemClock.elapsedRealtime(),CoverSession.handoffOutput(this));
             scheduleHandoff();
         }else coverHandoff.cancel();
         gameHomeUntil=0;
@@ -1037,9 +1151,13 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
+        coverStartup.source(intent,null);
+        setupHomeRequest=SetupReturn.homeIntent(intent);
+        if(resumed && setupHomeRequest)handler.post(this::preparePhoneEdition);
         coverStartup.retry();
         checkCoverAfterTransition();
         if(CoverExtension.enabled(this))scheduleOutputRefresh();
+        if(setupHomeRequest && CoverHost.returning(this))return;
         if(repeatedGameHome(intent)){gameHomeUntil=0;return;}
         gameHomeUntil=0;
         setIntent(intent);history.clear();page=navigationPreferences().startup();if(materialSelected())startMaterial();expanded=false;restoreGameReturn(intent);render();handleAction(intent);}
@@ -1551,6 +1669,10 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         render(fromTopNavigation);
     }
     @Override public void onBackPressed(){
+        if(mirroredDesktop()){
+            recoverInputFocus();
+            if(getApplication() instanceof RemoteInput)((RemoteInput)getApplication()).refreshWired();
+        }
         if(familyDesktop!=null){familyDesktop.focusExit();return;}
         if(dockMove!=null){finishDockMove(false);return;}
         if(materialDesktop()!=null){materialDesktop().back();return;}
@@ -2486,7 +2608,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             setting(rows,"motion","减少动态效果",store.reduceMotion()?"已开启":"已关闭",()->store.reduceMotion(!store.reduceMotion()));
             setting(rows,"launcher","默认桌面","查看或更改默认桌面",this::chooseDefaultHome);break;
         case 3:
-            setting(rows,"welcome-guide","首次使用指南","手机扫码、跨应用遥控与无线调试",this::openPhonePairing);
+            setting(rows,"welcome-guide","首次使用指南","手机扫码、跨应用遥控与无线调试",()->openSetup(false));
             setting(rows,"phone-remote","手机遥控","扫码配对、重新连接和解除配对。",this::openPhonePairing);
             remoteAccessibilitySetting(rows);
             if (Build.VERSION.SDK_INT >= 30)
@@ -2497,6 +2619,8 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
         case 4:petSettings(rows);break;
         case 5:
             setting(rows,"system","系统设置","打开 Android 设置",()->system(Settings.ACTION_SETTINGS));
+            setting(rows,"setup-wizard","设置向导","分步设置手机遥控、默认桌面和外接显示",()->openSetup(false));
+            setting(rows,"system-check","系统检测与故障排查","检查本机状态，按问题单独处理",()->openSetup(true));
             break;
         case 6:
             TextView version = note(rows,aboutText(versionLabel(), "悦伴普通手机版 · "));
@@ -2730,6 +2854,7 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
             }
         }
         restoreViewport();
+        if(resumed && mirroredDesktop())recoverInputFocus();
     });}
     private final java.util.Map<String,String> navigationReturn=new java.util.HashMap<>();
     // A tab can be highlighted without activating it. Resolve the current page's
@@ -4792,7 +4917,29 @@ public class HomeActivity extends Activity implements DisplayManager.DisplayList
     }
     private void launch(String id){
         if(projected!=null){toast("当前 HDMI 仅支持显示悦伴，系统不允许在电视上打开其他应用");return;}
-        AppCatalog.Entry app=find(id);if(app==null){toast("应用已卸载，可更换或移除入口");go("edit:"+id);return;}Intent intent=new Intent(Intent.ACTION_MAIN).setComponent(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);try{displays.launch(intent,displays.current());store.recordLaunch(app,catalog.entries());}catch(Exception e){dialog().setTitle("当前屏幕无法打开此应用").setMessage("可以尝试让系统选择可用屏幕。").setNegativeButton("取消",null).setPositiveButton("尝试打开",(d,w)->{try{startActivity(intent);store.recordLaunch(app,catalog.entries());}catch(Exception ignored){toast("无法打开，请重新选择应用");}}).show();}}
+        AppCatalog.Entry app=find(id);
+        if(app==null){toast("应用已卸载，可更换或移除入口");go("edit:"+id);return;}
+        try{
+            if(!launchApplication(app,ScreenRoute.target(this)))return;
+        }catch(Exception e){
+            dialog().setTitle("当前屏幕无法打开此应用").setMessage("可以尝试让系统选择可用屏幕。")
+                    .setNegativeButton("取消",null).setPositiveButton("尝试打开",(d,w)->{
+                        try{startActivity(UnifiedAppLaunch.intent(app.component));store.recordLaunch(app,catalog.entries());}
+                        catch(Exception ignored){toast("无法打开，请重新选择应用");}
+                    }).show();
+            return;
+        }
+        CoverHost.desktopSubmitted(this);
+        try{store.recordLaunch(app,catalog.entries());}
+        catch(RuntimeException unavailable){android.util.Log.w("YuebanHome","Cannot update launch history",unavailable);}
+    }
+    // The cover has its own catalog and records history only after the foreground check.
+    boolean launchApplication(AppCatalog.Entry app,int display){
+        if(projected!=null || isFinishing() || isDestroyed() || display<0)return false;
+        boolean submitted=displays.launchApp(app.component,display);
+        if(submitted && display==Display.DEFAULT_DISPLAY)CoverSession.leavingHome(this);
+        return submitted;
+    }
     private void system(String action){if(page.startsWith("settings")){try{startActivity(new Intent(action));}catch(Exception e){toast("此设备暂不支持该入口");}return;}try{displays.launch(new Intent(action),displays.current());}catch(Exception e){try{startActivity(new Intent(action));toast("系统设置可能显示在主屏");}catch(Exception ignored){toast("此设备暂不支持该入口");}}}
     private AlertDialog.Builder dialog(){return SettingsUi.posterDialog(this, false, posterStyle);}
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}

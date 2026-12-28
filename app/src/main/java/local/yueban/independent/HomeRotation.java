@@ -21,6 +21,20 @@ final class HomeRotation {
     private Display target;
     private int pending=-1;
     private boolean corrected;
+    private boolean deferred;
+
+    // The wired lock belongs to the session. A portrait-only app may override
+    // it temporarily. Invalidate even a running size check, without releasing
+    // the lock or losing the original setting needed at disconnect.
+    void deferInner(boolean away) {
+        if (!holdLandscape || deferred==away) return;
+        deferred=away;
+        if (away) {
+            ++generation;
+            pending=-1;
+            corrected=false;
+        }
+    }
 
     static boolean checkInner(int requested,int mode,int id,int state,boolean matched,boolean pending,boolean corrected) {
         return (mode==1 || mode==2) && mode==requested && id==Display.DEFAULT_DISPLAY
@@ -30,7 +44,7 @@ final class HomeRotation {
     // A matching request is not proof that the physical display is still rotated.
     // Reuse the foreground lease. Release on pause invalidates queued work.
     void recheckInner(Display inner,int mode) {
-        if(inner==null || !inner.isValid() || target==null || target.getDisplayId()!=Display.DEFAULT_DISPLAY
+        if(deferred || inner==null || !inner.isValid() || target==null || target.getDisplayId()!=Display.DEFAULT_DISPLAY
                 || requested!=mode || mode==0 || inner.getState()!=Display.STATE_ON)return;
         boolean matched=matches(inner,mode);
         if(matched)corrected=false;
@@ -54,6 +68,7 @@ final class HomeRotation {
     }
 
     void update(Display display, int mode) {
+        if(deferred)return;
         if (target!=null && target.getDisplayId()==display.getDisplayId() && requested==mode) return;
         release();
         target=display;
@@ -183,6 +198,7 @@ final class HomeRotation {
     }
 
     private void apply(Display d,int mode,int ticket) {
+        boolean keepLock=false;
         try {
             if(ticket!=generation || !d.isValid())return;
             if(!holdLandscape && matches(d,mode))return;
@@ -205,12 +221,19 @@ final class HomeRotation {
             }
             String key=key(d), old=records().getString(key,null);
             String original=old!=null && old.endsWith("|"+before) ? old.split("[|]")[0] : before;
+            // A viewport timeout with an unchanged, verified landscape lock
+            // must not restore the pre-HDMI portrait lock under the next app.
+            keepLock=holdLandscape && mode==1 && d.getDisplayId()==Display.DEFAULT_DISPLAY
+                    && CoverSession.active() && before.equals("lock "+desired);
+            if(ticket!=generation)return;
             if(!records().edit().putString(key,original+"|lock "+desired).commit())throw new IOException("无法保存原旋转状态");
+            if(ticket!=generation)return;
             lock(d,desired);
             for(int retry=0;retry<24 && ticket==generation && d.isValid() && !matches(d,mode);retry++) Thread.sleep(100);
             if(ticket==generation && !matches(d,mode))throw new IOException("主机实际画面未转动，请检查显示模式");
         }catch(Exception | LinkageError failure){
-            restoreQuietly(d);
+            if(ticket!=generation)return;
+            if(!keepLock)restoreQuietly(d,ticket);
             main.post(()->{
                 if(ticket==generation && d.isValid())
                     MirrorSettings.reportFailure(home,"屏幕方向调整未完成",failure,true);
@@ -225,13 +248,18 @@ final class HomeRotation {
     }
 
     private void restoreQuietly(Display display) {
+        restoreQuietly(display,null);
+    }
+
+    private void restoreQuietly(Display display,Integer ticket) {
         String key=key(display), record=records().getString(key,null);
         if(record==null)return;
         if(!display.isValid()){records().edit().remove(key).apply();return;}
         try {
             String[] states=record.split("[|]");
-            if(states.length==2 && valid(states[0]) && states[1].equals(lock(display,-2)))
-                lock(display,states[0].equals("free")?-1:states[0].charAt(5)-'0');
+            boolean owned=states.length==2 && valid(states[0]) && states[1].equals(lock(display,-2));
+            if(ticket!=null && ticket!=generation)return;
+            if(owned)lock(display,states[0].equals("free")?-1:states[0].charAt(5)-'0');
             records().edit().remove(key).commit();
         }catch(Exception | LinkageError unavailable){android.util.Log.w("YuebanRotation","原旋转状态待连接后恢复");}
     }

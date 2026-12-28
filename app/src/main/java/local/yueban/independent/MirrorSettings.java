@@ -14,6 +14,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 final class MirrorSettings {
     private static final AtomicBoolean busy = new AtomicBoolean();
@@ -243,13 +244,7 @@ final class MirrorSettings {
         AlertDialog.Builder picker = SettingsUi.quickDialog(activity,true).setTitle("外接屏方向")
             .setSingleChoiceItems(new String[]{"横屏（0°）","向左旋转（90°）","向右旋转（270°）"}, selected, (dialog, index) -> {
                 dialog.dismiss();
-                run(activity, (context, client, port) -> {
-                    if (!DeviceCapabilities.wiredMirror(display)) throw new java.io.IOException("HDMI 已断开");
-                    int rotation = rotations[index];
-                    if (port == null) DisplayHelper.call(context, helper -> helper.rotateHdmi(display.getDisplayId(), rotation));
-                    else client.runDisplayOperation(port, shell -> WirelessAdbClient.rotateHdmi(display, rotation, shell));
-                    return "已调整外接屏方向";
-                });
+                run(activity, rotationOperation(display, rotations[index], () -> true));
             }).setNegativeButton("取消",null);
         showForDisplay(activity, display, picker);
     }
@@ -366,16 +361,34 @@ final class MirrorSettings {
         };
     }
 
+    // The cover may have closed or switched outputs during wireless discovery.
+    // Revalidate the original request inside the transport, before the write.
+    private static Operation rotationOperation(Display display, int rotation, BooleanSupplier live) {
+        return (ctx, client, port) -> {
+            if (!DeviceCapabilities.wiredMirror(display)) throw new java.io.IOException("HDMI 已断开");
+            if (port == null) DisplayHelper.call(ctx, helper -> {
+                if (!live.getAsBoolean()) throw new java.io.IOException("双屏连接已变化，请重试");
+                return helper.rotateHdmi(display.getDisplayId(), rotation);
+            });
+            else client.runDisplayOperation(port, shell -> {
+                if (!live.getAsBoolean()) throw new java.io.IOException("双屏连接已变化，请重试");
+                WirelessAdbClient.rotateHdmi(display, rotation, shell);
+            });
+            return "已调整外接屏方向";
+        };
+    }
+
+    static String rotateCoverOutput(Context app, Display display, int rotation, BooleanSupplier live) throws Exception {
+        if (!DeviceCapabilities.wiredMirror(display) || display.getDisplayId() <= CoverExtension.COVER
+                || (rotation != 0 && rotation != 1 && rotation != 3) || !live.getAsBoolean())
+            throw new java.io.IOException("双屏连接已变化，请重试");
+        return exclusive(app, rotationOperation(display, rotation, live));
+    }
+
     static void remote(Context context, Display display, String value) throws Exception {
         Operation operation;
         if (value.matches("rotation:[013]") && DeviceCapabilities.wiredMirror(display)) {
-            int rotation = value.charAt(9) - '0';
-            operation = (ctx, client, port) -> {
-                if (!display.isValid()) throw new java.io.IOException("HDMI 已断开");
-                if (port == null) DisplayHelper.call(ctx, helper -> helper.rotateHdmi(display.getDisplayId(), rotation));
-                else client.runDisplayOperation(port, shell -> WirelessAdbClient.rotateHdmi(display, rotation, shell));
-                return "";
-            };
+            operation = rotationOperation(display, value.charAt(9) - '0', () -> true);
         } else {
             Display.Mode mode = null;
             if ("auto".equals(value)) mode = automatic(display);
@@ -386,8 +399,12 @@ final class MirrorSettings {
             }
             operation=remoteMode(display,modeOperation(display,mode,value));
         }
+        exclusive(context, operation);
+    }
+
+    private static String exclusive(Context context, Operation operation) throws Exception {
         if (!busy.compareAndSet(false,true)) throw new PhoneSetupConfig.InputError("外接屏正在调整，请稍后再试");
-        try { execute(context, operation); } finally { busy.set(false); }
+        try { return execute(context, operation); } finally { busy.set(false); }
     }
 
     // Share mirror ownership until the script has handed the original canvas back.

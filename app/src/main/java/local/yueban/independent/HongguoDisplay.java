@@ -115,21 +115,33 @@ final class HongguoDisplay {
     }
 
     static void showWirelessPairing(Activity activity) {
+        showWirelessPairing(activity,null);
+    }
+
+    static void showWirelessPairing(Activity activity,Runnable completed) {
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
         EditText port = numberField(activity, form, "配对端口");
         EditText code = numberField(activity, form, "六位配对码");
         code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         android.app.AlertDialog dialog = SettingsUi.dialog(activity).setTitle("无线调试配对")
-            .setMessage("推荐在另一台手机的遥控网页打开「主机设置 → 遥控连接与授权 → 无线调试配对」。主机显示系统配对码，在遥控手机输入。也可分屏在本机输入。")
+            .setMessage("让悦伴与系统设置分屏，保持配对码窗口打开。填入弹窗里的端口和六位码。也可在遥控手机的主机配置中心选择「无线调试配对」。")
             .setView(form).setPositiveButton("配对", null).setNeutralButton("打开设置", null)
             .setNegativeButton("取消", null).show();
         if (dialog.findViewById(android.R.id.content).findViewWithTag("tv:popup") != null) {
             PairingKeypad.bind(activity, dialog, port, code);
         }
         dialog.getButton(-3).setOnClickListener(v -> {
-            try { activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)); }
+            if(LocalPairPad.open(activity)){dialog.dismiss();return;}
+            try {
+                // Keep the ordinary settings dialog's established developer-options
+                // route. A dedicated wireless page is used only by the guided pad.
+                Intent settings=new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
+                activity.startActivity(settings);
+                if(!activity.isInMultiWindowMode())Toast.makeText(activity,
+                        "如果未分屏，请从最近任务将悦伴与设置分屏，或用遥控手机填写。",Toast.LENGTH_LONG).show();
+            }
             catch (RuntimeException unavailable) { Toast.makeText(activity,"请手动打开开发者选项",Toast.LENGTH_LONG).show(); }
         });
         dialog.getButton(-1).setOnClickListener(v -> {
@@ -155,6 +167,7 @@ final class HongguoDisplay {
                     // The system may expire a code while the user switches windows.
                 } finally { running.set(false); }
                 final boolean success = paired;
+                if(completed!=null)activity.runOnUiThread(completed);
                 activity.runOnUiThread(() -> Toast.makeText(context, success ?
                     "悦伴无线调试配对成功" : "配对未完成，请核对系统配对码及端口", Toast.LENGTH_LONG).show());
             }, "HongguoPair").start();

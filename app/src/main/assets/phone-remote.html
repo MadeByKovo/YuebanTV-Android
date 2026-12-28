@@ -338,6 +338,30 @@ header.settings-head{justify-content:flex-start}
 #guide .index-group .list-row svg{width:19px;height:19px}
 #guide .index-group .metrics{margin:0;border-radius:0;background:transparent}
 #guide .index-group .result.ok{color:var(--online)}
+#guide .hdmi-actions{margin-top:10px}
+#guide .hdmi-actions button{display:flex;align-items:center;gap:8px;padding:10px;text-align:left;background:var(--card);border-radius:14px;color:var(--text);font-size:15px;font-weight:600}
+#guide .hdmi-actions button:active{background:var(--selected)}
+#guide .hdmi-actions small{color:var(--muted);text-wrap:balance}
+.hdmi-status{font-size:14px;overflow-wrap:anywhere;color:var(--secondary)}
+.hdmi-status.error{color:var(--error)}
+.hdmi-status:empty{display:none}
+#wizardTools{width:min(100%,360px);margin:8px auto 0;padding:8px 10px;background:var(--card);border-radius:14px}
+#wizardAccess{font-size:13px;line-height:1.45;color:var(--secondary);margin:0 1px 6px}
+#wizardAccess.ready{color:var(--online)}
+#wizardTools .row{display:grid;grid-template-columns:1fr 1.12fr auto;gap:6px}
+#wizardTools button{min-width:0;min-height:44px;padding:5px;font-size:14px}
+#wizardTools #closeWizardTools{min-width:44px;padding-inline:0}
+#resumeWizard,#wirelessResume{background:var(--confirm);font-weight:600}
+#wizardTools:not([hidden])~.console{gap:5px;padding-block:8px}
+#wizardTools:not([hidden])~.console .surface{flex-shrink:0}
+#wizardTools:not([hidden])~.controls{margin:4px auto 8px}
+#wireless details{margin-top:12px;color:var(--secondary);font-size:14px}
+#wireless summary{padding:12px 0}
+#wirelessSubmit,#wirelessResume{width:100%}
+#wirelessResume{margin:4px 0 6px}
+#wireless #helperState{font-size:14px;margin-top:0}
+@media(max-width:369px){#guide .hdmi-actions button{padding-inline:7px;gap:5px}}
+@media(max-width:339px){#guide .hdmi-actions{grid-template-columns:1fr}}
 #guide:has(.manual-footer){padding-bottom:84px}
 #guide .manual-top{color:var(--secondary);margin:2px 2px 12px}
 .manual-segments{display:flex;gap:4px;margin:6px 0}.manual-segments i{height:4px;border-radius:4px;background:var(--line);flex:1}.manual-segments .seen{background:var(--icon)}
@@ -387,6 +411,15 @@ header.settings-head{justify-content:flex-start}
 <button id="modeKeys" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v4m0 10v4M3 12h4m10 0h4 M10 10h4v4h-4z"/></svg>按键</button>
 <button id="modeTouch" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg>滑动</button>
 </div>
+<aside id="wizardTools" hidden aria-label="HDMI 设置向导">
+<p id="wizardAccess" role="status"></p>
+<div class="row">
+<button id="resumeWizard">继续向导</button>
+<button id="wizardPair" aria-label="在这台手机填写配对端口和配对码">填写配对码</button>
+<button id="closeWizardTools" class="quiet" aria-label="收起向导快捷操作">收起</button>
+</div>
+<p class="hdmi-status" id="resumeStatus" role="status"></p>
+</aside>
 <div class="console">
 <div class="surface">
 <div class="dial" id="dial" role="group" aria-label="方向键">
@@ -502,11 +535,18 @@ header.settings-head{justify-content:flex-start}
 <section class="detail" id="access" hidden><button id="accessibilitySettings">查看主机辅助功能</button><p id="accessibilityState" role="status">正在检查辅助功能</p>
 <p>在系统无障碍设置中打开「悦伴手机遥控」并确认，开启后支持控制其他应用。</p>
 </section>
-<section class="detail" id="wireless" hidden><p id="helperState" role="status"></p><div id="pairControls"><button id="wirelessSettings">打开主机无线调试</button><p>如果主机还没有开发者选项，请在「关于手机」找到版本号（部分手机在「软件信息」内），连续点七次，按系统提示确认。然后打开「无线调试」，选择「使用配对码配对设备」，保持该窗口打开。在这台手机输入主机弹窗中的配对端口和六位码。</p>
+<section class="detail" id="wireless" hidden><p id="helperState" role="status"></p><div id="pairControls">
+<p>请保持主机上的配对窗口打开。在这台手机输入 IP 地址冒号后的端口和六位配对码。</p>
 <form id="wirelessForm" autocomplete="off">
 <label>配对端口<input id="wirelessPort" autocomplete="off" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" required></label>
 <label>六位配对码<input id="wirelessCode" autocomplete="off" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
-<button id="wirelessSubmit">配对</button></form></div><p id="wirelessResult" role="status"></p><button id="sharedHdmiEnable" hidden>用现有配对启动 HDMI 监听</button>
+<button id="wirelessSubmit">配对</button></form></div><p id="wirelessResult" role="status"></p>
+<button id="wirelessResume">继续向导</button>
+<p class="hdmi-status" id="wirelessResumeStatus" role="status"></p>
+<button id="sharedHdmiEnable" hidden>用现有配对启动 HDMI 监听</button>
+<button id="wirelessSettings">打开主机无线调试</button>
+<details><summary>如何在主机上查看配对码</summary>
+<p>如果主机还没有开发者选项，请在「关于手机」找到版本号（部分手机在「软件信息」内），连续点七次，按系统提示确认。然后打开「无线调试」，选择「使用配对码配对设备」。</p></details>
 </section>
 </div>
 <dialog id="guideZoom"><img alt="放大的操作区域"><button>关闭大图</button></dialog><section id="guide" hidden aria-label="使用助手"></section></main>
@@ -561,6 +601,7 @@ function connection(ok,reason=linkReason) {
   el('main').hidden=!ok&&!seenHost&&!controller;
   el('reconnect').hidden=ok;
   document.querySelectorAll('[data-action],#textForm button').forEach(button=>button.disabled=!ok);
+  updateGuideLaunch();
   el('touchSurface').inert=!ok;
   wallControls();
   if(!ok&&wallUpload)wallUpload.abort();
@@ -647,7 +688,7 @@ async function connect() {
     if(!controller)throw Error('请扫描电视上“手机遥控”显示的二维码。');
     await request('status');
     const resumed=!connected;connection(true);note('');
-    el('saveRemoteHint').hidden=saveHintDismissed;
+    el('saveRemoteHint').hidden=saveHintDismissed||!el('wizardTools').hidden;
     const page=history.state?.remotePage;
     if(page==='settings'||(page!=='wallpapers'&&entries.some(button=>button.dataset.page===page))){
       try{await loadSettings();}catch(e){note(e.message,true);return;}
@@ -691,7 +732,8 @@ function control(data,origin) {
     catch(e){
       if(e.code==='accessibilityRequired' && !el('remote').hidden){
         note(e.message,true);
-        guideButton(el('message'),'查看授权说明',()=>startAccessWalk(origin));
+        guideButton(el('message'),'查看授权说明',()=>startAccessWalk(origin)).id='accessHelp';
+        refreshAccessibility();
       }
       else note(e.message+(data.action==='text'?'。文字已保留，请先核对主机输入框。':''),true);
       return false;
@@ -975,10 +1017,14 @@ async function loadSettings() {
 }
 const entries=[...document.querySelectorAll('[data-page]')];
 function renderRoute(){
+  guideLaunchVisit++;
+  el('resumeStatus').textContent=el('wirelessResumeStatus').textContent='';
+  updateGuideLaunch();
   const oldGuideSheet=el('guide').querySelector('dialog[open]');
   if(oldGuideSheet){oldGuideSheet.close();document.documentElement.style.overflow='';}
   refreshGuideDetail=null;paintAccessStep=null;
   const route=history.state?.remotePage || 'remote';
+  if(route!=='wireless'&&!el('wireless').hidden)el('wirelessCode').value=el('wirelessPort').value='';
   const entry=entries.find(button=>button.dataset.page===route);
   const panel=[...document.querySelectorAll('[data-panel]')].find(b=>route==='panel/'+b.dataset.action);
   const guide=route==='guide' || route.startsWith('guide/');
@@ -1148,7 +1194,13 @@ if(classicDownloadClosed && guideTopics.some(topic=>topic.id==='classic')){
  step.text='经典游戏伴侣暂未开放下载。已安装的兼容伴侣可继续使用。';
  classic.hint='按需配置。已安装兼容伴侣可在经典游戏收藏台浏览和启动 FC、SFC、MD 游戏。';
 }
-let guideSequence=0;
+let guideSequence=0,guideLaunchPending=false,guideLaunchVisit=0;
+function updateGuideLaunch(){
+ for(const button of document.querySelectorAll('.hdmi-actions button,#resumeWizard,#wirelessResume,#wizardPair'))
+  button.disabled=!connected||guideLaunchPending;
+ if(el('wirelessSubmit').disabled||el('sharedHdmiEnable').disabled)el('wirelessResume').disabled=true;
+ for(const id of ['pairControls','wirelessSettings','sharedHdmiEnable'])el(id).inert=guideLaunchPending;
+}
 let wirelessProbe=null;
 function readWireless(probe=false){
  // Opening settings, returning to the guide or polling a label must not connect to ADB.
@@ -1176,6 +1228,7 @@ const zoom=el('guideZoom');
 zoom.querySelector('button').onclick=()=>zoom.close();
 function releaseGuidePanel(){if(connected)request('endAccessWalk').catch(()=>{});}
 function returnToRemote(){
+ guideLaunchVisit++;
  if(history.state?.remoteRoot)history.back();
  else {history.replaceState(null,'',location.href);renderRoute();}
 }
@@ -1222,6 +1275,69 @@ function guideStyle(trigger){
  panel.addEventListener('close',()=>anchor.replaceWith(panel),{once:true});
  openSetting('style','界面风格',trigger);
 }
+function showWizardTools(show){
+ el('wizardTools').hidden=!show;
+ el('saveRemoteHint').hidden=saveHintDismissed||show;
+ el('resumeStatus').textContent='';
+ if(show)refreshAccessibility();
+}
+el('closeWizardTools').onclick=()=>{
+ guideLaunchVisit++;
+ showWizardTools(false);
+};
+el('wizardPair').onclick=()=>openPage('wireless');
+el('resumeWizard').onclick=()=>launchGuide('setup-wizard','设置向导',el('resumeStatus'),
+ ()=>!el('remote').hidden&&!el('wizardTools').hidden);
+el('wirelessResume').onclick=()=>launchGuide('setup-wizard','设置向导',el('wirelessResumeStatus'),
+ ()=>history.state?.remotePage==='wireless'&&!el('wireless').hidden);
+async function launchGuide(target,title,status,current){
+ if(!current()||!connected||guideLaunchPending)return;
+ const visit=guideLaunchVisit;
+ const active=()=>current()&&visit===guideLaunchVisit;
+ guideLaunchPending=true;updateGuideLaunch();
+ status.classList.remove('error');
+ status.textContent='正在 HDMI 上打开'+title+'…';
+ let returning=false;
+ try{
+  const result=await request('guideOpen',{target});
+  if(!active())return;
+  if(result?.ok!==true)throw Error(result?.error||result?.message||'主机未确认打开，请重试。');
+  if(target==='setup-wizard')showWizardTools(true);
+  selectMode('keys');
+  if(el('remote').hidden){
+   returning=!!history.state?.remoteRoot;
+   returnToRemote();
+  }else{
+   openKeyboard(false);note('');window.scrollTo(0,0);
+  }
+ }catch(e){
+  if(active()){
+   status.classList.add('error');
+   status.textContent=e.message||'主机未响应，请重试。';
+  }
+ }finally{
+  guideLaunchPending=false;
+  if(!returning)updateGuideLaunch();
+  if(!active())status.textContent='';
+ }
+}
+function hdmiActions(host,current){
+ const group=guideNode('div','',host,'remote-actions hdmi-actions');
+ const status=guideNode('p','',host,'hdmi-status');
+ status.setAttribute('role','status');
+ const monitor='M4 3.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2Z M8 21h8 ';
+ function card(target,title,subtitle,symbol){
+  const button=guideNode('button','',group);
+  button.dataset.target=target;
+  button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+monitor+symbol+'"/></svg>';
+  const label=guideNode('span',title,button);
+  guideNode('small',subtitle,label);
+  button.onclick=()=>launchGuide(target,title,status,current);
+ }
+ card('setup-wizard','设置向导','在 HDMI 上开始设置','M10 7l4 4-4 4');
+ card('system-check','系统检测','在 HDMI 上排查故障','M5 11h3l2-4 4 8 2-4h3');
+ updateGuideLaunch();
+}
 function showGuideRoute(route){
  const sequence=++guideSequence,host=el('guide');
  const [,id,part]=route.split('/');
@@ -1240,21 +1356,22 @@ function showGuideRoute(route){
   const counts=new Map(),metrics=new Map(),badges=new Map();
   let info={},failure='',timer,revision=0,wireless=null;
   const current=()=>history.state?.remotePage===route&&guideSequence===sequence;
+  if(route==='guide')hdmiActions(host,current);
   const groupDone=ids=>ids.filter(key=>status(key)==='✓ OK').length;
   function status(key){
    if(key==='shizuku')return '手动查询';
    if(!connected||failure)return '状态不可用';
    if(!info.tasks)return '检测中';
-   if(key==='pair'&&info.sharedHdmi?.ready)return '✓ OK';
-   if(key==='pair'&&info.sharedHdmi?.state==='starting')return '监听启动中';
-   if(key==='pair'&&['busy','waiting'].includes(info.sharedHdmi?.state))return '已配对';
-   if((key==='wireless'||key==='pair')&&wireless?.state){
-    if(key==='wireless' && ['connected','paired','unpaired','disconnected'].includes(wireless.state))return '✓ OK';
-    return ({connected:'✓ OK',paired:'已配对',off:'未开启',unpaired:'未配对',disconnected:'已断开'})[wireless.state]||'待确认';
+   if((key==='wireless'||key==='pair')&&wireless&&info.tasks[key]!=='不适用'){
+    if(key==='wireless')return wireless.enabled===true?'✓ OK':wireless.enabled===false?'未开启':'待确认';
+    if(wireless.enabled===false)return '未开启';
+    if(wireless.available===true)return '✓ OK';
+    if(wireless.state==='disconnected')return '已断开';
+    return wireless.paired===true?'已保存':wireless.state==='unpaired'?'未配对':'待确认';
    }
    if(key==='device')return '查看';
    if(key==='gameMenu')return '查看项目';
-   const value=key==='hdmi'&&info.hdmi?(info.external?'已完成':'未配置'):info.tasks[key];
+   const value=key==='hdmi'&&info.hdmi&&typeof info.external==='boolean'?(info.external?'已完成':'未配置'):info.tasks[key];
    if(value==='已完成')return '✓ OK';
    if(key==='access'&&info.accessEnabled===true)return '已开未连接';
    if(value==='不适用')return value;
@@ -1274,6 +1391,7 @@ function showGuideRoute(route){
    r.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key==='gameMenu'?'classic':key]+'"/></svg>';
    guideNode('span',name(key),r);badges.set(key,guideNode('span',status(key),r,'result'));guideNode('i','',r);
    r.onclick=()=>{
+    guideLaunchVisit++;
     const selected=guideTopics.find(t=>t.id===key);
     if(key==='personal'){guideStyle(r);return;}
     if(selected?.pages.length===1 && status(key)!=='✓ OK'){single(selected);return;}
@@ -1312,7 +1430,7 @@ function showGuideRoute(route){
    for(const [group,count] of counts)count.textContent=unavailable||!info.tasks?'完成数 —':'已完成 '+groupDone(groups[group])+' 项';
    for(const [key,badge] of badges){
     const value=status(key);
-    badge.textContent=key==='hdmi'&&!unavailable&&info.hdmi?(info.external?'已连接':'未连接'):value;
+    badge.textContent=key==='hdmi'&&!unavailable&&info.hdmi&&typeof info.external==='boolean'?(info.external?'已连接':'未连接'):value;
     badge.classList.toggle('ok',value==='✓ OK');
    }
    for(const [key,node] of metrics)node.textContent=unavailable?'—':info[key]==null?'未知':String(info[key])+(key==='outputRotation'?'°':'');
@@ -1321,7 +1439,7 @@ function showGuideRoute(route){
     if(unavailable)body.firstChild.textContent='状态不可用';
     else if(sheetItem==='access')body.firstChild.textContent=ok?'✓ OK · 遥控服务已连接':info.access||'待确认';
     else if(sheetItem==='hdmi')body.firstChild.textContent=hdmiSetupStatus(info);
-    else if(sheetItem==='pair'&&info.sharedHdmi?.state&&info.sharedHdmi.state!=='disabled')body.firstChild.textContent=sharedHdmiMessage(info.sharedHdmi);
+    else if(sheetItem==='pair'&&info.sharedHdmi?.state&&info.sharedHdmi.state!=='disabled')body.firstChild.textContent=[wireless?.message,sharedHdmiMessage(info.sharedHdmi)].filter(Boolean).join('。');
     else body.firstChild.textContent=(['wireless','pair'].includes(sheetItem)&&wireless?.message)?wireless.message:sheetItem==='device'?[info.brand,info.sdk?'Android API '+info.sdk:'',info.version?'悦伴 '+info.version:'','遥控网页 '+webBuild].filter(Boolean).join(' · '):(ok?'✓ OK':'')+(sheetItem==='start'?(ok?' · ':'')+'遥控手机已连接到悦伴主机':ok?'':info.tasks?.[sheetItem]||'待确认');
    }
   }
@@ -1407,12 +1525,12 @@ function renderSteps(topic,index,host,active,back,inSheet){
    if(!fresh())return;
    const task=info.tasks?.[id];
    const details={launcher:'当前默认桌面不是悦伴',wireless:'无线调试尚未开启',games:info.games,hdmi:info.hdmi,classic:'未检测到经典游戏伴侣'};
-   if(id==='pair'&&info.sharedHdmi?.state&&info.sharedHdmi.state!=='disabled'){
-    paint(sharedHdmiMessage(info.sharedHdmi),info.sharedHdmi.ready);
-   }else if((id==='pair'||id==='wireless')&&task!=='不适用'){
-    const live=probe===true?await readWireless(true):(info.wirelessStatus||{});
+   if((id==='pair'||id==='wireless')&&task!=='不适用'){
+    const live=probe===true&&id==='pair'?await readWireless(true):(info.wirelessStatus||{});
     if(!fresh())return;
-    paint(live.message || info.wireless || '无线调试状态待确认',live.available===true);
+    const panel=id==='pair'&&info.sharedHdmi?.state&&info.sharedHdmi.state!=='disabled'?sharedHdmiMessage(info.sharedHdmi):'';
+    const label=id==='wireless'?(live.enabled===true?'无线调试已开启':live.enabled===false?'无线调试未开启':'无线调试开关待确认'):(live.message||'配对连接待确认');
+    paint([label,panel].filter(Boolean).join('。'),id==='pair'?live.available===true:live.enabled===true);
    }else if(!last)paint('');
    else if(id==='hdmi')paint(hdmiSetupStatus(info));
    else if(id==='games'&&task==='已完成')paint('待确认 · 目录已授权，请核对游戏列表');
@@ -1945,6 +2063,7 @@ const walk=el('accessWalk');
 let walkOrigin=null;
 function startAccessWalk(origin){
   if(walk.open)return;
+  guideLaunchVisit++;
   resetInput();
   walkOrigin=origin;
   showWalkStep(false,false);
@@ -1984,6 +2103,14 @@ function paintAccessibility(state){
  const ready=state.connected===true;
  const enabled=state.enabled===true;
  const off=!ready&&state.enabled===false;
+ const hint=ready?'辅助服务已连接。离开向导后可点「继续向导」。':
+  enabled?'辅助功能已开启，服务还未连接。请在主机上完成操作，连接后点「继续向导」。':
+  off?'首次授权需在主机上操作。请在辅助功能中开启「悦伴手机遥控」，再点「继续向导」。':
+  '暂时无法确认辅助服务。首次授权需在主机上操作，完成后点「继续向导」。';
+ const accessHint=el('wizardAccess');
+ if(accessHint.textContent!==hint)accessHint.textContent=hint;
+ accessHint.classList.toggle('ready',ready);
+ if(ready&&el('accessHelp'))note('');
  const message=ready?'悦伴手机遥控已开启，服务已连接。':
   enabled?'系统开关已开启，遥控服务尚未连接。请返回悦伴，稍候会自动复查。':
   off?'请在主机辅助功能中开启悦伴手机遥控。':'暂时无法确认辅助功能状态，稍候会自动复查。';
@@ -2039,18 +2166,20 @@ async function refreshWirelessLabel(){
   if(history.state?.remotePage!==route)return;
   el('wirelessValue').textContent=live.message||'状态待确认';
   if(route==='wireless')el('helperState').dataset.wireless=live.message||'';
- }catch(e){if(history.state?.remotePage===route)el('wirelessValue').textContent='状态待确认';}
+ }catch(e){if(history.state?.remotePage===route){el('wirelessValue').textContent='状态待确认';el('helperState').dataset.wireless='';}}
 }
 function sharedHdmiMessage(info){
-  if(info.ready)return '无线调试已连接，HDMI 监听已就绪，可以插拔。';
-  if(info.state==='starting')return '配对已保存，正在启动 HDMI 监听，请暂缓插拔。';
-  if(info.state==='busy')return '配对已保存。RC4 正在负责 HDMI，悦伴保留现有连接。';
-  if(info.state==='off')return '配对已保存，请先在主机开启无线调试。';
-  if(info.state==='waiting')return '配对已保存，HDMI 监听尚未确认。可用现有配对重试。';
-  return '悦伴无线调试配对成功。';
+  if(info.ready===true&&info.state==='ready')return 'HDMI 监听已就绪。';
+  const text=({
+    starting:'正在启动 HDMI 监听，请暂缓插拔。',busy:'HDMI 监听被其他服务占用，保留现有连接。',
+    off:'请先在主机开启无线调试。',waiting:'HDMI 监听尚未确认。',disabled:'HDMI 监听未启动。',
+    'previous-ready':'上次监听正常，本次尚未确认。','previous-busy':'上次监听被占用，本次尚未确认。',
+    'no-port':'尚未找到无线调试连接端口。',failed:'HDMI 监听启动失败。',unconfirmed:'HDMI 监听未响应。'
+  })[info.state]||'HDMI 监听状态待确认。';
+  return text+(info.canEnable?'可用现有配对重试。':'');
 }
 async function waitForSharedHdmi(info, status){
-  status.textContent=sharedHdmiMessage(info);
+  status.dataset.panel='1';status.textContent=sharedHdmiMessage(info);
   for(let i=0;i<30 && info.state==='starting';i++){
     await new Promise(resolve=>setTimeout(resolve,1000));
     try{info=await request('sharedHdmiState');}
@@ -2066,10 +2195,11 @@ async function pairWithHdmi(port,code,status){
 }
 el('sharedHdmiEnable').onclick=async()=>{
   const button=el('sharedHdmiEnable'),status=el('wirelessResult');
-  button.disabled=true;
+ delete el('wirelessResult').dataset.panel;
+  button.disabled=true;updateGuideLaunch();
   try{await waitForSharedHdmi(await request('enableSharedHdmi'),status);await refreshHelper();}
   catch(e){status.textContent=e.message;}
-  finally{button.disabled=false;}
+  finally{button.disabled=false;updateGuideLaunch();}
 };
 async function refreshHelper(){
   if(!connected || document.hidden || history.state?.remotePage!=='wireless')return;
@@ -2078,25 +2208,29 @@ async function refreshHelper(){
     if(history.state?.remotePage!=='wireless')return;
     el('pairControls').hidden=false;
     el('sharedHdmiEnable').hidden=!shared.canEnable || shared.ready || shared.state==='starting';
-    if(shared.ready)el('wirelessResult').textContent=sharedHdmiMessage(shared);
-    el('helperState').textContent=el('helperState').dataset.wireless||sharedHdmiMessage(shared);
-  }catch(e){el('helperState').textContent=e.message;}
+    if(el('wirelessResult').dataset.panel)el('wirelessResult').textContent=sharedHdmiMessage(shared);
+    el('helperState').textContent=[el('helperState').dataset.wireless||'配对状态待确认',el('wirelessResult').dataset.panel?'':sharedHdmiMessage(shared)].filter(Boolean).join('。');
+  }catch(e){el('helperState').textContent=e.message;el('sharedHdmiEnable').hidden=true;if(el('wirelessResult').dataset.panel)el('wirelessResult').textContent='监听状态待确认';}
 }
 setInterval(refreshHelper,12000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshHelper();refreshGuideDetail?.();}});
 el('wirelessSettings').onclick=async()=>{
+ delete el('wirelessResult').dataset.panel;
  try { await request('wirelessSettings'); el('wirelessResult').textContent='请在主机选择「使用配对码配对设备」。如果设置未显示，请手动打开开发者选项。'; }
  catch(e){el('wirelessResult').textContent=e.message;}
 };
 el('wirelessForm').onsubmit=async(event)=>{
  event.preventDefault();
+ if(el('wirelessSubmit').disabled||guideLaunchPending)return;
  const port=Number(el('wirelessPort').value), code=el('wirelessCode').value;
+ delete el('wirelessResult').dataset.panel;
+ if(port<1||port>65535){el('wirelessResult').textContent='端口须为 1 至 65535';return;}
  el('wirelessCode').value='';
- el('wirelessSubmit').disabled=true;
+ el('wirelessSubmit').disabled=true;updateGuideLaunch();
  el('wirelessResult').textContent='正在与主机配对，请保持主机配对窗口打开…';
  try { await pairWithHdmi(port,code,el('wirelessResult'));await refreshHelper(); }
  catch(e){el('wirelessResult').textContent=e.message;}
- finally {el('wirelessSubmit').disabled=false;}
+ finally {el('wirelessSubmit').disabled=false;updateGuideLaunch();}
 };
 setInterval(refreshAccessibility,5000);
 document.addEventListener('visibilitychange',refreshAccessibility);

@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityEvent;
 
 public final class PhoneRemoteAccessibility extends AccessibilityService {
     static volatile PhoneRemoteAccessibility connected;
+    LocalPairPad pairPad;
 
     // The system switch can remain enabled during a service rebind after an update.
     // Only a live service can handle input outside Yueban.
@@ -64,26 +65,36 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        if (pairPad != null) pairPad.close();
         GameCoverCapture.stop();
         RetroSession.disconnected();
         watch.stop();
         panelAction++;
         consumed.clear();
+        coverNavigation = null;
         hongguo.forget();
         hidePointer();
-        if (connected == this) connected = null;
+        if (connected == this) {
+            connected = null;
+            CoverHost.accessibilityLost();
+        }
         return super.onUnbind(intent);
     }
 
     @Override public void onDestroy() {
+        if (pairPad != null) pairPad.close();
         GameCoverCapture.stop();
         RetroSession.disconnected();
         watch.stop();
         panelAction++;
         consumed.clear();
+        coverNavigation = null;
         hongguo.forget();
         hidePointer();
-        if (connected == this) connected = null;
+        if (connected == this) {
+            connected = null;
+            CoverHost.accessibilityLost();
+        }
         super.onDestroy();
     }
 
@@ -91,6 +102,9 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     private final HongguoPhoneFocus hongguo = new HongguoPhoneFocus();
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (pairPad != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && (Build.VERSION.SDK_INT < 33 || event.getDisplayId() <= Display.DEFAULT_DISPLAY))
+            pairPad.window(event.getPackageName());
         GameCoverCapture.event(event);
         RetroSession.window(event);
         watch.event(event);
@@ -318,7 +332,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
                 } finally { if (parent != null) parent.recycle(); }
             }
         } finally { for (AccessibilityNodeInfo title : titles) title.recycle(); }
-        return performGlobalAction(GLOBAL_ACTION_BACK);
+        return coverNavigation == null && performGlobalAction(GLOBAL_ACTION_BACK);
     }
 
     void episodeTapped(AccessibilityNodeInfo root) {
@@ -329,7 +343,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         int window = root.getWindowId();
         handler.postDelayed(() -> {
             if (panelAction != ticket) return;
-            AccessibilityNodeInfo live = getRootInActiveWindow();
+            AccessibilityNodeInfo live = hongguoCallbackRoot(window);
             try {
                 if (live != null && live.getWindowId() == window &&
                         HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(live.getPackageName()))) closeLandPanel(live);
@@ -358,7 +372,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         int ticket = panelAction;
         handler.postDelayed(() -> {
             if (ticket != panelAction) return;
-            AccessibilityNodeInfo root = getRootInActiveWindow();
+            AccessibilityNodeInfo root = hongguoCallbackRoot(window);
             try {
                 if (root == null || root.getWindowId() != window ||
                         !HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(root.getPackageName())) || episodeGridVisible(root)) return;
@@ -402,6 +416,63 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
             } finally { for (AccessibilityNodeInfo n : matches) n.recycle(); }
         }
         return false;
+    }
+
+    // A tap makes the cover the active accessibility window. The mirrored
+    // app is still on display 0. Never use the global root to find it.
+    private Object coverNavigation;
+
+    private AccessibilityNodeInfo coverRoot(int expected) {
+        if (connected != this || Build.VERSION.SDK_INT < 30) return null;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = CoverFullscreen.top(this, Display.DEFAULT_DISPLAY);
+            if (root != null && (expected < 0 || root.getWindowId() == expected)
+                    && HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(root.getPackageName()))
+                    && root.isVisibleToUser() && !screenBounds(root).isEmpty()) return root;
+        } catch (RuntimeException disappeared) {
+            // The window may close between enumeration and its first read.
+        }
+        if (root != null) root.recycle();
+        return null;
+    }
+
+    int coverHongguoWindow() {
+        AccessibilityNodeInfo root = coverRoot(-1);
+        if (root == null) return -1;
+        try { return root.getWindowId(); }
+        finally { root.recycle(); }
+    }
+
+    boolean coverHongguoKey(Object session, int window, int key) {
+        if (window < 0 || key < KeyEvent.KEYCODE_DPAD_UP || key > KeyEvent.KEYCODE_DPAD_CENTER
+                || !CoverHost.navigatingHongguo(session)) return false;
+        AccessibilityNodeInfo root = coverRoot(window);
+        if (root == null) return false;
+        try {
+            watch.manual();
+            coverNavigation = session;
+            return routeHongguo(root, key);
+        } catch (RuntimeException stale) {
+            endCoverNavigation(session);
+            return false;
+        } finally { root.recycle(); }
+    }
+
+    void endCoverNavigation(Object session) {
+        if (session == null || session != coverNavigation) return;
+        coverNavigation = null;
+        panelAction++;
+        speedOpenedAt = -1;
+        hongguo.clear();
+    }
+
+    // Delayed scroll, episode and focus callbacks already check their own
+    // generation. Also require the original cover lease and window.
+    AccessibilityNodeInfo hongguoCallbackRoot(int window) {
+        if (coverNavigation == null) return getRootInActiveWindow();
+        if (window < 0 || !CoverHost.navigatingHongguo(coverNavigation)) return null;
+        return coverRoot(window);
     }
 
     private boolean hongguoKey(int key) {
@@ -487,7 +558,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     private void revealControl(int window, int key, int ticket, int attempt) {
         handler.postDelayed(() -> {
             if (ticket != panelAction) return;
-            AccessibilityNodeInfo active = getRootInActiveWindow();
+            AccessibilityNodeInfo active = hongguoCallbackRoot(window);
             try {
                 if (active == null || active.getWindowId() != window ||
                         !HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(active.getPackageName()))
@@ -500,19 +571,23 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
 
     @Override public void onConfigurationChanged(android.content.res.Configuration config) {
         super.onConfigurationChanged(config);
+        if (pairPad != null) pairPad.resize();
         // The redrawn player may keep its window ID while changing size or density.
         panelAction++;
         consumed.clear();
+        coverNavigation = null;
         hongguo.forget();
         watch.reconnect();
     }
 
     @Override public void onInterrupt() {
+        if (pairPad != null) pairPad.close();
         GameCoverCapture.stop();
         RetroSession.disconnected();
         watch.stop();
         panelAction++;
         consumed.clear();
+        coverNavigation = null;
         hongguo.forget();
     }
 
@@ -658,6 +733,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
 
     boolean key(int display, int key) {
         watch.manual();
+        if (display == Display.DEFAULT_DISPLAY && pairPad != null && pairPad.navigate(key)) return true;
         // Global actions lack a display argument. Independent external displays use gestures.
         if (key == KeyEvent.KEYCODE_BACK && RetroSession.phone(this,display)) return true;
         if (display != Display.DEFAULT_DISPLAY) return false;

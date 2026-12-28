@@ -2,6 +2,7 @@ package local.yueban.independent;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.ActivityManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -12,6 +13,11 @@ final class DisplayRouter {
     DisplayRouter(Activity activity) { this.activity=activity; }
     int current() { return activity.getWindowManager().getDefaultDisplay().getDisplayId(); }
     Display[] screens() { return ((DisplayManager)activity.getSystemService(Activity.DISPLAY_SERVICE)).getDisplays(); }
+    boolean launchApp(ComponentName component,int display) {
+        // Only a separate external output may differ from the desktop's own display.
+        if(display<=CoverExtension.COVER && display!=ScreenRoute.target(activity))return false;
+        return UnifiedAppLaunch.submit(activity,component,display);
+    }
     void launch(Intent intent,int display) {
         if(Intent.ACTION_MAIN.equals(intent.getAction())&&intent.getComponent()!=null&&!activity.getPackageName().equals(intent.getComponent().getPackageName())&&intent.getData()==null&&intent.getExtras()==null){
             UnifiedAppLaunch.open(activity,intent.getComponent(),null);return;
