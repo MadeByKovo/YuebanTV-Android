@@ -124,11 +124,11 @@ public class CoverFullscreenTest {
         return node;
     }
     private void clicked(int requested){
-        assertEquals("已点击全屏",CoverFullscreen.click(service,requested,()->live));
+        assertEquals("已点击全屏",CoverFullscreen.click(service,1,requested,()->live));
         assertEquals(1,clicks);
     }
     private void blocked(int requested){
-        String message=CoverFullscreen.click(service,requested,()->live);
+        String message=CoverFullscreen.click(service,1,requested,()->live);
         assertTrue(message!=null && !message.isEmpty() && !message.startsWith("已点击"));
         assertEquals(0,clicks);
     }
@@ -232,7 +232,7 @@ public class CoverFullscreenTest {
     @Test public void failureDoesNotRetryOrReportSuccess(){
         accepted=false;
         button("全屏");
-        String message=CoverFullscreen.click(service,0,()->live);
+        String message=CoverFullscreen.click(service,1,0,()->live);
         assertTrue(message!=null && !message.isEmpty() && !message.startsWith("已点击"));
         assertEquals(1,clicks);
     }

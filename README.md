@@ -1,24 +1,31 @@
 # YuebanTV · 悦伴
 
-[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.116) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.116/Yueban-286.apk)
+[简体中文](README.zh-CN.md) · [GitHub release](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.145) · [CNB download](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/download/v1.0.5-cover.145/Yueban-315.apk)
 
 Use an Android phone as a living-room launcher. Open apps on a connected TV, organize your own media and games, or pair a second phone as a remote on your home network.
 
-**Android 8.0+ · 1.0.5-cover.116 · build 286 · `local.yueban.android`**
+**Android 8.0+ · 1.0.5-cover.145 · build 315 · `local.yueban.android`**
 
-Install [Yueban-286.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.116/Yueban-286.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.116) carries the same files and is the sole source for in-app updates.
+Install [Yueban-315.apk](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.145/Yueban-315.apk). The [CNB release](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.145) carries the same files and is the sole source for in-app updates.
 
-APK SHA-256 `2ae52651f24cd8667cac0c77efa53a7f69e5857a6ae0d761080adad5d971b316`
+APK SHA-256 `3581d4751e3aea4e6a8558a979a0938596c45d5a1da2bc79d44b269e97506f8a`
 
-## New in build 286
+## Changes since GitHub build 286
 
-YuebanTV 286 improves TV control from the Galaxy Z Flip5 cover screen. If HDMI drops briefly, keep the phone folded, reconnect the same display and unlock the cover screen within two minutes of the first disconnect. Yueban will try to resume the original task.
+- On some Galaxy Z Flip5 phones, a hidden task on the cover screen could leave black bars above and below the TV picture when the phone was open. Build 315 keeps those tasks intact. It skips automatic resizing if another app is visible on the cover screen, requests visibility or has an unknown display state.
+- In Hongguo’s landscape episode list, move the focus with the arrow keys and press OK to switch episodes. In Douyin’s recommended feed, press Up or Down to change videos, OK to play or pause, and Right to open comments. Enable the 悦伴 · 手机遥控 accessibility service for these controls.
+- If the picture still has black bars, try 快捷控制 → 镜像画面 → 自动匹配显示器. The picture may take a few seconds to settle after you connect HDMI or fold the phone.
 
-Remote commands are less likely to reach the previous app when you switch players or return home. This update also improves navigation and the Back button in Hongguo (红果). Tap 全屏 on the cover remote to use a supported player’s own full-screen button.
+## Phone and display requirements
 
-Open 设置向导 in Yueban settings for help setting up the phone remote, default launcher and external display. To troubleshoot a connection, choose 系统检测与故障排查 in settings or 更多 → 故障排查 on the cover screen.
+- The launcher runs on Android 8.0 or later. A wired TV connection requires USB-C video output on the phone, a compatible HDMI adapter and a cable.
+- Wireless debugging and display features that rely on pairing require Android 11 or later and a device that allows wireless debugging. Some phones can only mirror the screen.
+- Typing into another app requires Android 13 or later. Automatic audio output switching requires Android 14 or later, system permission and device support.
+- To control playback while folded, install and enable the optional cover extension on a supported Galaxy Z Flip5. HDMI with the phone open and mirroring while folded were checked on SM-F731B and SM-F731N. Display behavior on other models may vary.
 
-Install over the existing app without uninstalling or clearing data. If cover extension 1.1 is already installed, update only the main app.
+## Upgrade
+
+Install Yueban-315.apk over your current official installation to keep your data. If you already installed build 315 from CNB, you can skip this download. In-app updates continue to use CNB.
 
 ## Other features
 

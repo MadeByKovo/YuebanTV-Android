@@ -50,6 +50,7 @@ final class HomeOverview {
 
         details = label.apply(compact ? 13 : 15);
         body.addView(details);
+        if(body instanceof MinimalCover)((MinimalCover)body).info(greeting,line,details,time);
         update();
     }
 

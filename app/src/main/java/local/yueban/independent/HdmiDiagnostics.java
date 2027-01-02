@@ -139,8 +139,8 @@ final class HdmiDiagnostics {
         for (String size : groups.keySet())
             rates.append(size).append(" · ").append(String.join("、",groups.get(size))).append('\n');
 
-        int outputs = 0;
-        for (Display other : manager.getDisplays()) if (wired(other)) outputs++;
+        DisplayRoute inventory=DisplayRoute.read(context);
+        int outputs=inventory.id()==d.getDisplayId()?1:0;
         boolean independent = PhoneRemoteInput.coverReady(d.getDisplayId());
         int rotation = d.getRotation();
         Display primary = manager.getDisplay(Display.DEFAULT_DISPLAY);

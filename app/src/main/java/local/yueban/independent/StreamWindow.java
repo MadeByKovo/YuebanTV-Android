@@ -49,7 +49,13 @@ final class StreamWindow {
     }
     static void dialog(Activity a,AlertDialog dialog){
         StreamWindow style=new StreamWindow(a);
-        if(style.classic!=null)MaterialPopups.alert(dialog,style.classic);
+        if(style.classic!=null){
+            MaterialPopups.alert(dialog,style.classic);
+            if(active(a) && Flip5Cards.localCards(a)){
+                new CoverAlert(a,style.classic).styleBody(dialog.getWindow().getDecorView());
+                CoverPanelLayout.bind(a,dialog.getWindow(),false);
+            }
+        }
         else{
             dialog.getWindow().setBackgroundDrawable(style.poster.surface(style.poster.palette.surfaceRaised,0));
             style.apply(dialog.getWindow().getDecorView());
@@ -69,6 +75,29 @@ final class StreamWindow {
         if(a instanceof com.limelight.preferences.AddComputerManually){
             if(style.classic!=null)MaterialPopups.window(a.getWindow(),style.classic);
             else a.getWindow().setBackgroundDrawable(style.poster.surface(style.page,0));
+            if(style.classic!=null && Flip5Cards.localCards(a) && root.getChildCount()>0){
+                View body=root.getChildAt(0);
+                body.setPadding(CoverPanelLayout.px(a,20),CoverPanelLayout.px(a,16),
+                        CoverPanelLayout.px(a,20),CoverPanelLayout.px(a,16));
+                style.apply(body);
+                new CoverAlert(a,style.classic).styleBody(body);
+                if(body instanceof LinearLayout){
+                    LinearLayout panel=(LinearLayout)body;
+                    if(panel.getChildCount()>1 && panel.getChildAt(1) instanceof TextView)
+                        CoverPanelLayout.type(a,(TextView)panel.getChildAt(1),34);
+                    Button cancel=panel.findViewById(com.limelight.R.id.streamBack);
+                    Button add=panel.findViewById(com.limelight.R.id.addPcButton);
+                    if(cancel!=null && add!=null){
+                        cancel.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+                        LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);
+                        slot.leftMargin=CoverPanelLayout.px(a,10);add.setLayoutParams(slot);
+                    }
+                    ScrollView scroll=new ScrollView(a);scroll.setFocusable(false);
+                    root.removeView(panel);scroll.addView(panel,-1,-2);root.addView(scroll,-1,-2);
+                }
+                CoverPanelLayout.bind(a,a.getWindow(),false);
+                return;
+            }
             int width=a.getResources().getDisplayMetrics().widthPixels;
             a.getWindow().setLayout(Math.min(width*9/10,style.size(a,550,670,AmbientTokens.GAME_STACK_HERO*2)),WindowManager.LayoutParams.WRAP_CONTENT);
             a.getWindow().setGravity(Gravity.CENTER);

@@ -60,6 +60,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         connected = this;
+        ads.configure();
         watch.reconnect();
         PhoneRemoteHost.authorizationPanel(this, false);
     }
@@ -72,6 +73,8 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         panelAction++;
         consumed.clear();
         coverNavigation = null;
+        ads.reset();
+        douyin.clear();
         hongguo.forget();
         hidePointer();
         if (connected == this) {
@@ -89,6 +92,8 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         panelAction++;
         consumed.clear();
         coverNavigation = null;
+        ads.reset();
+        douyin.clear();
         hongguo.forget();
         hidePointer();
         if (connected == this) {
@@ -98,10 +103,20 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         super.onDestroy();
     }
 
+    private final DouyinPhoneRemote douyin = new DouyinPhoneRemote();
     final HongguoWatch watch=new HongguoWatch(this);
     private final HongguoPhoneFocus hongguo = new HongguoPhoneFocus();
 
+    final HongguoAdSkip ads = new HongguoAdSkip(this);
+
+    void adDismissed() {
+        panelAction++;
+        hongguo.clear();
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        ads.event(event);
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
         if (pairPad != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && (Build.VERSION.SDK_INT < 33 || event.getDisplayId() <= Display.DEFAULT_DISPLAY))
             pairPad.window(event.getPackageName());
@@ -125,6 +140,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
                 event.getWindowId() != lastWindow) {
             panelAction++;
             lastWindow = event.getWindowId();
+            douyin.clear();
             hongguo.clear();
             if (HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(event.getPackageName())))
                 hongguo.recover(this, lastWindow);
@@ -135,6 +151,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     private static final class HeldKey {
         final int navigation;
         int retroTicket=-1;
+        boolean videoKey;
         final long down;
         long last;
         HeldKey(int key, KeyEvent event) {
@@ -156,7 +173,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     private int lastWindow = -1;
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
-        if(event.getAction()==KeyEvent.ACTION_DOWN)watch.manual();
+        if(event.getAction()==KeyEvent.ACTION_DOWN){watch.manual();ads.manual();}
         int code = event.getKeyCode();
         boolean fullscreen = code == KeyEvent.KEYCODE_FORWARD_DEL && event.getScanCode() == 111 &&
                 event.getDevice() != null && "29fe7920a5ae28870588a7fadafab46966d632a3".equals(event.getDevice().getDescriptor());
@@ -183,13 +200,13 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
             if (held == null || event.getDownTime() != held.down) return false;
             consumed.remove(identity);
             if(held.retroTicket>=0)RetroSession.release(this,event,held.retroTicket);
-            else if (event.isCanceled()) hongguo.released(held.navigation);
+            else if (!held.videoKey && event.isCanceled()) hongguo.released(held.navigation);
             return true;
         }
         if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
         if (event.getRepeatCount() > 0) {
             if (held == null || event.getDownTime() != held.down) return false;
-            if (hongguo.canRepeat() && held.repeat(event)) hongguoKey(held.navigation);
+            if (!held.videoKey && hongguo.canRepeat() && held.repeat(event)) appKey(held.navigation, null, true);
             return true;
         }
         consumed.remove(identity);
@@ -206,8 +223,9 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         }
         boolean shortcut = navigation == KeyEvent.KEYCODE_MENU || navigation == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || navigation == KeyEvent.KEYCODE_BACK;
         if (!shortcut && (navigation < KeyEvent.KEYCODE_DPAD_UP || navigation > KeyEvent.KEYCODE_DPAD_CENTER)) return false;
-        boolean handled = hongguoKey(navigation);
-        if (handled) consumed.put(identity, new HeldKey(navigation, event));
+        HeldKey press = new HeldKey(navigation, event);
+        boolean handled = appKey(navigation, press, false);
+        if (handled) consumed.put(identity, press);
         return handled;
     }
 
@@ -219,13 +237,9 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
 
     static boolean episodeGridVisible(AccessibilityNodeInfo root) {
         android.graphics.Rect screen = screenBounds(root);
-        for (String id : new String[]{"jqi", "jje", "js5"}) {
-            java.util.List<AccessibilityNodeInfo> cells = root.findAccessibilityNodeInfosByViewId("com.phoenix.read:id/" + id);
-            try {
-                for (AccessibilityNodeInfo cell : cells) if (HongguoPhoneFocus.reachable(cell, screen) && String.valueOf(cell.getText()).matches("[0-9]+")) return true;
-            } finally { for (AccessibilityNodeInfo cell : cells) cell.recycle(); }
-        }
-        return false;
+        java.util.List<AccessibilityNodeInfo> cells = HongguoPhoneFocus.episodeCells(root, screen);
+        try { return !cells.isEmpty(); }
+        finally { for (AccessibilityNodeInfo cell : cells) cell.recycle(); }
     }
 
     boolean turnVideoPage(AccessibilityNodeInfo root, boolean next) {
@@ -243,6 +257,11 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
             }
         } finally { for (AccessibilityNodeInfo pager : pagers) pager.recycle(); }
         if (area.isEmpty() && landWindow >= 0 && root.getWindowId() == landWindow) area.set(screen);
+        return swipeVideoPage(area, next);
+    }
+
+    // homeTabs is called after the episode grid, speed sheet and dialog guards.
+    boolean swipeVideoPage(android.graphics.Rect area, boolean next) {
         if (area.isEmpty()) return false;
         hongguo.clear();
         float x = area.left + area.width() * .42f;
@@ -288,6 +307,7 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     }
 
     private boolean clickSpeed(AccessibilityNodeInfo root) {
+        if (clickLabel(root, "倍速")) return true;
         for (String id : new String[]{"kvn", "ko7", "i1k"}) {
             java.util.List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByViewId("com.phoenix.read:id/" + id);
             try {
@@ -299,7 +319,49 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
                 }
             } finally { for (AccessibilityNodeInfo node : matches) node.recycle(); }
         }
-        return clickLabel(root, "倍速");
+        // A player may show only the current rate. Do not choose a random
+        // value from a speed sheet, caption or comment.
+        if (!seriesPlayer(root)) return false;
+        android.graphics.Rect screen = screenBounds(root);
+        AccessibilityNodeInfo rate = null;
+        try {
+            for (String suffix : new String[]{"x", "×", "倍"}) {
+                java.util.List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByText(suffix);
+                try {
+                    for (AccessibilityNodeInfo node : nodes) {
+                        android.graphics.Rect rect = screenBounds(node);
+                        if (!HongguoPhoneFocus.reachable(node, screen) || !screen.contains(rect)
+                                || node.getWindowId() != root.getWindowId()
+                                || (rect.centerY() > screen.top + screen.height()/4
+                                    && rect.centerY() < screen.bottom - screen.height()/4)) continue;
+                        CharSequence label = node.getText() != null ? node.getText() : node.getContentDescription();
+                        if (!String.valueOf(label).trim().matches("[0-9]+([.][0-9]+)?(x|×|倍)")) continue;
+                        if (rate != null && !rate.equals(node)) return false;
+                        if (rate == null) rate = AccessibilityNodeInfo.obtain(node);
+                    }
+                } finally { for (AccessibilityNodeInfo n : nodes) n.recycle(); }
+            }
+            if (rate == null || !clickRateButton(rate, screen)) return false;
+            hongguo.clear();
+            return true;
+        } finally { if (rate != null) rate.recycle(); }
+    }
+
+    private static boolean clickRateButton(AccessibilityNodeInfo rate, android.graphics.Rect screen) {
+        AccessibilityNodeInfo button = AccessibilityNodeInfo.obtain(rate);
+        for (int depth = 0; button != null; depth++) {
+            AccessibilityNodeInfo parent = null;
+            try {
+                android.graphics.Rect rect = screenBounds(button);
+                if (!HongguoPhoneFocus.reachable(button, screen) || button.getWindowId() != rate.getWindowId()
+                        || !rect.contains(screenBounds(rate)) || rect.width() > screen.width()/2
+                        || rect.height() > screen.height()/4 || button.isEditable() || button.isScrollable()) return false;
+                if (button.isClickable()) return button.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                if (depth < 2) parent = button.getParent();
+            } finally { button.recycle(); }
+            button = parent;
+        }
+        return false;
     }
 
     private int panelAction;
@@ -423,18 +485,39 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
     private Object coverNavigation;
 
     private AccessibilityNodeInfo coverRoot(int expected) {
+        return coverRoot(expected, HongguoPhoneFocus.PACKAGE);
+    }
+
+    private AccessibilityNodeInfo coverRoot(int expected, String pkg) {
         if (connected != this || Build.VERSION.SDK_INT < 30) return null;
         AccessibilityNodeInfo root = null;
         try {
             root = CoverFullscreen.top(this, Display.DEFAULT_DISPLAY);
             if (root != null && (expected < 0 || root.getWindowId() == expected)
-                    && HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(root.getPackageName()))
+                    && pkg.equals(String.valueOf(root.getPackageName()))
                     && root.isVisibleToUser() && !screenBounds(root).isEmpty()) return root;
         } catch (RuntimeException disappeared) {
             // The window may close between enumeration and its first read.
         }
         if (root != null) root.recycle();
         return null;
+    }
+
+    int coverDouyinWindow(String pkg) {
+        if (!DouyinPhoneRemote.supports(pkg)) return -1;
+        AccessibilityNodeInfo root = coverRoot(-1, pkg);
+        if (root == null) return -1;
+        try { return root.getWindowId(); }
+        finally { root.recycle(); }
+    }
+
+    boolean coverDouyinKey(String pkg, int window, int key) {
+        if (window < 0 || !DouyinPhoneRemote.supports(pkg)
+                || key < KeyEvent.KEYCODE_DPAD_UP || key > KeyEvent.KEYCODE_DPAD_CENTER) return false;
+        AccessibilityNodeInfo root = coverRoot(window, pkg);
+        if (root == null) return false;
+        try { return douyin.handle(this, root, key); }
+        finally { root.recycle(); }
     }
 
     int coverHongguoWindow() {
@@ -475,22 +558,29 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         return coverRoot(window);
     }
 
-    private boolean hongguoKey(int key) {
+    private boolean appKey(int key, HeldKey press, boolean repeat) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return false;
         try {
-            if (!HongguoPhoneFocus.PACKAGE.contentEquals(String.valueOf(root.getPackageName()))) return false;
+            String pkg = String.valueOf(root.getPackageName());
+            boolean shortVideo = !repeat && DouyinPhoneRemote.supports(pkg);
+            if (!shortVideo && !HongguoPhoneFocus.PACKAGE.equals(pkg)) return false;
             if (Build.VERSION.SDK_INT >= 30) {
                 AccessibilityWindowInfo window = root.getWindow();
                 if (window == null) return false;
                 try { if (window.getDisplayId() != Display.DEFAULT_DISPLAY) return false; }
                 finally { window.recycle(); }
             }
+            if (shortVideo) {
+                if (press != null) press.videoKey = true;
+                return douyin.handle(this, root, key);
+            }
             return routeHongguo(root, key);
         } finally { root.recycle(); }
     }
 
     private boolean routeHongguo(AccessibilityNodeInfo root, int key) {
+        ads.manual();
         panelAction++;
         boolean grid = episodeGridVisible(root);
         if (key == KeyEvent.KEYCODE_BACK) {
@@ -576,6 +666,8 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         panelAction++;
         consumed.clear();
         coverNavigation = null;
+        ads.reset();
+        douyin.clear();
         hongguo.forget();
         watch.reconnect();
     }
@@ -588,6 +680,8 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         panelAction++;
         consumed.clear();
         coverNavigation = null;
+        ads.reset();
+        douyin.clear();
         hongguo.forget();
     }
 
@@ -662,15 +756,24 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
         }
     }
 
+    boolean holdVideo(float x, float y) {
+        return gesture(Display.DEFAULT_DISPLAY, false, x, y, 0, 0, 650);
+    }
+
     boolean gesture(int display, boolean swipe, float x, float y, float toX, float toY) {
+        return gesture(display, swipe, x, y, toX, toY, swipe ? 180 : 40);
+    }
+
+    private boolean gesture(int display, boolean swipe, float x, float y, float toX, float toY, int duration) {
         watch.manual();
+        ads.manual();
         GestureDescription.Builder builder = new GestureDescription.Builder();
         if (Build.VERSION.SDK_INT >= 30) builder.setDisplayId(display);
         else if (display != Display.DEFAULT_DISPLAY) return false;
         Path path = new Path();
         path.moveTo(x, y);
         if (swipe) path.lineTo(toX, toY);
-        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, swipe ? 180 : 40));
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, duration));
         return dispatchGesture(builder.build(), null, null);
     }
 
@@ -733,11 +836,12 @@ public final class PhoneRemoteAccessibility extends AccessibilityService {
 
     boolean key(int display, int key) {
         watch.manual();
+        ads.manual();
         if (display == Display.DEFAULT_DISPLAY && pairPad != null && pairPad.navigate(key)) return true;
         // Global actions lack a display argument. Independent external displays use gestures.
         if (key == KeyEvent.KEYCODE_BACK && RetroSession.phone(this,display)) return true;
         if (display != Display.DEFAULT_DISPLAY) return false;
-        if (hongguoKey(key)) return true;
+        if (appKey(key, null, false)) return true;
         if (key == KeyEvent.KEYCODE_BACK) return performGlobalAction(GLOBAL_ACTION_BACK);
         if (Build.VERSION.SDK_INT < 33) return false;
         switch (key) {

@@ -38,7 +38,7 @@ public class CoverExtensionTest {
         String dump="Display: mDisplayId=1 (organized)\n"+cover+"\n"
                 +"Display: mDisplayId=0 (organized)\n"+window+"\n"
                 +"mFocusedApp=ActivityRecord{195363167 u0 "+app+" t2416}\n";
-        java.lang.Process p=new ProcessBuilder("awk","-v","mode="+mode,CoverSession.WINDOWS).start();
+        java.lang.Process p=new ProcessBuilder("awk","-v","mode="+mode,SamsungDisplayProtocol.WINDOWS).start();
         try(java.io.OutputStream in=p.getOutputStream()){
             in.write(dump.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
@@ -141,20 +141,20 @@ public class CoverExtensionTest {
     }
     @Test public void reconnectChecksPhysicalSinkAndOriginalTaskBeforeEntering()throws Exception{
         String hash="ab".repeat(32);
-        CoverSession.open(139,false,hash,cmd->{
+        SamsungDisplayProtocol.open(139,false,hash,cmd->{
             assertTrue(cmd.contains("displayId=139,") && cmd.contains("uniqueId=local:"));
             assertTrue(cmd.contains("$physical $original") && cmd.contains("sha256sum"));
             assertTrue(cmd.indexOf(hash)>0 && cmd.indexOf(hash)<cmd.indexOf("cmd device_state state 4"));
             assertTrue(cmd.contains("windows before") && cmd.contains("windows ready") && !cmd.contains("windows manual"));
             return "OK";
         });
-        CoverSession.open(139,true,"",cmd->{
+        SamsungDisplayProtocol.open(139,true,"",cmd->{
             assertTrue(cmd.contains("windows manual") && cmd.contains("windows manualready"));
             return "OK";
         });
         for(String invalid:new String[]{null,"*",hash+";","A".repeat(64),"a".repeat(65)})
-            assertThrows(java.io.IOException.class,()->CoverSession.open(139,false,invalid,c->{fail();return "";}));
-        assertThrows(java.io.IOException.class,()->CoverSession.open(139,true,hash,c->{fail();return "";}));
+            assertThrows(java.io.IOException.class,()->SamsungDisplayProtocol.open(139,false,invalid,c->{fail();return "";}));
+        assertThrows(java.io.IOException.class,()->SamsungDisplayProtocol.open(139,true,hash,c->{fail();return "";}));
     }
     @Test public void waitOnlyForSameCoverHomeBeforeConcurrentHandoff()throws Exception{
         String home="mFocusedApp=ActivityRecord{51672199 u0 com.android.systemui/.subscreen.SubHomeActivity t4}\n";
@@ -167,7 +167,7 @@ public class CoverExtensionTest {
         assertEquals(expected,focus("ready",home+none,none,app));
         assertEquals("denied",focus("ready",home.replace("com.android.systemui","other.app")+none,none,app));
         assertEquals("denied",focus("before",home+focus,none,"com.android.settings/.Settings"));
-        CoverSession.command(138,0,cmd->{
+        SamsungDisplayProtocol.command(138,0,cmd->{
             assertTrue(cmd.contains("flock -n 0") && cmd.contains("windows before") && cmd.contains("windows ready"));
             assertTrue(cmd.contains("ok $original") && cmd.contains("sleep 0.2"));
             return "OK";
@@ -184,7 +184,7 @@ public class CoverExtensionTest {
         String permission="com.google.android.permissioncontroller/.GrantPermissionsActivity";
         assertEquals("denied",focus("key",panel,window.replace(app,permission),permission));
         assertEquals("denied",focus("key","Display: mDisplayId=138 (organized)\n"+panel,window,app));
-        CoverSession.command(138,5,cmd->{
+        SamsungDisplayProtocol.command(138,5,cmd->{
             assertTrue(cmd.contains("mBaseState=") && cmd.contains("mCommittedState=") && cmd.contains("mode=key"));
             return "OK";
         });
@@ -208,7 +208,7 @@ public class CoverExtensionTest {
         assertFalse(CoverSession.active());
     }
     @Test public void concurrentSessionNeverLaunchesOrRestartsSourceApp()throws Exception{
-        CoverSession.command(138,0,cmd->{
+        SamsungDisplayProtocol.command(138,0,cmd->{
             assertTrue(cmd.contains("mOverrideState=Optional.empty") && cmd.contains("CONCURRENT_INNER_DEFAULT"));
             assertTrue(cmd.contains("cmd device_state state reset") && cmd.contains("CoverRemoteActivity"));
             assertTrue(cmd.contains("Display id 138:") && cmd.contains("inputRestricted=false"));
@@ -218,12 +218,12 @@ public class CoverExtensionTest {
         });
     }
     @Test public void scopedCoverInputOnlyAcceptsKnownActionsOnLiveMirror()throws Exception{
-        for(int k:new int[]{-1,8,66})assertThrows(java.io.IOException.class,()->CoverSession.command(138,k,c->{fail();return "";}));
-        for(int d:new int[]{-1,0,1})assertThrows(java.io.IOException.class,()->CoverSession.command(d,1,c->{fail();return "";}));
+        for(int k:new int[]{-1,8,66})assertThrows(java.io.IOException.class,()->SamsungDisplayProtocol.command(138,k,c->{fail();return "";}));
+        for(int d:new int[]{-1,0,1})assertThrows(java.io.IOException.class,()->SamsungDisplayProtocol.command(d,1,c->{fail();return "";}));
         int[] codes={19,20,21,22,23,4,3};
         for(int i=0;i<codes.length;i++){
             int expected=codes[i];
-            CoverSession.command(138,i+1,cmd->{
+            SamsungDisplayProtocol.command(138,i+1,cmd->{
                 assertTrue(cmd.contains("Display id 138:") && cmd.contains("inputRestricted=false"));
                 assertTrue(cmd.contains("CoverRemoteActivity") && cmd.contains("mOverrideState="));
                 assertTrue(cmd.contains("input -d 0 keyevent "+expected+" &&"));
@@ -304,8 +304,11 @@ public class CoverExtensionTest {
         assertArrayEquals(new String[]{"up","down","left","right","ok","back","home"},CoverBridge.KEYS);
     }
     @Test public void supportedModels(){
-        assertTrue(CoverExtension.supportedDevice("SM-F731B"));assertTrue(CoverExtension.supportedDevice("SM-F731N"));
-        assertFalse(CoverExtension.supportedDevice("SM-S9280"));assertFalse(CoverExtension.supportedDevice(null));
+        for(String model:new String[]{"SM-F731B","SM-F731N","SM-S9280","SM-F9460",""}){
+            org.robolectric.shadows.ShadowBuild.setModel(model);
+            assertFalse(SamsungCoverCapabilities.protocol(c));
+            assertNull(CoverExtension.panel(c));
+        }
     }
     @Test public void hostServiceRequiresSignature()throws Exception{
         PackageManager pm=c.getPackageManager();

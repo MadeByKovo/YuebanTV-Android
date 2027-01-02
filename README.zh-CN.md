@@ -1,20 +1,28 @@
 # 悦伴
 
-[English](README.md) · [GitHub 发行页](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.116) · [CNB 正式发行页](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.116)
+[English](README.md) · [GitHub 发行页](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.145) · [CNB 正式发行页](https://cnb.cool/madebykovo/yueban-anzhuo/-/releases/tag/v1.0.5-cover.145)
 
 悦伴是开放式家庭娱乐管理平台。你可以在电视界面管理自己的媒体、游戏和运行环境，也可以在信任的家庭局域网内配对手机遥控。第三方应用及运行资源由用户自行选择、合法取得并安装。
 
-**[下载悦伴 1.0.5-cover.116（286）](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.116/Yueban-286.apk)**
+**[下载悦伴 1.0.5-cover.145（315）](https://github.com/MadeByKovo/YuebanTV-Android/releases/download/v1.0.5-cover.145/Yueban-315.apk)**
 
-## 286 号更新
+## 从 GitHub 286 升级到 315
 
-悦伴 286 改进了 Galaxy Z Flip5 合盖后用副屏控制电视的体验。HDMI 短暂断开时，保持合盖，在首次断开后两分钟内接回原显示器并解锁副屏，悦伴会尝试恢复原任务。
+- 部分 Galaxy Z Flip5 展开连接电视时，副屏留下的隐藏任务曾导致画面上下出现黑边。315 修复了这个问题，保留后台任务。其他应用正在副屏显示、请求显示或状态不明时，悦伴会跳过这次自动调整。
+- 红果横屏选集可用方向键移动焦点，按确认才切集。抖音推荐视频支持上下切换、确认播放或暂停、向右查看评论。需开启「悦伴 · 手机遥控」无障碍服务。
+- 镜像画面仍有黑边时，可在「快捷控制 → 镜像画面」选择「自动匹配显示器」。连接或合盖后，画面可能需要几秒钟稳定。
 
-切换播放器或返回首页时，减少遥控按键发到上一个应用的情况。改进红果选剧和返回操作。副屏遥控页可用「全屏」打开播放器提供的全屏模式。
+## 手机和系统要求
 
-新增「设置向导」，可逐步设置手机遥控、默认桌面和外接显示。遇到连接问题，可在悦伴设置中打开「系统检测与故障排查」，或在副屏「更多」中选择「故障排查」。
+- Android 8.0 及以上可安装。只使用悦伴桌面，无需开启无线调试。
+- 有线连接电视需要手机支持 USB-C 视频输出，并配合兼容的 HDMI 转接器和线缆。仅有 USB-C 接口无法保证视频输出。
+- 无线调试配对及依赖配对的显示增强需要 Android 11 及以上，系统须开放无线调试。电视能同步显示手机画面，也可能无法单独运行第三方应用。
+- 跨应用遥控需要开启无障碍服务「悦伴 · 手机遥控」。向其他应用输入文字需要 Android 13 及以上。自动切换音频输出需要 Android 14 及以上，并受系统授权和设备支持限制。
+- 合盖副屏控制重点适配三星 Galaxy Z Flip5，需另装并启用副屏扩展。SM-F731B 和 SM-F731N 已验证本次展开接线和合盖镜像。其他机型的独立双屏、自动铺满和拔线恢复需实机确认。
 
-从旧版直接覆盖安装即可，请勿卸载或清除数据。已安装副屏扩展 1.1 的用户只需更新悦伴主应用。
+## 升级方式
+
+使用官方更新源的旧版悦伴普通版开启自动检查后，可按提示下载并确认安装，也可在「版本与更新」中手动检查。直接覆盖升级即可，无需卸载。已安装同一份 315 的用户无需重复安装。
 
 ## 使用提示
 
@@ -24,7 +32,7 @@
 
 退出悦伴或拔掉 HDMI 后，全局设置仍会保留。卸载悦伴、清除数据或撤销授权前，请先回到同一入口，选择「恢复开启前设置」。
 
-[获取同版源码和校验文件](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.116) · [查看升级说明](docs/安装与兼容性.md)
+[获取同版源码和校验文件](https://github.com/MadeByKovo/YuebanTV-Android/releases/tag/v1.0.5-cover.145) · [查看升级说明](docs/安装与兼容性.md)
 
 - [首次安装、第三方环境与设备兼容性](docs/安装与兼容性.md)
 - [隐私政策与安全使用](docs/隐私与安全.md)
@@ -34,7 +42,7 @@
 
 项目自有及获准按该许可分发的代码使用 Apache License 2.0。各第三方组件、产品标识、赞赏码、游戏数据及游戏美术按各自权利范围使用。
 
-本版 APK 的 SHA-256 为 `2ae52651f24cd8667cac0c77efa53a7f69e5857a6ae0d761080adad5d971b316`。
+本版 APK 的 SHA-256 为 `3581d4751e3aea4e6a8558a979a0938596c45d5a1da2bc79d44b269e97506f8a`。
 
 应用内更新继续使用 CNB。GitHub 与 CNB 的同版 APK、源码附件和校验文件完全相同。
 

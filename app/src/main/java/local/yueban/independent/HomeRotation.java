@@ -9,6 +9,7 @@ import android.view.Display;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 
 /** Some mirrored displays ignore Activity orientation. Temporarily borrow their user rotation lock and restore the previous value. */
 final class HomeRotation {
@@ -17,6 +18,9 @@ final class HomeRotation {
     private final Context home;
     private final boolean holdLandscape;
     private volatile int generation;
+    // A preference is written before the command. Only a confirmed response
+    // can carry the lock across a posture change without a fresh request.
+    private volatile int verifiedMirror=-1;
     private int requested = -1;
     private Display target;
     private int pending=-1;
@@ -44,13 +48,18 @@ final class HomeRotation {
     // A matching request is not proof that the physical display is still rotated.
     // Reuse the foreground lease. Release on pause invalidates queued work.
     void recheckInner(Display inner,int mode) {
+        recheckInner(inner,mode,null);
+    }
+
+    void recheckInner(Display inner,int mode,BooleanSupplier mirror) {
+        if(mirror!=null && verifiedMirror!=generation)return;
         if(deferred || inner==null || !inner.isValid() || target==null || target.getDisplayId()!=Display.DEFAULT_DISPLAY
                 || requested!=mode || mode==0 || inner.getState()!=Display.STATE_ON)return;
         boolean matched=matches(inner,mode);
         if(matched)corrected=false;
         if(checkInner(requested,mode,inner.getDisplayId(),inner.getState(),matched,pending==generation,corrected)){
             corrected=true;
-            schedule(inner,mode,250,true);
+            schedule(inner,mode,250,true,mirror);
         }
     }
 
@@ -68,6 +77,21 @@ final class HomeRotation {
     }
 
     void update(Display display, int mode) {
+        update(display,mode,null);
+    }
+
+    void updateMirror(Display display,boolean transfer,BooleanSupplier live) {
+        // Same cable, different posture. Keep an already borrowed lock, but
+        // replace an unfinished operation that still checks the previous owner.
+        if(transfer && target!=null && verifiedMirror!=generation) {
+            ++generation;
+            target=null;
+            requested=-1;
+        }
+        update(display,1,live);
+    }
+
+    private void update(Display display,int mode,BooleanSupplier mirror) {
         if(deferred)return;
         if (target!=null && target.getDisplayId()==display.getDisplayId() && requested==mode) return;
         release();
@@ -78,10 +102,10 @@ final class HomeRotation {
             return;
         }
         // Give the Activity request time to rotate natively before using the paired display controller.
-        schedule(display,mode,650,false);
+        schedule(display,mode,650,false,mirror);
     }
 
-    private void schedule(Display display,int mode,int delay,boolean correction) {
+    private void schedule(Display display,int mode,int delay,boolean correction,BooleanSupplier mirror) {
         int ticket=generation;
         pending=ticket;
         main.postDelayed(()->{
@@ -95,14 +119,14 @@ final class HomeRotation {
                                 || CoverExtension.locked(home))return;
                         android.util.Log.i("YuebanCover","Rechecking inner rotation after display change");
                     }
-                    apply(display,mode,ticket);
+                    apply(display,mode,ticket,mirror,correction);
                 } finally {
                     main.post(()->{
                         if(pending!=ticket)return;
                         pending=-1;
                         // A display event during the initial command was skipped
                         // by recheckInner. Sample once after it settles, never loop.
-                        if(holdLandscape && !correction && mode==1 && ticket==generation
+                        if(mirror==null && holdLandscape && !correction && mode==1 && ticket==generation
                                 && CoverSession.active() && display.getDisplayId()==Display.DEFAULT_DISPLAY)
                             main.postDelayed(()->{
                                 if(ticket==generation && CoverSession.active()
@@ -197,10 +221,10 @@ final class HomeRotation {
         return "lock 3".equals(before) ? 3 : 1;
     }
 
-    private void apply(Display d,int mode,int ticket) {
+    private void apply(Display d,int mode,int ticket,BooleanSupplier mirror,boolean correction) {
         boolean keepLock=false;
         try {
-            if(ticket!=generation || !d.isValid())return;
+            if(ticket!=generation || !d.isValid() || (mirror!=null && !mirror.getAsBoolean()))return;
             if(!holdLandscape && matches(d,mode))return;
             if(!DisplayHelper.ready() && !WirelessAdbClient.hasSavedIdentity(home))
                 throw new IOException("系统未采用界面方向，请先连接无线调试或显示助手");
@@ -213,6 +237,9 @@ final class HomeRotation {
             if(holdLandscape && mode==1 && d.getDisplayId()==Display.DEFAULT_DISPLAY
                     && CoverSession.active()){
                 Display.Mode panel=d.getMode();
+                // Some displays report a landscape mode for the already
+                // rotated viewport. Keep a reverse lock on a portrait source.
+                if(mirror!=null && !naturalLandscape && "lock 3".equals(before))desired=3;
                 int selected=innerLandscapeLock(panel.getPhysicalWidth(),panel.getPhysicalHeight(),before,desired);
                 android.util.Log.i("YuebanCover","Mirrored inner "+panel.getPhysicalWidth()+"x"
                         +panel.getPhysicalHeight()+" viewport="+size.x+"x"+size.y+" rotation="+rotation
@@ -220,12 +247,36 @@ final class HomeRotation {
                 desired=selected;
             }
             String key=key(d), old=records().getString(key,null);
+            if(correction && mirror!=null && (old==null || !old.endsWith("|"+before)))return;
             String original=old!=null && old.endsWith("|"+before) ? old.split("[|]")[0] : before;
             // A viewport timeout with an unchanged, verified landscape lock
             // must not restore the pre-HDMI portrait lock under the next app.
             keepLock=holdLandscape && mode==1 && d.getDisplayId()==Display.DEFAULT_DISPLAY
                     && CoverSession.active() && before.equals("lock "+desired);
             if(ticket!=generation)return;
+            if(mirror!=null){
+                // Only the paired transport can verify a live mirror. Re-read
+                // the lock after discovery before recording or changing it.
+                int value=desired;
+                MirrorSettings.execute(home,(context,client,port)->{
+                    if(port!=null)client.runDisplayOperation(port,shell->{
+                        if(ticket!=generation || !before.equals(command(d,-2,shell))
+                                || !mirror.getAsBoolean() || ticket!=generation)return;
+                        if(!records().edit().putString(key,original+"|lock "+value).commit())
+                            throw new IOException("无法保存原旋转状态");
+                        if(ticket!=generation || !mirror.getAsBoolean()){
+                            records().edit().putString(key,old).commit();
+                            return;
+                        }
+                        // Verify the user lock, not the viewport: portrait-only
+                        // activities may legitimately override it.
+                        command(d,value,shell);
+                        verifiedMirror=ticket;
+                    });
+                    return "";
+                });
+                return;
+            }
             if(!records().edit().putString(key,original+"|lock "+desired).commit())throw new IOException("无法保存原旋转状态");
             if(ticket!=generation)return;
             lock(d,desired);

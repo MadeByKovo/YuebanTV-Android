@@ -45,12 +45,15 @@ final class GameSection {
     private Runnable configureClassic;
     private AmbientStyle gameStyle(){return embedded!=null?embedded:AmbientStyle.from(a);}
     void renderClassic(LinearLayout body,AmbientStyle theme,PosterGameCatalog.State state,Runnable configure){
+        beginClassic(theme,state,configure);
+        render(body,null);
+    }
+    void beginClassic(AmbientStyle theme,PosterGameCatalog.State state,Runnable configure){
         embedded=theme;
         configureClassic=configure;
         posterState=state;
         if(state.filter==null)state.filter="all";
         gridMode=state.grid;
-        render(body,null);
     }
     private String posterTab;
     GameControls controls(){return new GameControls(a);}
@@ -78,6 +81,7 @@ final class GameSection {
         if(current==null)return false;
         String tag=String.valueOf(current.getTag());
         View shelf=current.getRootView().findViewWithTag("game:shelf");
+        if(shelf instanceof MinimalGames)return ((MinimalGames)shelf).navigate(current,key);
         if(shelf instanceof PosterGameGrid)
             return ((PosterGameGrid)shelf).navigate(current,key);
         if(shelf instanceof PosterGameList.Port){
@@ -223,6 +227,10 @@ final class GameSection {
             PosterGameCatalog catalog=home.posterGames(library,posterState);
             posterState.card=null;
             if(catalog.initial!=null)selected=catalog.initial;
+            if(home.localMinimalShown()){
+                body.addView(new MinimalGames(home,this,catalog,style,rows),new LinearLayout.LayoutParams(-1,0,1));
+                return;
+            }
             TextView caption=ambient.components.channelTitle("游戏");
             caption.setVisibility(View.GONE);
             body.addView(caption);
@@ -530,7 +538,8 @@ final class GameSection {
         launchFrom(source,game);
     }
 
-    void posterSearch(PosterGameCatalog catalog) {
+    void posterSearch(PosterGameCatalog catalog) { posterSearch(catalog,false); }
+    void posterSearch(PosterGameCatalog catalog,boolean touchKeyboard) {
         GameCenterUi ui=new GameCenterUi(a);
         View root=a.getWindow().getDecorView();
         View searchButton=root.findViewWithTag("game:search");
@@ -560,7 +569,7 @@ final class GameSection {
         search.textResults();
         AmbientStyle style=gameStyle();
         if(style!=null){
-            search.panel.keyboard=new PosterSearchKeys(ui,search,style);
+            if(!touchKeyboard)search.panel.keyboard=new PosterSearchKeys(ui,search,style);
             search.smooth(catalogWorker);
         }
         search.open();

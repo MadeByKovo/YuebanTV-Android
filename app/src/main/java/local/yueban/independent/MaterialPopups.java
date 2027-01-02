@@ -34,6 +34,8 @@ final class MaterialPopups {
     }
 
     static int size(Context context,int compact,int large){
+        android.app.Activity cover=CoverPanelLayout.owner(context);
+        if(cover!=null)return CoverPanelLayout.px(cover,Math.max(1,Math.round(compact*1.65f)));
         MaterialTv tv=MaterialTv.read(context);
         android.util.DisplayMetrics metrics=context.getResources().getDisplayMetrics();
         float unit=Math.min(metrics.widthPixels/1280f,metrics.heightPixels/720f);
@@ -43,6 +45,11 @@ final class MaterialPopups {
 
     static void type(TextView text,int compact,int large){
 
+        android.app.Activity cover=CoverPanelLayout.owner(text.getContext());
+        if(cover!=null){
+            CoverPanelLayout.type(cover,text,Math.max(26,Math.min(34,Math.round(compact*1.65f))));
+            return;
+        }
         text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size(text.getContext(),compact,large));
     }
 
@@ -114,6 +121,11 @@ final class MaterialPopups {
         back.setPadding(size(c,14,18),0,size(c,14,18),0);
         back.setMinHeight(size(c,44,52));
         type(back,16,18);
+        android.app.Activity cover=CoverPanelLayout.owner(c);
+        if(cover!=null){
+            CoverPanelLayout.action(cover,back,28);
+            row.setPadding(0,0,0,CoverPanelLayout.px(cover,8));
+        }
         row.addView(back,new android.widget.LinearLayout.LayoutParams(-2,-2));
         title.setTextColor(current(c).text);
         type(title,24,28);

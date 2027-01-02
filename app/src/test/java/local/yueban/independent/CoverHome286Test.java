@@ -25,7 +25,7 @@ import static org.robolectric.util.ReflectionHelpers.*;
 /** Drive the actual receiver and session callbacks. Keep power and broadcasts
  * independently controllable and stop every request before any transport. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={33,35},application=RemoteInput.class,shadows={CoverBackTest.Peer.class,
+@Config(sdk={33,35},application=RemoteInput.class,shadows={PanelInventory298.class,CoverBackTest.Peer.class,
         CoverBackTest.Policy.class,CoverHome286Test.Task.class,CoverHome286Test.Power.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class CoverHome286Test {

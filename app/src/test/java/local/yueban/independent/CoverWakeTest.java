@@ -102,7 +102,9 @@ public class CoverWakeTest {
     private static final String SERVICES="""
         sleep(){ :; }
         flock(){ return 0; }
-        cmd(){ echo 'Display id 12: type EXTERNAL,'; }
+        cmd(){ echo 'Display id 0: type INTERNAL,
+        Display id 1: type INTERNAL,
+        Display id 12: type EXTERNAL,'; }
         dumpsys(){
           case "$1:$2" in
             device_state:) echo 'mBaseState=DeviceState{identifier=0, name="CLOSED"}
@@ -125,7 +127,7 @@ public class CoverWakeTest {
         }
         """;
     private static boolean accepted(String services,String dump,String match)throws Exception{
-        String guard=CoverSession.bind(CoverSession.PRECHECK,12,match)
+        String guard=SamsungDisplayProtocol.bind(SamsungDisplayProtocol.PRECHECK,12,match)
                 .replace("exec 0<>/data/local/tmp/yueban-fold.lock",":");
         assertFalse(guard.contains("/data/") || guard.contains("cmd device_state state"));
         ProcessBuilder shell=new ProcessBuilder("/bin/sh","-c",services+guard+"echo accepted\n");
@@ -169,9 +171,9 @@ public class CoverWakeTest {
     @Test public void malformedWakeRequestsNeverReachTransportOrManualPath()throws Exception{
         for(String invalid:new String[]{MATCH+";",MATCH+"a",MATCH.replace("3114","0"),
                 MATCH.replace(SINK,""),MATCH+":12","wake:"+SINK+":-1"})
-            assertThrows(IOException.class,()->CoverSession.open(12,false,invalid,c->{fail();return "";}));
-        assertThrows(IOException.class,()->CoverSession.open(12,true,MATCH,c->{fail();return "";}));
-        CoverSession.open(12,false,MATCH,cmd->{
+            assertThrows(IOException.class,()->SamsungDisplayProtocol.open(12,false,invalid,c->{fail();return "";}));
+        assertThrows(IOException.class,()->SamsungDisplayProtocol.open(12,true,MATCH,c->{fail();return "";}));
+        SamsungDisplayProtocol.open(12,false,MATCH,cmd->{
             assertTrue(cmd.indexOf("mWakefulness=Awake")>0);
             assertFalse(cmd.contains("dumpsys power | grep -q"));
             assertTrue(cmd.indexOf("mWakefulness=Awake")<cmd.indexOf("cmd device_state state 4"));

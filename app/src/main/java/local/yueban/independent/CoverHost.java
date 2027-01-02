@@ -14,7 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * One UI can accept a display-1 start and then defer the foreign task to display 0.
+ * A platform may accept an external start then defer it to another task.
  * Keep the window in the already allowed task. Only the signed peer supplies the
  * RemoteViews layout. No peer classes or pending intents are loaded here.
  */
@@ -24,6 +24,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
     private static WeakReference<Activity> closed=new WeakReference<>(null);
     private static int closedOutput=Display.INVALID_DISPLAY;
     private final Activity owner;
+    private final int panelId;
     private final Dialog window;
     private final View root;
     private final DisplayManager displays;
@@ -42,7 +43,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         Selection(Activity owner,int output,String pkg){
             this.pkg=pkg;
             this.output=output;
-            lease=CoverSession.controlLease(owner,output);
+            lease=SamsungCoverInput.lease(owner,output);
         }
     }
     private Selection selection;
@@ -70,9 +71,38 @@ final class CoverHost implements DisplayManager.DisplayListener {
     private final long installedAt;
     private CoverV2 ui;
     private CoverTv projection;
+    // Observations only. Polling and repeat keys must not fill the process event history.
+    private final Outcomes outcomes=new Outcomes();
+    static final class Outcomes {
+        enum Key {
+            MIRROR("已请求并发输入，未验证响应"),
+            DISPATCHED("已收到发送回执，未验证应用响应"),
+            NAVIGATION("专用导航已受理，未验证画面变化"),
+            WINDOW("窗口调用已返回，未验证画面变化"),
+            FAILED("未确认送达"),
+            NO_TARGET("控制目标不可用");
+            final String text;
+            Key(String text){this.text=text;}
+        }
+        private final EnumSet<Key> seen=EnumSet.noneOf(Key.class);
+        private int lastOutput=Display.INVALID_DISPLAY;
+        private boolean lastProjected,lastReady;
+        void reset(){lastOutput=Display.INVALID_DISPLAY;seen.clear();}
+        void window(int id,boolean projected,boolean ready){
+            if(id==lastOutput && projected==lastProjected && ready==lastReady)return;
+            lastOutput=id;lastProjected=projected;lastReady=ready;
+            String status=projected?"备用投屏":"独立输出";
+            status+=ready?"窗口就绪":"窗口未确认";
+            CoverDiagnostics.info("电视窗口 "+status+"，输出="+id);
+        }
+        void key(Key result){
+            if(seen.add(result))CoverDiagnostics.info("副屏按键 "+result.text);
+        }
+    }
     private static final ExecutorService rotations=Executors.newSingleThreadExecutor();
     private volatile Object rotationRequest;
-    private boolean first=true,attempted=false;
+    private boolean first=true,attempted=false,yieldToCards;
+    private long projectionLease;
     private int output=Display.INVALID_DISPLAY;
     private static CoverTv presentation(int id){
         CoverHost host=current.get();
@@ -94,7 +124,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         h.coverHome();
         return true;
     }
-    private boolean userClosed;
+    private boolean userClosed,explicitExit;
     private boolean stopped;
     private final Runnable poll=this::refresh;
     private final Runnable verify=this::verifyTv;
@@ -104,28 +134,40 @@ final class CoverHost implements DisplayManager.DisplayListener {
                 && peer.applicationInfo.metaData!=null && peer.applicationInfo.metaData.getInt(LAYOUT)!=0;
     }
     static Display television(Context context){
-        Display d=DeviceCapabilities.mirrorDisplay(context);
-        return d!=null && d.getDisplayId()!=CoverExtension.COVER && DeviceCapabilities.wiredMirror(d)?d:null;
+        return DisplayRoute.read(context).mirror();
     }
     static int outputId(Context context){
         Display d=television(context);
         return d==null?Display.INVALID_DISPLAY:d.getDisplayId();
     }
+    static boolean localController(Activity owner,DisplayRoute route){
+        return owner instanceof HomeActivity && !route.ambiguous() && route.local(ScreenRoute.target(owner));
+    }
+    static boolean independent(DisplayRoute route,int sink){
+        return route.confirmed() && route.id()==sink && route.television()!=null && !CoverSession.mirroring();
+    }
     int output(){return output;}
     int playerDisplay(){
-        int display=owner instanceof CoverRemoteActivity?Display.DEFAULT_DISPLAY:output;
+        int display=owner instanceof CoverRemoteActivity?SamsungCoverInput.SOURCE:output;
         return matches(display)?display:Display.INVALID_DISPLAY;
+    }
+    // A Presentation can attach to a different local panel than its owner.
+    // Local shortcuts must follow the actual mounted panel in that case.
+    static int attachedPanel(Activity owner){
+        CoverHost h=current.get();
+        return h!=null && h.owner==owner && h.valid()?h.panelId:Display.INVALID_DISPLAY;
     }
     static int attachedOutput(Activity owner){
         CoverHost h=current.get();
         return h!=null && h.owner==owner && h.valid()?h.output:-2;
     }
     private boolean matches(int display){
-        if(output<=1 || outputId(owner)!=output || !valid())return false;
+        if(output<0 || output==panelId || outputId(owner)!=output || !valid())return false;
         if(owner instanceof CoverRemoteActivity)
-            return display==Display.DEFAULT_DISPLAY && CoverSession.controls(owner,output);
-        return display==output && projection==null && !CoverSession.mirroring()
-                && ScreenRoute.target(owner)==CoverExtension.COVER && DeviceCapabilities.isPresentation(television(owner));
+            return display==SamsungCoverInput.SOURCE && SamsungCoverInput.controls(owner,output);
+        DisplayRoute route=DisplayRoute.read(owner);
+        return display==output && projection==null && ScreenRoute.target(owner)==panelId
+                && localController(owner,route) && independent(route,output);
     }
     private void cancelControls(){
         cancelHongguo();
@@ -152,7 +194,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
     }
     private Selection selected(){
         if(selection!=null && (selection.output!=output || selection.lease<0
-                || selection.lease!=CoverSession.controlLease(owner,output)
+                || selection.lease!=SamsungCoverInput.lease(owner,output)
                 || SystemClock.elapsedRealtime()>=selection.until))selection=null;
         return selection;
     }
@@ -180,8 +222,8 @@ final class CoverHost implements DisplayManager.DisplayListener {
     // that player as a cover key target or consuming the normal HOME intent.
     static void desktopSubmitted(HomeActivity home){
         CoverHost h=current.get();
-        if(h!=null && h.owner instanceof CoverRemoteActivity && !h.stopped && h.output>1
-                && CoverSession.active() && desktop(home,Display.DEFAULT_DISPLAY))
+        if(h!=null && h.owner instanceof CoverRemoteActivity && !h.stopped && h.output>=0
+                && SamsungCoverInput.controls(h.owner,h.output) && desktop(home,SamsungCoverInput.SOURCE))
             h.origin=new WeakReference<>(home);
     }
     static boolean launchOnTv(Activity owner,int display,AppCatalog.Entry entry){
@@ -189,13 +231,13 @@ final class CoverHost implements DisplayManager.DisplayListener {
         if(h==null || h.owner!=owner || !h.matches(display))return false;
         Activity visible=PhoneRemoteInput.televisionActivity(display,false);
         // A second app may cover the desktop. Only reuse this panel's original
-        // desktop, never an arbitrary stopped task or the display-1 controller.
+        // desktop, never an arbitrary stopped task or the controller.
         Activity candidate=visible==null?h.origin.get():visible;
         HomeActivity home=desktop(candidate,display)?(HomeActivity)candidate:null;
         // A separate presentation display can be launched from the cover Home
         // even when the OS has not created a second desktop there.
         HomeActivity launcher=home;
-        if(launcher==null && display>CoverExtension.COVER && owner instanceof HomeActivity)
+        if(launcher==null && display==h.output && owner instanceof HomeActivity)
             launcher=(HomeActivity)owner;
         if(launcher==null)return false;
         ActivityManager manager=launcher.getSystemService(ActivityManager.class);
@@ -204,7 +246,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         if(!launcher.launchApplication(entry,display))return false;
         h.main.removeCallbacks(h.verify);
         h.cancelControls();
-        if(owner instanceof CoverRemoteActivity && display==Display.DEFAULT_DISPLAY)
+        if(owner instanceof CoverRemoteActivity && display==SamsungCoverInput.SOURCE)
             h.selection=new Selection(owner,h.output,entry.component.getPackageName());
         h.readyUntil=0;
         h.origin=new WeakReference<>(home);
@@ -220,7 +262,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         }
         Selection choice=h.selected();
         h.target.probe(h.output,display,pkg,(ok,remember)->{
-            boolean same=display!=Display.DEFAULT_DISPLAY || (choice!=null && choice==h.selected()
+            boolean same=display!=SamsungCoverInput.SOURCE || (choice!=null && choice==h.selected()
                     && pkg.equals(choice.pkg));
             result.observed(ok && same && current.get()==h && h.matches(display),remember);
         });
@@ -248,7 +290,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         CoverHost h=current.get();
         if(h==null || !(h.owner instanceof CoverRemoteActivity)
                 || (h.launchedPackage==null && (h.ui==null || !h.ui.launchPending()))
-                || ScreenRoute.target(home)!=Display.DEFAULT_DISPLAY || !h.matches(Display.DEFAULT_DISPLAY))return null;
+                || ScreenRoute.target(home)!=SamsungCoverInput.SOURCE || !h.matches(SamsungCoverInput.SOURCE))return null;
         return h.origin.get();
     }
     // A normal return resumes the existing task. Some launchers deliver a plain
@@ -260,13 +302,13 @@ final class CoverHost implements DisplayManager.DisplayListener {
         if(h==null)return false;
         boolean pending=h.ui!=null && h.ui.launchPending();
         if(!pending && h.launchedPackage==null && h.selection==null){
-            if(h.owner instanceof CoverRemoteActivity && ScreenRoute.target(home)==Display.DEFAULT_DISPLAY)
+            if(h.owner instanceof CoverRemoteActivity && ScreenRoute.target(home)==SamsungCoverInput.SOURCE)
                 h.origin.clear();
             return false;
         }
         int display=ScreenRoute.target(home);
         if(!h.matches(display)){
-            if(display==Display.DEFAULT_DISPLAY && h.owner instanceof CoverRemoteActivity && !h.stopped)
+            if(display==SamsungCoverInput.SOURCE && h.owner instanceof CoverRemoteActivity && !h.stopped)
                 h.pendingReturn=new WeakReference<>(home);
             return false;
         }
@@ -283,7 +325,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         CoverHost h=current.get();
         if(h==null || h.stopped)return;
         HomeActivity home=h.pendingReturn.get();
-        if(home!=null && home.hasWindowFocus() && PhoneRemoteInput.televisionActivity(0,false)==home)
+        if(home!=null && home.hasWindowFocus() && PhoneRemoteInput.televisionActivity(SamsungCoverInput.SOURCE,false)==home)
             returning(home);
     }
     // Merge resume and focus callbacks with any existing foreground query.
@@ -291,13 +333,13 @@ final class CoverHost implements DisplayManager.DisplayListener {
     static void verifyReturnedHome(CoverRemoteActivity panel){
         CoverHost h=current.get();
         if(h==null || h.owner!=panel || h.stopped || h.launchedPackage!=null || h.checking
-                || h.ui==null || h.ui.launchPending() || !h.matches(Display.DEFAULT_DISPLAY)
-                || h.setupVisible(Display.DEFAULT_DISPLAY))return;
-        h.checkTarget(Display.DEFAULT_DISPLAY);
+                || h.ui==null || h.ui.launchPending() || !h.matches(SamsungCoverInput.SOURCE)
+                || h.setupVisible(SamsungCoverInput.SOURCE))return;
+        h.checkTarget(SamsungCoverInput.SOURCE);
     }
     static boolean ready(Activity owner,int id){
         CoverHost h=current.get();
-        return h!=null && h.owner==owner && id>1 && h.output==id && !h.stopped
+        return h!=null && h.owner==owner && id>=0 && h.output==id && h.controlsAvailable()
                 && (!(owner instanceof CoverRemoteActivity) && PhoneRemoteInput.coverReady(id)
                 || SystemClock.elapsedRealtime()<h.readyUntil);
     }
@@ -322,8 +364,8 @@ final class CoverHost implements DisplayManager.DisplayListener {
     // Hongguo path after the OS and accessibility agree on the same window.
     private boolean recoverHongguo(int action){
         if(!(owner instanceof CoverRemoteActivity) || launchedPackage!=null || ui==null
-                || !ui.remoteVisible() || ui.launchPending() || selected()!=null || !matches(Display.DEFAULT_DISPLAY)
-                || PhoneRemoteInput.televisionActivity(Display.DEFAULT_DISPLAY,false)!=null)return false;
+                || !ui.remoteVisible() || ui.launchPending() || selected()!=null || !matches(SamsungCoverInput.SOURCE)
+                || PhoneRemoteInput.televisionActivity(SamsungCoverInput.SOURCE,false)!=null)return false;
         PhoneRemoteAccessibility service=PhoneRemoteAccessibility.connected;
         int window=service==null?-1:service.coverHongguoWindow();
         if(recovery!=null && (window!=recovery.window || service!=recovery.service
@@ -341,13 +383,13 @@ final class CoverHost implements DisplayManager.DisplayListener {
         int id=output;
         readyUntil=0;
         state(CONNECTING);
-        target.probe(id,Display.DEFAULT_DISPLAY,HongguoPhoneFocus.PACKAGE,(ok,remember)->{
+        target.probe(id,SamsungCoverInput.SOURCE,HongguoPhoneFocus.PACKAGE,(ok,remember)->{
             if(recovery!=request)return;
             recovery=null;
             if(current.get()!=this || output!=id || launchedPackage!=null || !ui.remoteVisible()
-                    || ui.launchPending() || !matches(Display.DEFAULT_DISPLAY))return;
+                    || ui.launchPending() || !matches(SamsungCoverInput.SOURCE))return;
             if(!ok || PhoneRemoteAccessibility.connected!=service || service.coverHongguoWindow()!=window
-                    || PhoneRemoteInput.televisionActivity(Display.DEFAULT_DISPLAY,false)!=null){
+                    || PhoneRemoteInput.televisionActivity(SamsungCoverInput.SOURCE,false)!=null){
                 readiness(false);
                 return;
             }
@@ -355,8 +397,10 @@ final class CoverHost implements DisplayManager.DisplayListener {
             bind(HongguoPhoneFocus.PACKAGE);
             if(request.firstKey>0 && SystemClock.elapsedRealtime()<request.until){
                 hongguoSession=new Object();
-                if(!service.coverHongguoKey(hongguoSession,window,KeyEvent.KEYCODE_DPAD_UP+request.firstKey-1))
+                if(!service.coverHongguoKey(hongguoSession,window,KeyEvent.KEYCODE_DPAD_UP+request.firstKey-1)){
+                    outcomes.key(Outcomes.Key.FAILED);
                     ui.feedback("红果当前页面未响应，请重试");
+                }else outcomes.key(Outcomes.Key.NAVIGATION);
             }
         });
         return true;
@@ -379,7 +423,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         probe(display,pkg,true,result);
     }
     private void probe(int display,String pkg,boolean requireNavigation,CoverTarget.Observation result){
-        boolean red=requireNavigation && display==Display.DEFAULT_DISPLAY && HongguoPhoneFocus.PACKAGE.equals(pkg);
+        boolean red=requireNavigation && display==SamsungCoverInput.SOURCE && HongguoPhoneFocus.PACKAGE.equals(pkg);
         PhoneRemoteAccessibility service=red?PhoneRemoteAccessibility.connected:null;
         int window=service==null?-1:service.coverHongguoWindow();
         if(red && window<0){
@@ -388,12 +432,12 @@ final class CoverHost implements DisplayManager.DisplayListener {
             result.accept(false);
             return;
         }
-        long lease=CoverSession.controlLease(owner,output);
+        long lease=SamsungCoverInput.lease(owner,output);
         checking=true;
         target.probe(output,display,pkg,(ok,remember)->{
             checking=false;
             if(current.get()!=this || !matches(display) || setupVisible(display)
-                    || (display==Display.DEFAULT_DISPLAY && lease!=CoverSession.controlLease(owner,output))
+                    || (display==SamsungCoverInput.SOURCE && lease!=SamsungCoverInput.lease(owner,output))
                     || (ui!=null && ui.launchPending()))return;
             if(red && (service!=PhoneRemoteAccessibility.connected || service.coverHongguoWindow()!=window)){
                 cancelHongguo();
@@ -404,7 +448,8 @@ final class CoverHost implements DisplayManager.DisplayListener {
     }
     private void checkTarget(int display){
         if(setupVisible(display)){
-            readiness(PhoneRemoteInput.coverReady(display));
+            readiness(SamsungCoverInput.controller(owner)
+                    ? SamsungCoverInput.setupWindow(owner,output)!=null : PhoneRemoteInput.coverReady(display));
             return;
         }
         if(ui!=null && ui.launchPending())return;
@@ -412,7 +457,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         if(readyUntil!=0 && SystemClock.elapsedRealtime()>=readyUntil)readiness(false);
         if(checking)return;
         Selection next=selected();
-        if(next!=null && ui!=null && display==Display.DEFAULT_DISPLAY){
+        if(next!=null && ui!=null && display==SamsungCoverInput.SOURCE){
             // As for a timely launch, a verified user selection may receive a
             // new, package-checked Back. bind() still requires accessibility
             // for Hongguo readiness, and directions never use ordinary input.
@@ -464,6 +509,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
     static void unavailable(Activity owner,int id){
         CoverHost h=current.get();
         if(h==null || h.owner!=owner || h.output!=id || h.stopped)return;
+        h.outcomes.key(Outcomes.Key.FAILED);
         h.readiness(false);
         CoverExtension.toast(owner,"电视按键未送达，请检查连接或恢复双屏");
     }
@@ -488,10 +534,14 @@ final class CoverHost implements DisplayManager.DisplayListener {
         if(closed.get()==a)closed.clear();
     }
     static String show(Activity a,Display panel,PackageInfo peer){
+        return show(a,panel,peer,false);
+    }
+    static String show(Activity a,Display panel,PackageInfo peer,boolean automatic){
         if(showing())return null;
         CoverHost h=null;
         try{
             h=new CoverHost(a,panel,peer);
+            h.yieldToCards=automatic;
             h.window.show();
             closed.clear();
             current=new WeakReference<>(h);
@@ -501,7 +551,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
             return null;
         }catch(RuntimeException e){
             if(h!=null)h.stop();
-            android.util.Log.w("YuebanCover","Cannot attach cover window",e);
+            CoverDiagnostics.warn("副屏窗口 无法挂载",e);
             return "未能显示扩展，请在小副屏打开悦伴并检查组件更新";
         }
     }
@@ -520,30 +570,35 @@ final class CoverHost implements DisplayManager.DisplayListener {
             if(!userClosed && owner instanceof HomeActivity){
                 HomeActivity home=(HomeActivity)owner;
                 home.coverStartup.failed();
-                Display actual=window.getWindow().getDecorView().getDisplay();
-                android.util.Log.w("YuebanCover","Attach failed, owner="+ScreenRoute.target(owner)
-                        +" decor="+(actual==null?-1:actual.getDisplayId()));
+                CoverDiagnostics.attachment(owner,window.getWindow());
                 if(!home.coverStartup.allowed())CoverExtension.toast(owner,"副屏窗口未就绪，请重新打开悦伴");
-            }else if(!userClosed)CoverExtension.toast(owner,"副屏窗口未就绪，请从小副屏打开悦伴");
+            }else if(!userClosed){
+                CoverDiagnostics.info("副屏窗口 并发遥控未挂载");
+                CoverExtension.toast(owner,"副屏窗口未就绪，请从小副屏打开悦伴");
+            }
             stop();
             return;
         }
         if(owner instanceof CoverRemoteActivity && !CoverSession.panelReady((CoverRemoteActivity)owner)){
+            CoverDiagnostics.info("副屏窗口 并发会话未就绪，未接管");
             stop();return;
         }
         if(owner instanceof HomeActivity)((HomeActivity)owner).coverStartup.attached();
-        android.util.Log.i("YuebanCover","Attached on cover, output="+outputId(owner));
+        CoverDiagnostics.info((owner instanceof CoverRemoteActivity
+                ?"副屏窗口 并发遥控已挂载":"副屏窗口 普通面板已挂载")+"，输出="+outputId(owner));
         displays.registerDisplayListener(this,main);
         refresh();
+        if(!stopped && owner instanceof CoverRemoteActivity remote)CoverSession.mounted(remote);
     }
     private CoverHost(Activity a, Display panel,PackageInfo peer){
         owner=a;
+        panelId=panel.getDisplayId();
         target=new CoverTarget(a);
         installedAt=peer.lastUpdateTime;
         displays=a.getSystemService(DisplayManager.class);
         int theme=android.R.style.Theme_Material_NoActionBar;
         boolean v2=peer.applicationInfo.metaData.getInt(CoverV2.UI)==2;
-        window=v2?CoverV2.window(a,panel,theme):ScreenRoute.target(a)==CoverExtension.COVER
+        window=v2?CoverV2.window(a,panel,theme):ScreenRoute.target(a)==panelId
                 ?new Dialog(a,theme):new Presentation(a,panel,theme);
         Window w=window.getWindow();
         w.setTitle("YuebanCover");
@@ -608,11 +663,12 @@ final class CoverHost implements DisplayManager.DisplayListener {
     private TextView label(String tag){return (TextView)view(tag);}
     private boolean onPanel(){
         Display d=window.getWindow().getDecorView().getDisplay();
-        return d!=null && d.getDisplayId()==CoverExtension.COVER && d.isValid();
+        return d!=null && d.getDisplayId()==panelId && d.isValid();
     }
     boolean valid(){
         if(stopped||owner.isFinishing()||owner.isDestroyed()||!onPanel()||!CoverExtension.enabled(owner)
-                ||CoverExtension.locked(owner)||CoverExtension.panel(owner)==null)return false;
+                ||CoverExtension.locked(owner))return false;
+        if(!DisplayRoute.read(owner).local(panelId))return false;
         PackageInfo peer=CoverExtension.installed(owner);
         return hasLayout(peer)&&peer.lastUpdateTime==installedAt;
     }
@@ -625,21 +681,25 @@ final class CoverHost implements DisplayManager.DisplayListener {
         displays.unregisterDisplayListener(this);
         if(ui!=null)ui.release();
         detachTv();
+        DisplaySession.Exit exit=null;
         if(current.get()==this){
             current.clear();
             if(userClosed){
+                exit=DisplaySession.exit(owner,output,explicitExit);
                 closed=new WeakReference<>(owner);
                 closedOutput=output;
             }
         }
         if(window.isShowing())window.dismiss();
-        if(owner instanceof CoverRemoteActivity)CoverSession.closed((CoverRemoteActivity)owner,userClosed);
+        if(owner instanceof CoverRemoteActivity)CoverSession.closed((CoverRemoteActivity)owner,userClosed,exit);
     }
+    void exitControl(){explicitExit=true;close();}
     void close(){userClosed=true;stop();}
     private void detachTv(){
         CoverTv previous=projection;
         projection=null;
         if(previous!=null){
+            DisplaySession.presentation(owner,previous.id,projectionLease,false);
             previous.setOnDismissListener(null);
             if(previous.home.projected==previous)previous.home.project(null);
             if(previous.isShowing())previous.dismiss();
@@ -660,7 +720,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         // app's display or the cover controller. Samsung can mark this sink OFF.
         int sink=output;
         boolean mirror=owner instanceof CoverRemoteActivity;
-        int source=mirror?Display.DEFAULT_DISPLAY:sink;
+        int source=mirror?SamsungCoverInput.SOURCE:sink;
         Display tv=displays.getDisplay(sink);
         if(!matches(source) || !DeviceCapabilities.wiredMirror(tv)){
             ui.feedback("请检查 HDMI 连接或恢复双屏");
@@ -671,6 +731,8 @@ final class CoverHost implements DisplayManager.DisplayListener {
             return;
         }
         Context app=owner.getApplicationContext();
+        long serial=SamsungCoverInput.lease(owner,sink);
+        long connection=DisplaySession.connection(app);
         Object request=new Object();
         rotationRequest=request;
         rotations.execute(()->{
@@ -678,10 +740,10 @@ final class CoverHost implements DisplayManager.DisplayListener {
             try{
                 result=MirrorSettings.rotateCoverOutput(app,tv,direction,
                         ()->rotationRequest==request && !CoverExtension.locked(app)
-                                && CoverExtension.panel(app)!=null
-                                && (mirror?CoverSession.controlsOutput(sink)
-                                :!CoverSession.mirroring() && outputId(app)==sink
-                                && CoverExtension.independentOutput(app,tv) && DeviceCapabilities.isPresentation(tv)));
+                                && DisplaySession.sameConnection(connection)
+                                && (mirror?CoverSession.controlsOutput(sink,serial)
+                                :DisplayRoute.read(app).local(panelId) && independent(DisplayRoute.read(app),sink)
+                                && CoverExtension.independentOutput(app,tv)));
             }catch(Exception | LinkageError unavailable){
                 result=MirrorSettings.problem(unavailable);
             }
@@ -689,20 +751,22 @@ final class CoverHost implements DisplayManager.DisplayListener {
             main.post(()->{
                 if(rotationRequest!=request)return;
                 rotationRequest=null;
-                if(output==sink && matches(source))ui.feedback(message);
+                if(output==sink && matches(source) && DisplaySession.connection(owner)==connection
+                        && (!mirror || serial==SamsungCoverInput.lease(owner,sink)))ui.feedback(message);
             });
         });
     }
     void restore(){
         if(!valid()){stop();return;}
-        if(output>1 && output==outputId(owner)){
+        if(output>=0 && output==outputId(owner)){
             if(owner instanceof CoverRemoteActivity || launchedPackage!=null){
                 // Refresh control without launching a second home over the user's app.
+                CoverDiagnostics.info("恢复双屏 刷新现有控制目标");
                 cancelControls();
                 readyUntil=0;
                 if(owner instanceof CoverRemoteActivity){
-                    Activity front=PhoneRemoteInput.televisionActivity(Display.DEFAULT_DISPLAY,false);
-                    if(desktop(front,Display.DEFAULT_DISPLAY) && front.hasWindowFocus())clearTarget();
+                    Activity front=PhoneRemoteInput.televisionActivity(SamsungCoverInput.SOURCE,false);
+                    if(desktop(front,SamsungCoverInput.SOURCE) && front.hasWindowFocus())clearTarget();
                 }
                 if(ui!=null){
                     ui.cancelInput();
@@ -713,49 +777,77 @@ final class CoverHost implements DisplayManager.DisplayListener {
                 refresh();
                 return;
             }
-            if(owner instanceof HomeActivity && (projection!=null || !PhoneRemoteInput.coverReady(output))
-                    && CoverSession.retry((HomeActivity)owner))return;
+            if(owner instanceof HomeActivity && !DisplaySession.blocked(owner,output)
+                    && (projection!=null || !PhoneRemoteInput.coverReady(output))
+                    && CoverSession.retry((HomeActivity)owner)){
+                CoverDiagnostics.info("恢复双屏 已请求重新建立并发");
+                return;
+            }
         }
-        detachTv();
-        first=true;
+        CoverDiagnostics.info("恢复双屏 仅重新检查输出窗口");
         refresh();
     }
-    private void present(Display tv){
+    private boolean present(Display tv){
         if(!(owner instanceof HomeActivity) || projection!=null || !DeviceCapabilities.isPresentation(tv)
-                || ScreenRoute.target(owner)!=CoverExtension.COVER || !DeviceCapabilities.wiredMirror(tv))return;
+                || ScreenRoute.target(owner)!=panelId || !DeviceCapabilities.wiredMirror(tv)
+                || !valid() || !window.isShowing() || output!=outputId(owner))return false;
         try{
             HomeActivity home=(HomeActivity)owner;
             CoverTv p=new CoverTv(home,tv);
+            projectionLease=DisplaySession.connection(home);
             rotationRequest=null;
             projection=p;
             p.setOnDismissListener(d->{
                 if(projection==p){detachTv();if(!stopped)state(CONTROL_ERROR);}
             });
             p.show();
+            Display actual=p.getWindow().getDecorView().getDisplay();
+            if(!p.isShowing() || actual==null || !actual.isValid() || actual.getDisplayId()!=output
+                    || output!=outputId(owner) || projectionLease!=DisplaySession.connection(owner) || !valid()){
+                detachTv();
+                return false;
+            }
             home.project(p);
+            CoverDiagnostics.info("电视窗口 已创建备用投屏窗口，输出="+output);
             p.getWindow().getDecorView().post(()->{
-                if(!stopped && p==projection && PhoneRemoteInput.coverReady(output))state("已连接");
+                if(!stopped && p==projection && PhoneRemoteInput.coverReady(output))windowState(true);
             });
+            return true;
         }catch(RuntimeException unavailable){
-            android.util.Log.w("YuebanCover","HDMI presentation unavailable",unavailable);
+            CoverDiagnostics.warn("电视窗口 备用投屏窗口不可用，输出="+output,unavailable);
             detachTv();
+            return false;
         }
     }
     private void state(String message){
         if(ui!=null)ui.update(message);
         else label("title").setText("已连接".equals(message)?"电视遥控":message);
     }
+    private void windowState(boolean ready){
+        if(ready && projection!=null)DisplaySession.presentation(owner,output,projectionLease,true);
+        outcomes.window(output,projection!=null,ready);
+        state(ready?"已连接":CONTROL_ERROR);
+    }
     private void refresh(){
         main.removeCallbacks(poll);
         if(!valid()){stop();return;}
         Display tv=television(owner);
         int next=tv==null?Display.INVALID_DISPLAY:tv.getDisplayId();
+        if(!first && output==Display.INVALID_DISPLAY && next>=0 && yieldToCards
+                && owner instanceof HomeActivity home && home.coverStartup.fallback==null){
+            // A late cable must go through exactly the same preflight as cold start.
+            // Drop only the automatic, previously unplugged dialog. The owner stays.
+            stop();
+            home.scheduleOutputRefresh();
+            return;
+        }
         boolean replaced=outputWire.changed(tv);
-        if(output>1 && (next!=output || replaced)){
+        if(output>=0 && (next!=output || replaced)){
             if(next==output)CoverSession.replacedOutput(owner,output);
             invalidateOutput();
         }
         if(first || next!=output){
+            outcomes.reset();
             rotationRequest=null;
             clearTarget();
             first=false;attempted=false;
@@ -763,6 +855,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
             detachTv();
             output=next;
             boolean wired=tv!=null;
+            if(wired)yieldToCards=true;
             if(ui!=null)ui.select(wired?0:1);
             else{
                 view("remote").setVisibility(wired?View.VISIBLE:View.GONE);
@@ -772,10 +865,16 @@ final class CoverHost implements DisplayManager.DisplayListener {
             state(wired?CONNECTING:ui!=null?"未连接 HDMI":"常用应用");
         }
         if(owner instanceof CoverRemoteActivity){
-            if(!CoverSession.controls(owner,output)){stop();return;}
+            if(!SamsungCoverInput.controls(owner,output)){stop();return;}
             confirmReturn();
-            checkTarget(Display.DEFAULT_DISPLAY);
+            checkTarget(SamsungCoverInput.SOURCE);
             main.postDelayed(poll,2000);
+            return;
+        }
+        // A session may finish after the display callback. Keep checking until the
+        // physical cover owns the home again. A manually opened local panel stays open.
+        if(tv==null && yieldToCards && owner instanceof HomeActivity && (Flip5Cards.active((HomeActivity)owner)||((HomeActivity)owner).localMinimalShown())){
+            stop();
             return;
         }
         if(tv!=null){
@@ -784,14 +883,16 @@ final class CoverHost implements DisplayManager.DisplayListener {
                 main.postDelayed(poll,2000);
                 return;
             }
-            if(!attempted && DeviceCapabilities.isPresentation(tv)){
-                attempted=true;
-                if(ScreenRoute.target(owner)==CoverExtension.COVER && !PhoneRemoteInput.coverReady(output)
-                        && !ScreenRoute.openTelevisionHome(owner,tv))present(tv);
+            if(!attempted && DeviceCapabilities.isPresentation(tv) && !PhoneRemoteInput.coverReady(output)){
+                View controller=window.getWindow().getDecorView();
+                if(ScreenRoute.target(owner)==panelId && controller.hasWindowFocus()){
+                    attempted=true;
+                    DisplaySession.request(owner,output,controller,()->present(tv));
+                }
                 main.postDelayed(verify,1800);
             }
-            if(PhoneRemoteInput.coverReady(output))state("已连接");
-            else if(!main.hasCallbacks(verify))state(CONTROL_ERROR);
+            if(PhoneRemoteInput.coverReady(output))windowState(true);
+            else if(!main.hasCallbacks(verify))windowState(false);
         }else if(ui!=null)ui.update("未连接 HDMI");
         main.postDelayed(poll,2000);
     }
@@ -800,20 +901,23 @@ final class CoverHost implements DisplayManager.DisplayListener {
         if(!valid()){stop();return;}
         Display tv=television(owner);
         if(tv==null || output!=tv.getDisplayId())return;
-        if(projection==null && !PhoneRemoteInput.coverReady(output))present(tv);
-        state(PhoneRemoteInput.coverReady(output)?"已连接":CONTROL_ERROR);
+        windowState(PhoneRemoteInput.coverReady(output));
     }
     private boolean controlsAvailable(){
         if(!valid()){stop();return false;}
-        return output!=Display.INVALID_DISPLAY && output==outputId(owner);
+        if(output<0 || output==panelId || output!=outputId(owner))return false;
+        if(SamsungCoverInput.controller(owner))return SamsungCoverInput.controls(owner,output);
+        DisplayRoute route=DisplayRoute.read(owner);
+        return independent(route,output) && route.local(panelId);
     }
     void send(int action){
-        if(!controlsAvailable())return;
+        if(!controlsAvailable()){outcomes.key(Outcomes.Key.NO_TARGET);return;}
         if(action==7){discardSelection(owner);cancelHongguo();origin.clear();}
-        if(action>=1 && action<=6 && owner instanceof CoverRemoteActivity && setupVisible(Display.DEFAULT_DISPLAY)){
-            if(!matches(Display.DEFAULT_DISPLAY))return;
-            try{PhoneRemoteInput.coverKey(owner,Display.DEFAULT_DISPLAY,action);}
+        if(action>=1 && action<=6 && owner instanceof CoverRemoteActivity && setupVisible(SamsungCoverInput.SOURCE)){
+            if(!matches(SamsungCoverInput.SOURCE))return;
+            try{SamsungCoverInput.setupKey(owner,output,action);outcomes.key(Outcomes.Key.WINDOW);}
             catch(PhoneSetupConfig.InputError | RuntimeException lost){
+                outcomes.key(Outcomes.Key.FAILED);
                 if(ui!=null)ui.feedback("设置页面暂时无法响应，请重试");
             }
             return;
@@ -828,8 +932,11 @@ final class CoverHost implements DisplayManager.DisplayListener {
                 if(recoverHongguo(action) || recovery!=null)return;
             }
             // A queued app key must not land on the newly resumed home.
-            if(action>=1 && action<=6 && launchedPackage!=null)appKey(Display.DEFAULT_DISPLAY,action);
-            else CoverSession.key(owner,output,action);
+            if(action>=1 && action<=6 && launchedPackage!=null)appKey(SamsungCoverInput.SOURCE,action);
+            else {
+                outcomes.key(SamsungCoverInput.key(owner,output,action)
+                        ? Outcomes.Key.MIRROR : Outcomes.Key.NO_TARGET);
+            }
             return;
         }
         if(action>=1 && action<=6 && launchedPackage!=null && !PhoneRemoteInput.coverReady(output)){
@@ -839,28 +946,61 @@ final class CoverHost implements DisplayManager.DisplayListener {
             appKey(output,action);
             return;
         }
-        try{PhoneRemoteInput.coverKey(owner,output,action);}
-        catch(PhoneSetupConfig.InputError e){CoverExtension.toast(owner,e.getMessage());}
-        catch(RuntimeException e){CoverExtension.toast(owner,"请确认电视已连接并重新打开悦伴");}
+        try{PhoneRemoteInput.coverKey(owner,output,action);outcomes.key(Outcomes.Key.WINDOW);}
+        catch(PhoneSetupConfig.InputError e){outcomes.key(Outcomes.Key.FAILED);CoverExtension.toast(owner,e.getMessage());}
+        catch(RuntimeException e){outcomes.key(Outcomes.Key.FAILED);CoverExtension.toast(owner,"请确认电视已连接并重新打开悦伴");}
     }
     void pendingBack(){
         if(controlsAvailable() && launchedPackage!=null)
-            appKey(owner instanceof CoverRemoteActivity?Display.DEFAULT_DISPLAY:output,6);
+            appKey(owner instanceof CoverRemoteActivity?SamsungCoverInput.SOURCE:output,6);
     }
     private void appKey(int display,int action){
         if(!matches(display))return;
         if(action==6)cancelHongguo();
-        if(owner instanceof CoverRemoteActivity && display==Display.DEFAULT_DISPLAY
+        if(owner instanceof CoverRemoteActivity && display==SamsungCoverInput.SOURCE
                 && HongguoPhoneFocus.PACKAGE.equals(launchedPackage) && action>=1 && action<=5){
             navigateHongguo(action);
+            return;
+        }
+        if(owner instanceof CoverRemoteActivity && display==SamsungCoverInput.SOURCE
+                && DouyinPhoneRemote.supports(launchedPackage) && action>=1 && action<=5
+                && PhoneRemoteAccessibility.connected!=null){
+            navigateDouyin(launchedPackage,action,PhoneRemoteAccessibility.connected);
             return;
         }
         int id=output;
         target.request(id,display,launchedPackage,action,ok->{
             if(!ok)unavailable(owner,id);
+            else if(!stopped && output==id && current.get()==this)outcomes.key(Outcomes.Key.DISPATCHED);
+        });
+    }
+    private long douyinGeneration;
+    private void navigateDouyin(String pkg,int action,PhoneRemoteAccessibility service){
+        if(ui==null || !ui.remoteVisible() || ui.launchPending() || service==null)return;
+        int window=service.coverDouyinWindow(pkg);
+        if(window<0){ui.feedback("请确认抖音在电视前台");return;}
+        long generation=douyinGeneration;
+        int id=output;
+        long until=SystemClock.elapsedRealtime()+1800;
+        target.probe(id,SamsungCoverInput.SOURCE,pkg,(ok,remember)->{
+            if(current.get()!=this || output!=id || generation!=douyinGeneration || !pkg.equals(launchedPackage)
+                    || ui==null || !ui.remoteVisible() || ui.launchPending() || !matches(SamsungCoverInput.SOURCE))return;
+            if(!ok || SystemClock.elapsedRealtime()>=until || PhoneRemoteAccessibility.connected!=service
+                    || service.coverDouyinWindow(pkg)!=window){
+                ui.feedback("抖音连接已变化，请重试");
+                return;
+            }
+            remember.run();
+            if(service.coverDouyinKey(pkg,window,KeyEvent.KEYCODE_DPAD_UP+action-1)){
+                outcomes.key(Outcomes.Key.NAVIGATION);
+            }else{
+                outcomes.key(Outcomes.Key.FAILED);
+                ui.feedback("此页面请使用触控区");
+            }
         });
     }
     void cancelHongguo(){
+        douyinGeneration++;
         if(recovery!=null){recovery=null;target.cancel();}
         Object previous=hongguoSession;
         hongguoSession=null;
@@ -871,7 +1011,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         CoverHost h=current.get();
         return session!=null && h!=null && h.hongguoSession==session
                 && h.ui!=null && h.ui.remoteVisible() && !h.ui.launchPending()
-                && HongguoPhoneFocus.PACKAGE.equals(h.launchedPackage) && h.matches(Display.DEFAULT_DISPLAY);
+                && HongguoPhoneFocus.PACKAGE.equals(h.launchedPackage) && h.matches(SamsungCoverInput.SOURCE);
     }
     private void navigateHongguo(int action){
         if(ui==null || !ui.remoteVisible() || ui.launchPending())return;
@@ -885,7 +1025,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
         long until=SystemClock.elapsedRealtime()+1800;
         // Run the same fold, HDMI, unlock and foreground guards as for a raw
         // key, but only probe. Never inject a second key after a UI action.
-        target.probe(id,Display.DEFAULT_DISPLAY,HongguoPhoneFocus.PACKAGE,(ok,remember)->{
+        target.probe(id,SamsungCoverInput.SOURCE,HongguoPhoneFocus.PACKAGE,(ok,remember)->{
             if(output!=id || !navigatingHongguo(session))return;
             if(!ok || SystemClock.elapsedRealtime()>=until || PhoneRemoteAccessibility.connected!=service
                     || service.coverHongguoWindow()!=window){
@@ -893,8 +1033,10 @@ final class CoverHost implements DisplayManager.DisplayListener {
                 return;
             }
             remember.run();
-            if(!service.coverHongguoKey(session,window,KeyEvent.KEYCODE_DPAD_UP+action-1))
+            if(!service.coverHongguoKey(session,window,KeyEvent.KEYCODE_DPAD_UP+action-1)){
+                outcomes.key(Outcomes.Key.FAILED);
                 ui.feedback("红果当前页面未响应，请重试");
+            }else outcomes.key(Outcomes.Key.NAVIGATION);
         });
     }
     void volume(int step){
@@ -915,12 +1057,13 @@ final class CoverHost implements DisplayManager.DisplayListener {
                 TextView item=label("app"+count);
                 item.setText(info.loadLabel(pm));
                 item.setOnClickListener(v->{
-                    if(!valid() || television(owner)!=null || !new HomeStore(owner).pins().contains(pin))return;
+                    if(!valid() || !DisplayRoute.read(owner).noOtherOutput(panelId)
+                            || !new HomeStore(owner).pins().contains(pin))return;
                     try{
                         Intent i=Intent.makeMainActivity(n);
-                        if(!owner.getSystemService(ActivityManager.class).isActivityStartAllowedOnDisplay(owner,CoverExtension.COVER,i))
+                        if(!owner.getSystemService(ActivityManager.class).isActivityStartAllowedOnDisplay(owner,panelId,i))
                             throw new SecurityException();
-                        owner.startActivity(i,ActivityOptions.makeBasic().setLaunchDisplayId(CoverExtension.COVER).toBundle());
+                        owner.startActivity(i,ActivityOptions.makeBasic().setLaunchDisplayId(panelId).toBundle());
                     }catch(RuntimeException denied){CoverExtension.toast(owner,"该应用无法在副屏打开");}
                 });
                 item.setVisibility(View.VISIBLE);
@@ -932,7 +1075,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
     }
     private void changed(){
         if(stopped)return;
-        if(output>1){
+        if(output>=0){
             Display tv=television(owner);
             if(tv==null || tv.getDisplayId()!=output)invalidateOutput();
             else if(outputWire.changed(tv)){
@@ -949,7 +1092,7 @@ final class CoverHost implements DisplayManager.DisplayListener {
             outputWire.clear();
             invalidateOutput();
         }
-        if(id==CoverExtension.COVER)stop();else changed();
+        if(id==panelId)stop();else changed();
     }
     // A numeric ID can be reused before the delayed refresh. Drop old probes,
     // queued Back, fullscreen, rotation and setup as soon as the loss is visible.

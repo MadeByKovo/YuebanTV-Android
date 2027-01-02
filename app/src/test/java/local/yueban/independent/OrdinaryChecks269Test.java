@@ -276,11 +276,15 @@ public class OrdinaryChecks269Test {
         assertEquals(Boolean.FALSE, read().wired);
     }
 
-    @Test public void extensionRequiresTheRightDeviceAndTrustedComponent() {
+    @Test @Config(shadows=PanelInventory298.class)
+    public void extensionRequiresTheRightDeviceAndTrustedComponent() {
         ShadowBuild.setModel("SM-S918B");
         assertFalse(read().coverSupported);
         ShadowBuild.setModel("SM-F731B");
         CoverExtension.prefs(app).edit().putBoolean("enabled", true).commit();
+        assertFalse(read().coverSupported);
+        int panel=ShadowDisplayManager.addDisplay("w712dp-h660dp-land-mdpi",1);
+        ShadowBuild.setModel("unlisted");
         OrdinaryChecks c = read();
         assertTrue(c.coverSupported);
         assertEquals(Boolean.TRUE, c.coverEnabled);
@@ -289,5 +293,7 @@ public class OrdinaryChecks269Test {
         peer.packageName = CoverExtension.PKG;
         Shadows.shadowOf(app.getPackageManager()).installPackage(peer);
         assertNull(read().coverInstalled);
+        ShadowDisplayManager.removeDisplay(panel);
+        assertFalse(read().coverSupported);
     }
 }

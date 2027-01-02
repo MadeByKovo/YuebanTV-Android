@@ -22,7 +22,7 @@ import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 /** Exercise production display callbacks and check() on a paused main looper.
  * Pause the IO queue at the boundary before any actual transport. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={33,35},application=RemoteInput.class,shadows=CoverBackTest.Peer.class)
+@Config(sdk={33,35},application=RemoteInput.class,shadows={PanelInventory298.class,CoverBackTest.Peer.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class SessionLink284Test {
     private RemoteInput app;
@@ -328,7 +328,13 @@ public class SessionLink284Test {
     @Test public void inactiveSystemDoesNotGrantQueuedPlayerKeys(){
         plug();ms(300);state(1,true);
         setField(session,"current",tv);
+        assertFalse(CoverSession.controlsOutput(tv));
+        setField(session,"panel",Robolectric.buildActivity(CoverRemoteActivity.class).get());
+        long lease=CoverSession.outputLease(tv);
         assertTrue(CoverSession.controlsOutput(tv));
+        assertTrue(CoverSession.controlsOutput(tv,lease));
+        setField(session,"serial",lease+1);
+        assertFalse(CoverSession.controlsOutput(tv,lease));
         shadowOf(app.getSystemService(PowerManager.class)).setIsInteractive(false);
         assertFalse(CoverSession.controlsOutput(tv));
     }

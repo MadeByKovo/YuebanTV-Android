@@ -37,10 +37,23 @@ import java.util.function.Predicate;
 final class GameCenterUi {
     final Activity host;
     final AmbientControlGlass.Skin skin;
+    private final int coverTouch;
+    private final boolean minimal;
 
     GameCenterUi(Activity host) {
         this.host = host;
+        boolean child=host instanceof GameRecordsActivity || host instanceof GameMetadataEditorActivity;
+        boolean local=host instanceof HomeActivity ? Flip5Cards.active((HomeActivity)host)
+                : child && Flip5Cards.localCards(host);
+        minimal = host instanceof HomeActivity && ((HomeActivity)host).localMinimalShown();
+        coverTouch = minimal ? MinimalGames.target((HomeActivity)host) : local ? Flip5Cards.screenPx(host,100) : 0;
         AmbientControlGlass.Skin inherited = AmbientControlGlass.from(host);
+        if(local){
+            MaterialHome home=host.getWindow().getDecorView().findViewWithTag("material:container");
+            MaterialStyle palette=home!=null?home.style:MaterialStyle.inherited(host);
+            if(palette!=null && (inherited==null || inherited.desktop!=palette))
+                inherited=new AmbientControlGlass.Skin(palette);
+        }
         int selected = AmbientStyle.selection(host);
         AmbientTokens.Palette palette = selected > 0 ? AmbientTokens.Palette.values()[selected - 1] : null;
         skin = inherited != null ? inherited : new AmbientControlGlass.Skin(host, palette,
@@ -51,7 +64,19 @@ final class GameCenterUi {
         return AmbientControlGlass.child(host, intent);
     }
 
-    int dp(float value) { return Math.round(value * host.getResources().getDisplayMetrics().density); }
+    int dp(float value) {
+        // The main window may use a TV density override even when the game
+        // dialog itself is attached to the local cover.
+        return Math.round(value*(coverTouch>0 ? coverTouch*.016f : host.getResources().getDisplayMetrics().density));
+    }
+
+    private void type(TextView view,int size) {
+        if(coverTouch==0){view.setTextSize(size);return;}
+        float scale=Math.max(1f,host.getResources().getConfiguration().fontScale);
+        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                Math.max(coverTouch*.25f,size*coverTouch*.018f)*scale);
+        view.setIncludeFontPadding(false);
+    }
 
     LinearLayout column() {
         LinearLayout result = new LinearLayout(host);
@@ -62,7 +87,7 @@ final class GameCenterUi {
     TextView label(String text, int size, boolean muted) {
         TextView result = new TextView(host);
         result.setText(text);
-        result.setTextSize(size);
+        type(result,size);
         result.setTextColor(muted ? skin.muted : skin.ink);
         return result;
     }
@@ -81,7 +106,8 @@ final class GameCenterUi {
     TextView action(String text, Runnable run) {
         TextView row = label(text, 15, false);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinHeight(dp(44));
+        row.setMinHeight(Math.max(dp(44),coverTouch));
+        if(coverTouch>0)row.setMinWidth(coverTouch);
         row.setPadding(dp(12), dp(8), dp(12), dp(8));
         row.setFocusable(true);
         control(row);
@@ -91,9 +117,16 @@ final class GameCenterUi {
 
     EditText input(String hint, boolean multiline) {
         EditText input = new EditText(host);
-        input.setTextSize(16);
-        input.setMinHeight(dp(44));
+        type(input,16);
+        input.setMinHeight(Math.max(dp(44),coverTouch));
         input.setSingleLine(!multiline);
+        if(coverTouch>0){
+            // setSingleLine resets TextView's pixel minimum to one line.
+            // Keep a separate view minimum for subsequent setInputType/setMinLines calls.
+            input.setMinHeight(coverTouch);
+            input.setMinimumHeight(coverTouch);
+            if(!multiline)input.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        }
         if (multiline) {
             input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -108,7 +141,7 @@ final class GameCenterUi {
 
     void addRow(LinearLayout parent, View child) {
         LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, -2);
-        position.topMargin = dp(6);
+        position.topMargin = coverTouch>0 && parent.getChildCount()==0 ? 0 : dp(6);
         parent.addView(child, position);
     }
 
@@ -145,6 +178,14 @@ final class GameCenterUi {
         LinearLayout page = column();
         page.setBackground(skin.panel(0, AmbientControlGlass.Layer.CONTROL));
         page.setPadding(dp(18), dp(12), dp(18), dp(12));
+        if(coverTouch>0){
+            page.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Rect bounds=host.getWindowManager().getCurrentWindowMetrics().getBounds();
+                android.graphics.Rect safe=CoverPanelLayout.insets(host,insets,bounds.width(),bounds.height());
+                v.setPadding(dp(9)+safe.left,dp(5)+safe.top,dp(9)+safe.right,dp(5)+safe.bottom);
+                return insets;
+            });
+        }
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(heading(title, 22), new LinearLayout.LayoutParams(0, -2, 1));
@@ -173,10 +214,24 @@ final class GameCenterUi {
             heading.setMaxLines(2);
             head.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
             back = action("返回", this::dismiss);
-            head.addView(back, new LinearLayout.LayoutParams(-2, -2));
+            if(coverTouch>0){
+                shell.setTag("game:panel");
+                shell.setPadding(dp(9),dp(5),dp(9),dp(6));
+                heading.setTag("game:panel:title");
+                heading.setEllipsize(TextUtils.TruncateAt.END);
+                heading.setPadding(0,0,dp(8),0);
+                back.setTag("game:panel:back");
+                back.setGravity(Gravity.CENTER);
+                back.setMinWidth(coverTouch+dp(14));
+            }
+            if(minimal){
+                back.setText("‹ 返回");
+                heading.setPadding(dp(8),0,0,0);
+                head.addView(back,0,new LinearLayout.LayoutParams(-2,-2));
+            }else head.addView(back, new LinearLayout.LayoutParams(-2, -2));
             shell.addView(head, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, wide ? 0 : -2, 1);
-            position.topMargin = dp(8);
+            position.topMargin = dp(coverTouch>0?6:8);
             shell.addView(body, position);
             setContentView(shell);
             setCanceledOnTouchOutside(true);
@@ -186,6 +241,10 @@ final class GameCenterUi {
             ScrollView scroll = new ScrollView(host);
             scroll.setFocusable(false);
             scroll.setClipToPadding(false);
+            if(coverTouch>0){
+                scroll.setTag("game:panel:scroll");
+                scroll.setScrollbarFadingEnabled(false);
+            }
             LinearLayout list = column();
             scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
             body.addView(scroll, new LinearLayout.LayoutParams(-1, wide ? 0 : -2, 1));
@@ -198,6 +257,11 @@ final class GameCenterUi {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
             GlassMenu.styleControlWindow(host, window, skin);
+            if(coverTouch>0 && keyboard==null){
+                CoverPanelLayout.bind(host,window,wide);
+                super.show();
+                return;
+            }
             super.show();
             ResponsiveLayout layout = ResponsiveLayout.from(host);
             int width = Math.min(layout.availableWidthPx - dp(20), dp(wide ? 850 : 490));
@@ -270,6 +334,11 @@ final class GameCenterUi {
         label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         position.setMargins(dp(16), 0, dp(16), dp(20));
+        if(coverTouch>0){
+            android.graphics.Rect bounds=host.getWindowManager().getCurrentWindowMetrics().getBounds();
+            android.graphics.Rect safe=CoverPanelLayout.insets(host,root.getRootWindowInsets(),bounds.width(),bounds.height());
+            position.setMargins(dp(10)+safe.left,safe.top,dp(10)+safe.right,dp(10)+safe.bottom);
+        }
         root.addView(label, position);
         label.postDelayed(() -> root.removeView(label), 3600);
     }
@@ -327,7 +396,7 @@ final class GameCenterUi {
     }
 
     void styleGrid(GridView grid) {
-        grid.setNumColumns(Math.min(5, Math.max(2, ResponsiveLayout.from(host).appColumns())));
+        grid.setNumColumns(coverTouch>0?2:Math.min(5, Math.max(2, ResponsiveLayout.from(host).appColumns())));
         grid.setHorizontalSpacing(dp(8));
         grid.setVerticalSpacing(dp(8));
         grid.setDefaultFocusHighlightEnabled(false);
@@ -356,6 +425,10 @@ final class GameCenterUi {
             row.setBackground(skin.states(dp(12)));
             row.setPadding(dp(16),dp(12),dp(16),dp(12));
             row.setMaxLines(2);row.setEllipsize(TextUtils.TruncateAt.END);
+            if(coverTouch>0){
+                row.setMinHeight(coverTouch);
+                row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            }
             if(panel.keyboard!=null)panel.keyboard.resultStyle(row);
             row.setText(facts(entry.title,entry.detail));
             return row;
@@ -429,6 +502,13 @@ final class GameCenterUi {
             query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
             controls.addView(query, new LinearLayout.LayoutParams(0, -2, 1));
             submit = action("搜索", this::focusResult);
+            if(coverTouch>0){
+                query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+                submit.setTag("game:collection:submit");
+                submit.setGravity(Gravity.CENTER);
+                submit.setMinWidth(coverTouch+dp(14));
+                controls.setPadding(0,0,0,dp(6));
+            }
             LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(-2, -2);
             button.setMarginStart(dp(8));
             controls.addView(submit, button);

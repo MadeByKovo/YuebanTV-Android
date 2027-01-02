@@ -63,6 +63,7 @@ public class SupportActivity extends PosterSettingsActivity {
     private JSONObject config;
     private ResponsiveLayout layout;
     private LinearLayout page;
+    private CoverChildPanel cover;
     private String selected, pendingSave;
     private Entry showing;
     private Dialog activeDialog;
@@ -82,8 +83,9 @@ public class SupportActivity extends PosterSettingsActivity {
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         if (television && AppleTvStyle.enabled(this) && MonitorLayout.enabled(this)) MonitorLayout.fitWindow(this);
         layout = ResponsiveLayout.from(this);
-        landscape = layout.width > layout.height;
-        compact = layout.height < 420 || layout.width < 355;
+        if(!television && CoverChildPanel.eligible(this))cover=new CoverChildPanel(this,false);
+        landscape = cover==null && layout.width > layout.height;
+        compact = cover!=null || layout.height < 420 || layout.width < 355;
         motion = !new HomeStore(this).reduceMotion() && ValueAnimator.areAnimatorsEnabled();
         renderPage();
         String focus = state == null ? null : state.getString("focus");
@@ -100,7 +102,7 @@ public class SupportActivity extends PosterSettingsActivity {
     }
 
     private void renderPage() {
-        page = stack();
+        page = cover==null?stack():cover;
         if (skin == null) page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xff21364a, 0xff152436, 0xff0e1927}));
         else SettingsUi.background(page, 0, AmbientControlGlass.Layer.SETTINGS);
@@ -109,12 +111,18 @@ public class SupportActivity extends PosterSettingsActivity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = control("‹", "返回", this::finish);
-        back.setTextSize(24);
-        header.addView(back, new LinearLayout.LayoutParams(dp(44),dp(40)));
         TextView heading = label("支持悦伴",compact ? 16 : 19,TEXT,true);
-        heading.setPadding(dp(12),0,0,0);
-        header.addView(heading);
-        page.addView(header);
+        if(cover==null){
+            back.setTextSize(24);
+            header.addView(back, new LinearLayout.LayoutParams(dp(44),dp(40)));
+            heading.setPadding(dp(12),0,0,0);
+            header.addView(heading);
+            page.addView(header);
+        }else{
+            page.setTag("cover:support");
+            back.setText("返回");
+            back.setTag("cover:support-back");
+        }
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFocusable(false);
@@ -127,7 +135,11 @@ public class SupportActivity extends PosterSettingsActivity {
         content.setClipToPadding(false);
         content.setClipChildren(false);
         scroll.addView(content);
-        page.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+        if(cover==null)page.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
+        else {
+            content.setPadding(0,0,0,0);
+            cover.mount(heading,back,scroll);
+        }
         LinearLayout brand = stack();
         brand.setGravity(Gravity.CENTER);
         content.addView(brand,landscape ? new LinearLayout.LayoutParams(0,WRAP,45)
@@ -146,8 +158,13 @@ public class SupportActivity extends PosterSettingsActivity {
         LinearLayout list = stack();
         list.setClipChildren(false); list.setClipToPadding(false);
         list.setPadding(dp(4),dp(4),dp(4),dp(4));
-        content.addView(list,landscape ? new LinearLayout.LayoutParams(0,WRAP,55)
+        if(cover==null)content.addView(list,landscape ? new LinearLayout.LayoutParams(0,WRAP,55)
                 : new LinearLayout.LayoutParams(MATCH,WRAP));
+        else{
+            // Actions first. Brand and version remain readable below the list.
+            content.addView(list,0,new LinearLayout.LayoutParams(MATCH,WRAP));
+            list.setPadding(0,0,0,0);
+        }
         for (Entry entry : Entry.values()) {
             boolean ordinaryChannel = BuildConfig.USER_MANAGED_THIRD_PARTY_APPS
                     && (entry == Entry.PROJECT || entry == Entry.SHARE || entry == Entry.FEEDBACK);
@@ -161,7 +178,7 @@ public class SupportActivity extends PosterSettingsActivity {
         }
         TextView thanks=label("悦伴因热爱而生，感谢有你。",12,FAINT,false);
         thanks.setGravity(Gravity.CENTER);
-        page.addView(thanks,spaced(MATCH,WRAP,3));
+        (cover==null?page:content).addView(thanks,spaced(MATCH,WRAP,3));
         setContentView(page);
     }
 
@@ -184,9 +201,10 @@ public class SupportActivity extends PosterSettingsActivity {
         row.setBackground(states());
         int pad = compact ? 8 : 13;
         row.setPadding(dp(pad),dp(compact ? 5 : 9),dp(pad),dp(compact ? 5 : 9));
-        row.setMinimumHeight(dp(compact ? 49 : landscape ? 72 : 64));
+        row.setMinimumHeight(cover==null?dp(compact ? 49 : landscape ? 72 : 64):cover.px(Flip5Cards.TOUCH));
         row.setOnClickListener(v -> showDialog(entry));
-        row.setOnFocusChangeListener((v,focused) -> {
+        if(cover!=null)row.setTag("cover:support-"+entry.key);
+        else row.setOnFocusChangeListener((v,focused) -> {
             float scale = focused ? 1.014f : 1f;
             v.animate().scaleX(scale).scaleY(scale).setDuration(motion ? 120 : 0).start();
         });
@@ -231,6 +249,7 @@ public class SupportActivity extends PosterSettingsActivity {
     private TextView label(String value,int size,int color,boolean bold) {
         TextView text=new TextView(this);
         text.setText(value); text.setTextSize(size); text.setTextColor(skin == null ? color : color == TEXT ? skin.ink : skin.muted);
+        if(cover!=null)cover.type(text,Math.max(26,size*2));
         if (bold) text.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         return text;
     }
@@ -241,6 +260,7 @@ public class SupportActivity extends PosterSettingsActivity {
         button.setGravity(Gravity.CENTER); button.setBackground(states());
         button.setFocusable(true); button.setDefaultFocusHighlightEnabled(false);
         button.setPadding(dp(10),dp(4),dp(10),dp(4));
+        if(cover!=null)cover.action(button);
         button.setOnClickListener(v -> click.run());
         return button;
     }
@@ -277,10 +297,16 @@ public class SupportActivity extends PosterSettingsActivity {
         LinearLayout sheet=stack();
         sheet.setGravity(Gravity.CENTER);
         sheet.setPadding(dp(pad),dp(compact ? 7 : 12),dp(pad),dp(pad));
-        viewport.addView(sheet);
+        CoverChildPanel detail=cover==null?null:new CoverChildPanel(this,true);
+        if(detail==null)viewport.addView(sheet);
         TextView close=control("×","关闭弹窗",dialog::dismiss);
-        close.setTextSize(20);
-        boolean tv=TvSettingsPopup.enabled(this);
+        if(detail==null)close.setTextSize(20);
+        else {
+            close.setText("关闭");
+            close.setTag("cover:support-close");
+            detail.setTag("cover:support-dialog");
+        }
+        boolean tv=detail==null && TvSettingsPopup.enabled(this);
         if(tv){
             close.setIncludeFontPadding(false);
             close.setPadding(0,0,0,0);
@@ -290,7 +316,7 @@ public class SupportActivity extends PosterSettingsActivity {
         LinearLayout.LayoutParams closeParams=tv?new LinearLayout.LayoutParams(dp(48),dp(48)):
                 new LinearLayout.LayoutParams(dp(40),dp(36));
         closeParams.gravity=Gravity.END;
-        sheet.addView(close,closeParams);
+        if(detail==null)sheet.addView(close,closeParams);
         LinearLayout columns=new LinearLayout(this);
         columns.setOrientation(split ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         columns.setGravity(Gravity.CENTER);
@@ -299,12 +325,15 @@ public class SupportActivity extends PosterSettingsActivity {
         copy.setGravity(split ? Gravity.START|Gravity.CENTER_VERTICAL : Gravity.CENTER);
         scan.setGravity(Gravity.CENTER);
         if (split) copy.setPadding(dp(4),0,dp(14),0);
-        columns.addView(copy, split ? new LinearLayout.LayoutParams(0,WRAP,51) : new LinearLayout.LayoutParams(MATCH,WRAP));
-        columns.addView(scan, split ? new LinearLayout.LayoutParams(0,WRAP,49) : new LinearLayout.LayoutParams(MATCH,WRAP));
+        if(detail==null){
+            columns.addView(copy, split ? new LinearLayout.LayoutParams(0,WRAP,51) : new LinearLayout.LayoutParams(MATCH,WRAP));
+            columns.addView(scan, split ? new LinearLayout.LayoutParams(0,WRAP,49) : new LinearLayout.LayoutParams(MATCH,WRAP));
+        }
         ImageView mark=icon(entry.icon,compact ? 32 : 46);
         if(tv)mark.setColorFilter(TvSettingsScene.WHITE);
         copy.addView(mark);
-        copy.addView(label(entry.title,compact ? 20 : 26,TEXT,true),spaced(WRAP,WRAP,compact ? 4 : 10));
+        TextView title=label(entry.title,compact ? 20 : 26,TEXT,true);
+        if(detail==null)copy.addView(title,spaced(WRAP,WRAP,compact ? 4 : 10));
         copy.addView(label(entry.detail,compact ? 13 : 16,entry==Entry.WECHAT ? GOLD : MUTED,false),spaced(WRAP,WRAP,4));
         if (entry==Entry.WECHAT) {
             copy.addView(label("每一份心意，都是继续开发的动力。",compact ? 12 : 14,MUTED,false),spaced(WRAP,WRAP,6));
@@ -313,7 +342,7 @@ public class SupportActivity extends PosterSettingsActivity {
         if (destination != null && (entry==Entry.PROJECT || entry==Entry.SPONSOR)) {
             String name=entry==Entry.PROJECT ? "打开项目主页" : "打开赞助页面";
             copy.addView(control(name,name,() -> open(new Intent(Intent.ACTION_VIEW,destination))),
-                    spaced(WRAP,dp(38),compact ? 5 : 12));
+                    spaced(WRAP,detail==null?dp(38):WRAP,compact ? 5 : 12));
         }
 
         ImageView code=new ImageView(this);
@@ -325,7 +354,8 @@ public class SupportActivity extends PosterSettingsActivity {
         code.setImageBitmap(bitmap);
         if (code.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)
             ((android.graphics.drawable.BitmapDrawable)code.getDrawable()).setFilterBitmap(false);
-        if (bitmap != null) scan.addView(code,spaced(dp(side),dp(side),split ? 3 : 8));
+        if(detail!=null)scan.addView(code,new LinearLayout.LayoutParams(WRAP,WRAP));
+        else if(bitmap!=null)scan.addView(code,spaced(dp(side),dp(side),split ? 3 : 8));
         String prompt=entry==Entry.SHARE ? "扫码获取悦伴安装包" : entry==Entry.FEEDBACK ? "扫码提交反馈建议"
                 : entry==Entry.PROJECT ? "扫码查看项目主页" : entry==Entry.WECHAT ? "微信扫一扫" : "请扫码";
         if (bitmap == null) prompt = "悦伴渠道地址待确认";
@@ -339,9 +369,14 @@ public class SupportActivity extends PosterSettingsActivity {
                 breathing.setDuration(2600); breathing.setRepeatCount(ValueAnimator.INFINITE);
             }
         }
-        if (payment && allowSave) scan.addView(control("保存赞赏码","保存赞赏码",this::chooseDestination),spaced(WRAP,dp(38),6));
+        if (payment && allowSave) scan.addView(control("保存赞赏码","保存赞赏码",this::chooseDestination),spaced(WRAP,detail==null?dp(38):WRAP,6));
 
-        dialog.setContentView(viewport);
+        if(detail==null)dialog.setContentView(viewport);
+        else{
+            viewport.addView(detail.scanBody(code,scan,copy));
+            detail.mount(title,close,viewport);
+            dialog.setContentView(detail);
+        }
         Window window=dialog.getWindow();
         if (skin == null) {
             GlassMenu.styleWindow(this,window,true);
@@ -366,12 +401,15 @@ public class SupportActivity extends PosterSettingsActivity {
             if (Build.VERSION.SDK_INT>=31) page.setRenderEffect(null);
             if (!isFinishing() && !isDestroyed()) rows.get(entry.key).requestFocusFromTouch();
         });
+        if(detail!=null)CoverPanelLayout.bind(this,window,true);
         dialog.show();
         if (!tv && skin == null && Build.VERSION.SDK_INT>=31)
             page.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(8),dp(8),android.graphics.Shader.TileMode.CLAMP));
-        sheet.measure(View.MeasureSpec.makeMeasureSpec(dp(width),View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-        window.setLayout(dp(width),Math.min(dp(limit),sheet.getMeasuredHeight()));
+        if(detail==null){
+            sheet.measure(View.MeasureSpec.makeMeasureSpec(dp(width),View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+            window.setLayout(dp(width),Math.min(dp(limit),sheet.getMeasuredHeight()));
+        }
         close.requestFocusFromTouch();
         if (breathing!=null && resumed) breathing.start();
     }
@@ -559,6 +597,6 @@ public class SupportActivity extends PosterSettingsActivity {
     }
 
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
-    private int dp(int value) { return SettingsUi.dp(this, value); }
+    private int dp(int value) { return cover==null?SettingsUi.dp(this,value):cover.px(value*2); }
 
 }

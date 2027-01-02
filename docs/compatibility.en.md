@@ -1,5 +1,12 @@
 # Device compatibility
 
+## Build 315
+
+- The launcher runs on Android 8.0 or later. A wired TV connection requires USB-C video output on the phone, a compatible HDMI adapter and a cable.
+- Wireless debugging and display features that rely on pairing require Android 11 or later and a device that allows wireless debugging. Some phones can only mirror the screen.
+- Typing into another app requires Android 13 or later. Automatic audio output switching requires Android 14 or later, system permission and device support.
+- To control playback while folded, install and enable the optional cover extension on a supported Galaxy Z Flip5. HDMI with the phone open and mirroring while folded were checked on SM-F731B and SM-F731N. Display behavior on other models may vary.
+
 ## Build 286
 
 Android 8.0 (API 26) or later is required. To use the Galaxy Z Flip5 cover remote, install and enable cover extension 1.1. Connect HDMI before folding the phone and unlocking the cover screen. After a brief disconnect, Yueban needs to recognize the original display and task to resume automatically. If you unplug and reconnect several times, the phone's aspect ratio and text size may take a few seconds to settle. Some apps lock the screen to portrait.

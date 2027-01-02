@@ -34,17 +34,20 @@ public class WiredHomeRotationTest {
     @Test public void flipUnplugCanRestoreTheCanvasWithoutAnEnabledExtension() {
         Context app=RuntimeEnvironment.getApplication();
         assertFalse(CoverExtension.enabled(app));
-        assertTrue(MirrorSettings.trackCanvas("SM-F731N", true));
-        assertTrue(MirrorSettings.trackCanvas("SM-F731B", true));
         String receipt=WirelessAdbClient.canvasRecord("null","1080x2640","reset","1080x1920");
         assertEquals("reset",WirelessAdbClient.unplugTarget(receipt,
                 "Physical size: 1080x2640\nOverride size: 1080x1920"));
     }
 
     @Test public void canvasTrackingLeavesOrdinaryPhonesAndWirelessOutputsAlone() {
-        assertFalse(MirrorSettings.trackCanvas("SM-S918B", true));
-        assertFalse(MirrorSettings.trackCanvas("SM-F731N", false));
-        assertFalse(MirrorSettings.trackCanvas(null, true));
+        Context app=RuntimeEnvironment.getApplication();
+        int wifi=org.robolectric.shadows.ShadowDisplayManager.addDisplay("w720dp-h480dp-land-mdpi",3);
+        Display screen=app.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(wifi);
+        org.robolectric.Shadows.shadowOf(screen).setState(Display.STATE_ON);
+        org.robolectric.Shadows.shadowOf(screen).setFlags(Display.FLAG_PRESENTATION);
+        assertTrue(DisplayRoute.read(app).canResize(wifi));
+        assertFalse(SamsungCoverHardware.canTrack(DisplayRoute.read(app),wifi));
+        assertFalse(SamsungCoverHardware.pending(app));
     }
 
     @Test @Config(qualifiers="w360dp-h640dp-port-mdpi") @LooperMode(LooperMode.Mode.PAUSED)

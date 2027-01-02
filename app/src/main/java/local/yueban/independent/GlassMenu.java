@@ -64,6 +64,10 @@ final class GlassMenu {
     }
 
     static void fitDialog(Activity activity, Window window, boolean compact) {
+        if(CoverPanelLayout.owner(activity)!=null){
+            CoverPanelLayout.bind(activity,window,false);
+            return;
+        }
         android.view.View host = activity.getWindow().getDecorView();
         android.view.View decor = window.getDecorView();
         int systemUi = host.getSystemUiVisibility();
@@ -101,6 +105,10 @@ final class GlassMenu {
 
     // An update result can change the content height without resizing the host.
     static void refitDialogHeight(Activity activity, Window window) {
+        if(CoverPanelLayout.owner(activity)!=null){
+            CoverPanelLayout.fit(activity,window,false);
+            return;
+        }
         int width=window.getAttributes().width;
         if(width<=0)return;
         int limit=Math.max(1,ResponsiveLayout.from(activity).availableHeightPx-dp(activity,16));

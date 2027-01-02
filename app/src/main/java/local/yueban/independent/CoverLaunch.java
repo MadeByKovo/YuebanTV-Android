@@ -11,14 +11,20 @@ final class CoverLaunch {
     private static final long POLL_MS = 250;
 
     enum Source { HOME, MIRROR, UNAVAILABLE }
+    enum Blocked {
+        TARGET("无可用目标屏"), CONTROL("无线控制条件不足"),
+        UNSUPPORTED("不支持电视遥控"), DENIED("应用或显示权限检查异常");
+        final String reason;
+        Blocked(String reason) { this.reason = reason; }
+    }
 
-    static int target(int attached, int connected, Source source, boolean independent) {
-        if (attached != connected || source == Source.UNAVAILABLE) return Display.INVALID_DISPLAY;
-        // The mirror sink can be logically OFF. The actual task belongs on display 0.
+    static int target(int panel, int attached, int connected, Source source, boolean independent) {
+        if (panel < 0 || attached != connected || source == Source.UNAVAILABLE
+                || connected == panel || connected == Display.DEFAULT_DISPLAY) return Display.INVALID_DISPLAY;
         if (source == Source.MIRROR)
-            return connected > CoverExtension.COVER ? Display.DEFAULT_DISPLAY : Display.INVALID_DISPLAY;
-        if (connected == Display.INVALID_DISPLAY) return CoverExtension.COVER;
-        return connected > CoverExtension.COVER && independent ? connected : Display.INVALID_DISPLAY;
+            return SamsungCoverInput.source(panel, connected);
+        if (connected == Display.INVALID_DISPLAY) return panel;
+        return connected >= 0 && independent ? connected : Display.INVALID_DISPLAY;
     }
 
     interface Probe {
@@ -29,12 +35,18 @@ final class CoverLaunch {
     private final AppLaunchGate gate = new AppLaunchGate();
     private Request pending;
     private Object confirmed;
+    private Blocked lastBlocked;
 
     CoverLaunch(Handler main) { this.main = main; }
 
     boolean busy() { return pending != null; }
     Object pendingLaunch() { return busy() && pending.tv() ? pending.token : null; }
     Object confirmedLaunch() { return confirmed; }
+
+    void blocked(Blocked reason) {
+        if (reason != lastBlocked) CoverDiagnostics.info("副屏启动 " + reason.reason);
+        lastBlocked = reason;
+    }
 
     boolean queueBack(Runnable back) {
         if (pendingLaunch() == null) return false;
@@ -44,23 +56,29 @@ final class CoverLaunch {
 
     void cancel() {
         confirmed = null;
-        if (busy()) pending.finish(true);
+        if (busy()) {
+            Request request = pending;
+            request.finish(true);
+            if (request.tv()) CoverDiagnostics.info("副屏启动 停止等待前台，内容屏=" + request.display);
+        }
     }
 
-    void start(int display, String packageName, BooleanSupplier current, BooleanSupplier submit,
+    void start(int display, boolean local, String packageName, BooleanSupplier current, BooleanSupplier submit,
                Probe probe, Runnable success, Runnable failure, Runnable rejected) {
         if (display < 0 || !gate.enter(busy(), SystemClock.elapsedRealtime())) return;
         confirmed = null;
-        Request request = new Request(display, packageName, current, probe, success, failure);
+        Request request = new Request(display, local, packageName, current, probe, success, failure);
         pending = request;
         try {
             if (!current.getAsBoolean()) {
                 request.finish(false);
+                CoverDiagnostics.info("副屏启动 提交前目标已变化，内容屏=" + display);
                 failure.run();
                 return;
             }
             if (!submit.getAsBoolean() && pending == request) {
                 request.finish(false);
+                CoverDiagnostics.info("副屏启动 请求未提交，内容屏=" + display);
                 rejected.run();
                 return;
             }
@@ -69,6 +87,8 @@ final class CoverLaunch {
             throw denied;
         }
         if (pending != request) return;
+        lastBlocked = null;
+        CoverDiagnostics.info("副屏启动 请求已提交，内容屏=" + display);
         if (request.tv()) main.post(request);
         else {
             // A local app covers this same window and releases its host onStop.
@@ -82,6 +102,7 @@ final class CoverLaunch {
         final Object token = new Object();
         final long deadline = SystemClock.elapsedRealtime() + LIMIT_MS;
         final int display;
+        final boolean local;
         final String packageName;
         final BooleanSupplier current;
         final Probe probe;
@@ -90,9 +111,10 @@ final class CoverLaunch {
         boolean checking;
         int attempt;
 
-        Request(int display, String packageName, BooleanSupplier current,
+        Request(int display, boolean local, String packageName, BooleanSupplier current,
                 Probe probe, Runnable success, Runnable failure) {
             this.display = display;
+            this.local = local;
             this.packageName = packageName;
             this.current = current;
             this.probe = probe;
@@ -100,7 +122,7 @@ final class CoverLaunch {
             this.failure = failure;
         }
 
-        boolean tv() { return display != CoverExtension.COVER; }
+        boolean tv() { return !local; }
 
         void finish(boolean submitted) {
             main.removeCallbacks(this);
@@ -110,12 +132,15 @@ final class CoverLaunch {
 
         boolean valid() {
             if (pending != this) return false;
+            boolean sameTarget = false;
             try {
-                if (current.getAsBoolean() && SystemClock.elapsedRealtime() < deadline) return true;
+                sameTarget = current.getAsBoolean();
+                if (sameTarget && SystemClock.elapsedRealtime() < deadline) return true;
             } catch (RuntimeException unavailable) {
                 // The window, package or display service disappeared during the handoff.
             }
             finish(true);
+            CoverDiagnostics.info("副屏启动 " + (sameTarget ? "前台确认超时" : "目标已变化") + "，内容屏=" + display);
             failure.run();
             return false;
         }
@@ -140,6 +165,7 @@ final class CoverLaunch {
             if (!matched || !valid()) return;
             remember.run();
             finish(true);
+            CoverDiagnostics.info("副屏启动 目标前台已确认，内容屏=" + display);
             // A key held across the transition may finish on the remote tab. Let only that
             // request's key-up through, and never when a complete Back was already queued.
             if (back == null) confirmed = token;

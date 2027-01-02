@@ -68,6 +68,7 @@ final class PosterSettingsHub extends DesktopSettings {
     final Consumer<String> open;
     final Function<String,String> value;
     final boolean wide;
+    private final boolean cover;
     final float unit;
     final ArrayList<View> tabs=new ArrayList<>(), items=new ArrayList<>();
     LinearLayout left,right,list;
@@ -129,8 +130,10 @@ final class PosterSettingsHub extends DesktopSettings {
             LIGHT=FOCUS_TEXT=colors.onActive;
         }
         ResponsiveLayout w=ResponsiveLayout.from(a);
-        wide=w.twoPane();
-        unit=material!=null ? (wide ? Math.min(w.availableWidthPx/2250f,w.availableHeightPx/1360f)
+        cover=material!=null && a instanceof HomeActivity && Flip5Cards.active((HomeActivity)a);
+        // Both cover sizes use one scrollable pane, even when the OS reports TV density.
+        wide=!cover && w.twoPane();
+        unit=cover ? Flip5Cards.screenPx((HomeActivity)a,1000)/1000f : material!=null ? (wide ? Math.min(w.availableWidthPx/2250f,w.availableHeightPx/1360f)
                                       : Math.min(w.availableWidthPx/880f,w.availableHeightPx/1380f)) : wide?Math.min(w.availableWidthPx/1920f,w.availableHeightPx/1080f):Math.min(w.availableWidthPx/900f,w.availableHeightPx/1220f);
         group=Math.max(0,Math.min(7,b.getInt("hub.group",0)));
     }
@@ -143,7 +146,11 @@ final class PosterSettingsHub extends DesktopSettings {
     TextView text(String s,int size,int color){
         TextView t=new TextView(host); t.setText(s);t.setTextColor(color);
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,Math.max(px(size),host.getResources().getDisplayMetrics().scaledDensity*(size>=34?15:12)));
-        if(material!=null){
+        if(cover){
+            int n=size>=60?34:size>=40?30:26;
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                    px(n)*Math.max(1f,host.getResources().getConfiguration().fontScale));
+        }else if(material!=null){
             float scale=MaterialTv.read(host).dim(100,114)/100f;
             t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size)*scale*host.getResources().getConfiguration().fontScale);
         }
@@ -155,7 +162,7 @@ final class PosterSettingsHub extends DesktopSettings {
         col.setBackgroundColor(wide&&rail?RAIL:PAPER);
         root.addView(col,wide&&rail?new LinearLayout.LayoutParams(px(556),-1):new LinearLayout.LayoutParams(0,-1,1));
         if(material!=null){
-            int pad=px(16);
+            int pad=cover?0:px(16);
             col.setPadding(pad,pad,pad,pad);
             return col;
         }
@@ -194,16 +201,63 @@ final class PosterSettingsHub extends DesktopSettings {
             if(changed){rows.forceLayout();super.onMeasure(width,height);}
         }
     }
+    // The screen ends immediately above the camera strip. Measure at the actual
+    // viewport width before fitting whole rows, including wrapped large text.
+    private final class CoverSettingsScroll extends ScrollView {
+        CoverSettingsScroll(){super(host);}
+        @Override protected void onMeasure(int width,int height){
+            if(getChildCount()==0 || MeasureSpec.getMode(height)==MeasureSpec.UNSPECIFIED){
+                super.onMeasure(width,height);
+                return;
+            }
+            LinearLayout rows=(LinearLayout)getChildAt(0);
+            int count=rows.getChildCount();
+            // A previous height fit must not become the minimum on the next pass.
+            boolean reset=false;
+            for(int i=0;i<count;i++){
+                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)rows.getChildAt(i).getLayoutParams();
+                if(lp.height!=LinearLayout.LayoutParams.WRAP_CONTENT){
+                    lp.height=LinearLayout.LayoutParams.WRAP_CONTENT;
+                    reset=true;
+                }
+            }
+            if(reset)rows.forceLayout();
+            super.onMeasure(width,height);
+            int available=getMeasuredHeight()-getPaddingTop()-getPaddingBottom();
+            int used=0,visible=0;
+            for(int i=0;i<count;i++){
+                View row=rows.getChildAt(i);
+                if(!row.isFocusable())return;
+                int next=used+row.getMeasuredHeight();
+                if(next+i*px(5)>available)break;
+                visible++;
+                used=next;
+            }
+            if(visible<1 || visible==count)return;
+            int gap=visible==1?px(10):Math.min(px(10),(available-used)/(visible-1));
+            int extra=available-used-(visible-1)*gap;
+            for(int i=0;i<count;i++){
+                View row=rows.getChildAt(i);
+                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)row.getLayoutParams();
+                int n=i%visible;
+                lp.height=row.getMeasuredHeight()+extra*(n+1)/visible-extra*n/visible;
+                lp.bottomMargin=i==count-1?0:gap;
+            }
+            rows.forceLayout();
+            super.onMeasure(width,height);
+        }
+    }
     LinearLayout scrolling(LinearLayout col){
-        ScrollView sc=material!=null && wide && col==right?new MaterialSettingsScroll():new ScrollView(host);
+        ScrollView sc=cover?new CoverSettingsScroll():
+                material!=null && wide && col==right?new MaterialSettingsScroll():new ScrollView(host);
         sc.setFocusable(false);
         col.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout rows=box(true);rows.setGravity(Gravity.TOP);sc.addView(rows);
         return rows;
     }
     void style(View v,boolean focus,boolean selected,boolean rail){
-        GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(px(wide?24:32));
-        bg.setColor(focus?ACTIVE:selected?SELECTED:rail?0:CARD);
+        GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(px(cover?22:wide?24:32));
+        bg.setColor(focus?ACTIVE:selected?SELECTED:rail&&!cover?0:CARD);
         if(material!=null && focus)bg.setStroke(px(4),material.stroke);
         v.setBackground(bg);
         recolor(v,focus,selected);
@@ -219,8 +273,8 @@ final class PosterSettingsHub extends DesktopSettings {
     }
     void add(LinearLayout rows,View row,int height,int gap){
         row.setFocusable(true);row.setDefaultFocusHighlightEnabled(false);
-        row.setMinimumHeight(px(height));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=px(gap);rows.addView(row,lp);
+        row.setMinimumHeight(px(cover?100:height));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=px(cover?10:gap);rows.addView(row,lp);
     }
     void build(LinearLayout root){
         root.setOrientation(LinearLayout.HORIZONTAL);root.setPadding(0,0,0,0);root.setBackgroundColor(PAPER);
@@ -230,15 +284,26 @@ final class PosterSettingsHub extends DesktopSettings {
         TextView heading=text("设置",wide?56:64,INK);heading.setPadding(px(24),0,0,px(46));left.addView(heading);
         }
         LinearLayout rail=scrolling(left);
-        if(!wide){
+        if(!wide && !cover){
             TextView up=text("‹  悦伴设置",34,VALUE);up.setPadding(px(16),0,0,px(34));up.setOnClickListener(v->back());up.setFocusable(false);right.addView(up);
         }
         LinearLayout head=box(false);head.setPadding(px(8),0,0,px(50));right.addView(head);
+        if(cover){
+            // One full-width back target instead of a small separate back label.
+            head.setPadding(px(14),0,px(14),0);
+            head.setMinimumHeight(px(100));
+            head.setTag("settings:back");
+            head.setOnClickListener(v->back());
+            head.setFocusable(false);
+            TextView arrow=text("‹",40,VALUE);
+            arrow.setContentDescription("返回悦伴设置");
+            head.addView(arrow,new LinearLayout.LayoutParams(px(40),-2));
+        }
         title=text("",wide?54:64,INK);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         if(wide && material==null){displayInfo=text(value.apply("display-info"),26,MUTED);head.addView(displayInfo);}
         list=scrolling(right);
         if(wide && material==null)right.addView(text("方向键选择      确定打开      返回上一级",25,MUTED));
-        if(material!=null){
+        if(material!=null && !cover){
             head.setPadding(px(18),0,0,px(18));
             title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(42));
         }
@@ -286,14 +351,29 @@ final class PosterSettingsHub extends DesktopSettings {
         for(String spec:rows[group]){
             String[] fields=spec.split("~");String id=fields[0],status=value.apply(id);
             if(status==null)continue;
-            LinearLayout row=box(false),labels=box(true);row.setTag("setting:"+id);
-            int inset=px(material!=null && wide?9:12);
-            row.setPadding(px(36),inset,px(32),inset);
+            LinearLayout row=box(cover);row.setTag("setting:"+id);
+            // Give the explanation the full card width below name and status.
+            // Leave height unconstrained so wrapped large text stays touchable.
+            LinearLayout line=cover?box(false):row;
+            if(cover){
+                row.setPadding(px(20),px(14),px(20),px(14));
+                row.addView(line,new LinearLayout.LayoutParams(-1,-2));
+            }else{
+                int inset=px(material!=null && wide?9:12);
+                row.setPadding(px(36),inset,px(32),inset);
+            }
+            LinearLayout labels=box(true);
             labels.addView(text(fields[1],wide?34:43,INK));
-            TextView detail=text(fields[2],wide?25:32,MUTED);detail.setPadding(0,px(7),0,0);labels.addView(detail);
-            row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-            TextView badge=text(status,wide?28:33,VALUE);badges.put(id,badge);badge.setMaxWidth(px(wide?420:320));badge.setPadding(px(8),0,px(28),0);row.addView(badge);
-            row.addView(text("›",40,MUTED));style(row,false,false,false);
+            TextView detail=text(fields[2],wide?25:32,MUTED);
+            detail.setPadding(0,px(7),0,0);
+            if(cover)row.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+            else labels.addView(detail);
+            line.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            TextView badge=text(status,wide?28:33,VALUE);badges.put(id,badge);
+            badge.setMaxWidth(px(cover?230:wide?420:320));
+            badge.setPadding(px(8),0,px(cover?15:28),0);
+            line.addView(badge);
+            line.addView(text("›",40,MUTED));style(row,false,false,false);
             row.setOnFocusChangeListener((v,on)->{style(v,on,false,false);if(on&&ready)remember(id);});
             row.setOnClickListener(v->{
                 if((material!=null || id.equals("setup-wizard") || id.equals("system-check")) && !v.isFocused())

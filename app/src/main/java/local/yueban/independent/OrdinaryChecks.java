@@ -41,8 +41,7 @@ final class OrdinaryChecks {
         OrdinaryChecks out = new OrdinaryChecks();
         out.model = Build.MODEL == null ? "" : Build.MODEL;
         out.wirelessSupported = SharedHdmiPairing.supported();
-        out.coverSupported = Build.VERSION.SDK_INT >= 30 && !BuildConfig.COEXIST_TEST
-                && CoverExtension.supportedDevice(out.model);
+        out.coverSupported = SamsungCoverCapabilities.protocol(app);
         // A manual local verification can take seconds. Sample everything else afterwards.
         if (out.wirelessSupported) out.readWireless(app, probe);
         try {

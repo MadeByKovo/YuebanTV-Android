@@ -34,7 +34,7 @@ import static local.yueban.independent.TvDiagnostics.Id.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,qualifiers="zh-rCN-w540dp-h960dp-port-mdpi-notouch-dpad",
-        application=RemoteInput.class,shadows=TvPoster227Test.WindowFocusShadow.class)
+        application=RemoteInput.class,shadows={TvPoster227Test.WindowFocusShadow.class,PanelInventory298.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class SetupJourney271Test {
     private final Context app=RuntimeEnvironment.getApplication();
@@ -99,8 +99,10 @@ public class SetupJourney271Test {
         controller.windowFocusChanged(false).pause();
         assertFalse(main.hasCallbacks(changed));
     }
+    private int panel;
     @Before public void foldedModel(){
         ShadowBuild.setModel("SM-F731B");
+        panel=ShadowDisplayManager.addDisplay("w748dp-h720dp-land-mdpi",1);
         hdmi=ShadowDisplayManager.addDisplay("w1920dp-h1080dp-land-mdpi",2);
         Display output=app.getSystemService(DisplayManager.class).getDisplay(hdmi);
         shadowOf(output).setName("HDMI");
@@ -109,7 +111,10 @@ public class SetupJourney271Test {
         Settings.Global.putInt(app.getContentResolver(),"development_settings_enabled",1);
         Settings.Global.putInt(app.getContentResolver(),"adb_wifi_enabled",1);
     }
-    @After public void unplug(){ShadowDisplayManager.removeDisplay(hdmi);}
+    @After public void unplug(){
+        ShadowDisplayManager.removeDisplay(hdmi);
+        ShadowDisplayManager.removeDisplay(panel);
+    }
     private void next(){
         assertEquals(STEP,flow.screen);
         int n=flow.action(0)==null?0:1;

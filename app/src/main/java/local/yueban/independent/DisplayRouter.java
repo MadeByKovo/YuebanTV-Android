@@ -15,7 +15,10 @@ final class DisplayRouter {
     Display[] screens() { return ((DisplayManager)activity.getSystemService(Activity.DISPLAY_SERVICE)).getDisplays(); }
     boolean launchApp(ComponentName component,int display) {
         // Only a separate external output may differ from the desktop's own display.
-        if(display<=CoverExtension.COVER && display!=ScreenRoute.target(activity))return false;
+        if(display!=ScreenRoute.target(activity)){
+            DisplayRoute route=DisplayRoute.read(activity);
+            if(!route.confirmed() || route.id()!=display || route.television()==null)return false;
+        }
         return UnifiedAppLaunch.submit(activity,component,display);
     }
     void launch(Intent intent,int display) {
@@ -32,9 +35,5 @@ final class DisplayRouter {
         ActivityOptions options=ActivityOptions.makeBasic();options.setLaunchDisplayId(display);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         activity.startActivity(intent,options.toBundle());
-    }
-    void openHome(int display) {
-        Intent intent=new Intent(activity,HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        launch(intent,display);
     }
 }

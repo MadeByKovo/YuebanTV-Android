@@ -21,7 +21,6 @@ final class CoverExtension {
     static final ComponentName TARGET=new ComponentName(PKG,PANEL);
     static SharedPreferences prefs(Context c){return c.getSharedPreferences(STORE,0);}
     static boolean enabled(Context c){return prefs(c).getBoolean("enabled",false);}
-    static boolean supportedDevice(String model){return model!=null && model.startsWith("SM-F731");}
     static boolean valid(PackageInfo p) {
         if(p==null||!PKG.equals(p.packageName)||CnbRelease.code(p)<1||p.applicationInfo==null
                 ||!p.applicationInfo.enabled||p.applicationInfo.metaData==null
@@ -44,34 +43,42 @@ final class CoverExtension {
         }catch(Exception ignored){return null;}
     }
     static boolean independentOutput(Context c,Display sink){
-        return supportedDevice(Build.MODEL) && enabled(c) && DeviceCapabilities.wiredMirror(sink)
+        return sink!=null && enabled(c) && DeviceCapabilities.wiredMirror(sink)
+                && SamsungCoverCapabilities.output(c,sink.getDisplayId())
                 && CoverHost.hasLayout(installed(c));
     }
     static boolean wired(Context c){
         Display d=DeviceCapabilities.mirrorDisplay(c);
-        return d!=null&&d.getDisplayId()!=COVER&&DeviceCapabilities.wiredMirror(d);
+        return d!=null;
     }
     static Display panel(Context c){
-        if(!supportedDevice(Build.MODEL)||Build.VERSION.SDK_INT<30)return null;
-        Display d=c.getSystemService(DisplayManager.class).getDisplay(COVER);
-        if(d==null||!d.isValid()||d.getState()!=Display.STATE_ON||DeviceCapabilities.wiredMirror(d))return null;
-        String info=d.toString();
-        if(info.contains("type VIRTUAL")||info.contains("type WIFI")||info.contains("type OVERLAY"))return null;
-        return d;
+        return SamsungCoverCapabilities.panel(c);
+    }
+    // Local UI eligibility is separate from the companion's HDMI capabilities.
+    static Display localPanel(Activity owner){
+        if(Build.VERSION.SDK_INT<30)return null;
+        int id=ScreenRoute.target(owner);
+        if(id==Display.DEFAULT_DISPLAY)return null;
+        DisplayRoute route=DisplayRoute.read(owner);
+        if(!route.local(id) || !route.noOtherOutput(id))return null;
+        Display source=route.localDisplay(Display.DEFAULT_DISPLAY);
+        if(source!=null && source.getState()!=Display.STATE_OFF)return null;
+        return route.localDisplay(id);
     }
     static boolean locked(Context c){
         KeyguardManager k=c.getSystemService(KeyguardManager.class);
         return k==null||k.isKeyguardLocked()||k.isDeviceLocked();
     }
     static void toast(Context c,String s){Toast.makeText(c,s,Toast.LENGTH_LONG).show();}
-    static String launch(Activity a){
+    static String launch(Activity a){return launch(a,false);}
+    private static String launch(Activity a,boolean automatic){
         PackageInfo peer=installed(a);
         if(peer==null||!enabled(a))return "请先安装并启用悦伴副屏扩展";
-        if(!supportedDevice(Build.MODEL))return "此版本支持 Galaxy Z Flip5";
+        if(!SamsungCoverCapabilities.protocol(a))return "未确认扩展所需的两块本地屏幕";
         if(locked(a))return "请先解锁手机";
         Display cover=panel(a);
         if(cover==null)return "请先点亮折叠副屏，再打开扩展";
-        if(CoverHost.hasLayout(peer))return CoverHost.show(a,cover,peer);
+        if(CoverHost.hasLayout(peer))return CoverHost.show(a,cover,peer,automatic);
         if(ScreenRoute.target(a)==COVER)return "请在副屏扩展中检查组件更新，安装 1.1 或更高版本";
         // Manual compatibility for the original, activity-only extension.
         Intent i=new Intent().setComponent(TARGET).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -161,9 +168,9 @@ final class CoverExtension {
             Intent i=Intent.makeMainActivity(new ComponentName(a,HomeActivity.class));
             if(failedTicket>0)CoverSession.markFallback(i,failedTicket,h.until);
             new DisplayRouter(a).launchPublic(i,COVER);
-            android.util.Log.i("YuebanCover","Requested cover home after fold");
+            CoverDiagnostics.info("Requested cover home after fold");
         }catch(RuntimeException denied){
-            android.util.Log.w("YuebanCover","Cover handoff not permitted",denied);
+            CoverDiagnostics.warn("Cover handoff not permitted",denied);
         }
     }
     // A migrated Samsung task may retain the inner screen's window context.
@@ -172,8 +179,11 @@ final class CoverExtension {
         private static final String KEY="coverWindowRebound";
         static final String ORIGIN="local.yueban.android.coverFallback";
         String fallback;
+        long preserved;
         private int origin;
         private boolean rebound,recreating;
+        private boolean launcher;
+        private static long hintedConnection;
         private int failures;
         void created(int display,Bundle state){
             origin=display;
@@ -182,6 +192,31 @@ final class CoverExtension {
         void source(Intent intent,Bundle state){
             fallback=state!=null && state.containsKey(ORIGIN)?state.getString(ORIGIN)
                     :intent==null?null:intent.getStringExtra(ORIGIN);
+            // launchPublic also uses MAIN/LAUNCHER, with SINGLE_TOP. Exclude that
+            // ambiguous launch, restored tasks and remote commands from the hint.
+            launcher=state==null && fallback==null && intent!=null
+                    && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                    && !intent.hasCategory(Intent.CATEGORY_HOME) && !intent.hasExtra("remote_action")
+                    && (intent.getFlags() & (Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))==0;
+        }
+        boolean freshIcon(HomeActivity owner,Intent intent){
+            return launcher && intent!=null && !intent.hasExtra(ORIGIN)
+                    && intent.getData()==null && intent.getSelector()==null
+                    && intent.getCategories()!=null && intent.getCategories().size()==1
+                    && owner.getComponentName().equals(intent.getComponent())
+                    && (intent.getExtras()==null || intent.getExtras().isEmpty())
+                    && (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK)!=0
+                    && (intent.getFlags() & Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)!=0;
+        }
+        boolean takeLauncher(){
+            boolean pending=launcher;
+            launcher=false;
+            return pending;
+        }
+        static void hintOnce(Activity a,long connection){
+            if(connection<=hintedConnection)return;
+            hintedConnection=connection;
+            MirrorHelp.hint(a,MirrorHelp.CONNECTED);
         }
         void save(Bundle state){state.putBoolean(KEY,rebound);state.putString(ORIGIN,fallback);}
         boolean rebind(int target){
@@ -201,13 +236,21 @@ final class CoverExtension {
         void retry(){failures=0;}
         void attached(){origin=COVER;rebound=false;retry();}
     }
-    static boolean route(HomeActivity a){
-        if(!enabled(a)||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return false;
+    static boolean route(HomeActivity a){return route(a,null);}
+    static boolean route(HomeActivity a,DisplaySession.Reopen pass){
+        if(pass==null)return routeOnce(a,null);
+        if(!pass.claim())return false;
+        try{return routeOnce(a,pass);}
+        finally{pass.finishRoute();}
+    }
+    private static boolean routeOnce(HomeActivity a,DisplaySession.Reopen pass){
+        if(!enabled(a)||!SamsungCoverCapabilities.protocol(a)||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return false;
+        boolean launcher=a.coverStartup.takeLauncher();
         int target=ScreenRoute.target(a);
         // Samsung can move the task but leave new Dialog roots attached to the
         // sleeping cover. Recreate once on the active inner display, before menus.
         if(a.coverStartup.fromCover() && (target==Display.DEFAULT_DISPLAY || target==COVER)
-                && supportedDevice(Build.MODEL) && !locked(a)){
+                && !locked(a)){
             DisplayManager dm=a.getSystemService(DisplayManager.class);
             Display inner=dm.getDisplay(Display.DEFAULT_DISPLAY), cover=dm.getDisplay(COVER);
             Display decor=a.getWindow().getDecorView().getDisplay();
@@ -217,7 +260,7 @@ final class CoverExtension {
                     inner!=null && inner.getState()==Display.STATE_ON,
                     cover==null || cover.getState()==Display.STATE_OFF)){
                 CoverHost.leaving(a);
-                android.util.Log.i("YuebanCover","Rebinding home on inner after display transition");
+                CoverDiagnostics.info("Rebinding home on inner after display transition");
                 a.recreate();
                 return true;
             }
@@ -227,15 +270,36 @@ final class CoverExtension {
         PackageInfo peer=installed(a);
         if(peer==null)return false;
         if(CoverHost.hasLayout(peer) && a.coverStartup.rebind(target)){
-            android.util.Log.i("YuebanCover","Rebinding home on cover after display transition");
+            CoverDiagnostics.info("Rebinding home on cover after display transition");
             a.recreate();
             return true;
         }
+        // Keep the selected local desktop while it owns the unplugged cover.
+        // Manual extension launches and HDMI handoffs still use their original paths.
+        if(Flip5Cards.active(a)||a.localMinimalShown())return false;
+        DisplayRoute screens=DisplayRoute.read(a);
+        if(screens.ambiguous() || (screens.mirror()==null && !screens.noOtherOutput(target)))return false;
+        Display source=a.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        if(source==null || !source.isValid())return false;
+        int sourceState=source.getState();
+        if(sourceState==Display.STATE_ON)a.coverStartup.preserved=0;
+        if(a.coverStartup.preserved!=0 && a.coverStartup.preserved==DisplaySession.connection(a))return false;
         CoverSession.Route route=CoverSession.route(a);
         if(route==CoverSession.Route.STOP)return false;
-        if(route==CoverSession.Route.COMPATIBILITY)android.util.Log.i("YuebanCover","One compatibility retry from cover root");
-        if(route!=CoverSession.Route.PRESENT && CoverSession.manual(a))return true;
-        String error=launch(a);
+        if(route==CoverSession.Route.COMPATIBILITY)CoverDiagnostics.info("One compatibility retry from cover root");
+        if(pass!=null && route!=CoverSession.Route.MANUAL)return false;
+        boolean handled=route!=CoverSession.Route.PRESENT && CoverSession.manual(a,pass);
+        if(launcher && route==CoverSession.Route.MANUAL && sourceState==Display.STATE_OFF
+                && screens.showCableHint())
+            Startup.hintOnce(a,DisplaySession.observedConnection());
+        if(handled || pass!=null)return handled;
+        if(DisplaySession.explicitExit(screens.id()) || CoverSession.failedMount(screens.id()))return false;
+        if(route==CoverSession.Route.MANUAL && screens.mirror()!=null && !PhoneRemoteInput.coverReady(screens.id())){
+            // A cable or sleeping logical display cannot prove there is another
+            // usable desktop. Keep the only local controls, including on cold boot.
+            return false;
+        }
+        String error=launch(a,true);
         if(error!=null){a.coverStartup.failed();toast(a,error);}
         return false;
     }
@@ -245,7 +309,7 @@ final class CoverExtension {
         LinearLayout content=new LinearLayout(a);content.setOrientation(LinearLayout.VERTICAL);
         SettingsUi.padDialogBody(content);
         TextView note=new TextView(a);note.setTextColor(SettingsUi.ink(a));note.setTextSize(15);
-        note.setText("Galaxy Z Flip5 · "+p.versionName+"（"+CnbRelease.code(p)+"）\n接入 HDMI 时显示遥控器，断开后显示常用应用。关闭扩展不会删除数据。");
+        note.setText("悦伴副屏扩展 · "+p.versionName+"（"+CnbRelease.code(p)+"）\n接入 HDMI 时显示遥控器，断开后显示常用应用。关闭扩展不会删除数据。\n"+MirrorHelp.START);
         SettingsUi.addDialogRow(content,note);
         Switch toggle=new Switch(a);toggle.setText("启用副屏扩展");toggle.setTextColor(SettingsUi.ink(a));
         toggle.setChecked(enabled(a));SettingsUi.addDialogRow(content,toggle);
@@ -253,10 +317,13 @@ final class CoverExtension {
         SettingsUi.addDialogRow(content,open);
         Button update=new Button(a);update.setText("检查组件更新");SettingsUi.button(update);
         SettingsUi.addDialogRow(content,update);
-        AlertDialog sheet=SettingsUi.dialog(a,true).setTitle("悦伴副屏扩展").setView(content).setNegativeButton("关闭",null).create();
+        content.addView(MirrorHelp.section(a),-1,-2);
+        ScrollView scroll=new ScrollView(a);
+        scroll.addView(content);
+        AlertDialog sheet=SettingsUi.dialog(a,true).setTitle("悦伴副屏扩展").setView(scroll).setNegativeButton("关闭",null).create();
         toggle.setOnCheckedChangeListener((button,on)->{
             prefs(a).edit().putBoolean("enabled",on).apply();open.setEnabled(on);CoverHost.reset();
-            MirrorSettings.connected(a);
+            MirrorSettings.connected(a,"副屏开关");
             if(on&&panel(a)!=null)open.performClick();
         });
         open.setOnClickListener(v->{

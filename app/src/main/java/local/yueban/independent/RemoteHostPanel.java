@@ -99,7 +99,15 @@ final class RemoteHostPanel {
     }
 
     private void mirror(JSONObject input) throws Exception {
-        Display d=DeviceCapabilities.mirrorDisplay(context);
+        DisplayRoute route=DisplayRoute.read(context);
+        if(route.ambiguous()){
+            String message=route.multipleCables()?"检测到多个有线输出，请只保留目标连接":"显示信息不完整，请检查连接";
+            state.put("message",message);
+            if(route.multipleCables())state.put("hdmi",new JSONObject().put("unique",false)
+                    .put("route","多屏，目标待核对").put("checking",false).put("hint",message));
+            return;
+        }
+        Display d=route.settings();
         if (d==null) { state.put("message","请先连接外接显示器"); return; }
         boolean ready=Build.VERSION.SDK_INT>=30 && (DisplayHelper.ready() || WirelessAdbClient.hasSavedIdentity(context));
         state.put("display",d.getDisplayId()).put("message",d.getMode().getPhysicalWidth()+" × "+d.getMode().getPhysicalHeight()

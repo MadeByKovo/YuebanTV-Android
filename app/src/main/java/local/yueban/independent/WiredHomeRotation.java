@@ -24,6 +24,12 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
                 }
             };
     private boolean holding;
+    // A mirror can change posture on one cable. Never use a display number
+    // alone to carry a lock through a reconnect or a replacement controller.
+    private long mirrorConnection;
+    private long coverLease=-1;
+    private volatile long focusChange;
+    private boolean inventoryDirty;
     private boolean firstCheck = true;
 
     private WiredHomeRotation(Context app, DisplayManager displays) {
@@ -43,6 +49,7 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
         app.getSharedPreferences("home_appearance", 0)
                 .registerOnSharedPreferenceChangeListener(watcher.preferencesChanged);
         CoverExtension.prefs(app).registerOnSharedPreferenceChangeListener(watcher.preferencesChanged);
+        CoverDiagnostics.displays(app,"进程启动");
         watcher.schedule();
         MirrorSettings.scheduleUnplug(app);
         return watcher;
@@ -55,19 +62,21 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
 
     // Read the resumed window on the main thread. A stopped Home behind
     // the player, the cover remote and a separate presentation do not own 0.
-    static boolean innerHomeFocused() {
+    private static HomeActivity focusedHome() {
         android.app.Activity a=PhoneRemoteInput.televisionActivity(Display.DEFAULT_DISPLAY,false);
-        return a!=null && a.getClass()==HomeActivity.class && a.hasWindowFocus();
+        return a!=null && a.getClass()==HomeActivity.class && a.hasWindowFocus() ? (HomeActivity)a : null;
     }
+    static boolean innerHomeFocused() { return focusedHome()!=null; }
 
     void windowChanged() {
-        if (!CoverSession.active()) return;
-        rotation.deferInner(!innerHomeFocused());
+        focusChange++;
+        if (CoverSession.active()) rotation.deferInner(mirrorConnection==0 && !innerHomeFocused());
+        else if (mirrorConnection==0 && !SamsungCoverHardware.hasOpenMirror()) return;
         schedule();
     }
 
     boolean holds(Display source) {
-        return source.getDisplayId() == Display.DEFAULT_DISPLAY && shouldHold(source);
+        return source.getDisplayId() == Display.DEFAULT_DISPLAY && shouldHold(source,DisplayRoute.read(app),focusedHome());
     }
 
     private boolean ownsDefaultHome() {
@@ -87,11 +96,47 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
                 && !app.getSharedPreferences("manual_rotation", 0).getBoolean("enabled", false);
     }
 
-    private boolean shouldHold(Display source) {
+    private boolean openMirrorLive(Display sink,long connection) {
+        int id=sink.getDisplayId();
+        SamsungMirrorFit proof=SamsungCoverHardware.openMirror(id,connection);
+        return proof!=null && sink.isValid() && sink.getState()==Display.STATE_ON
+                && !CoverSession.active() && !CoverSession.draining()
+                && !"system".equals(app.getSharedPreferences("mirror_output",0)
+                        .getString(MirrorSettings.key(sink),"auto")) && proof.live(app,id,-1);
+    }
+
+    // One UI may expose only the wired product, even while HDMI is actively
+    // mirroring display zero. Use the same authenticated cover as auto-fit.
+    private boolean coverMirrorLive(Display sink,long connection,long lease) {
+        return lease>=0 && sink.isValid() && DisplaySession.sameConnection(connection)
+                && !"system".equals(app.getSharedPreferences("mirror_output",0)
+                        .getString(MirrorSettings.key(sink),"auto"))
+                && SamsungMirrorFit.COVER.live(app,sink.getDisplayId(),lease);
+    }
+
+    private static boolean coverMirror(DisplayRoute route) {
+        return CoverSession.active() && SamsungMirrorFit.product(route,route.id());
+    }
+
+    private boolean shouldHold(Display source,DisplayRoute route,HomeActivity home) {
         if (!landscapeSelected(app) || !ownsDefaultHome()
                 || (!DisplayHelper.ready() && !WirelessAdbClient.hasSavedIdentity(app))) return false;
-        Display sink = DeviceCapabilities.mirrorDisplay(app);
-        if (!DeviceCapabilities.wiredMirror(sink)) return false;
+        Display sink=route.mirror();
+        if (sink==null || !route.local(Display.DEFAULT_DISPLAY)) return false;
+        if (!route.localPeer(Display.DEFAULT_DISPLAY)) {
+            int id=route.id();
+            long connection=DisplaySession.observedConnection();
+            // Acquire only on the focused Home. Other apps may continue the
+            // existing lock, never start one or inherit it from another cable.
+            if ((mirrorConnection!=connection && home==null)
+                    || !openMirrorLive(sink,connection) || CoverHost.showing()
+                    || DisplaySession.blocked(app,id) || !DisplaySession.sameConnection(connection)) return false;
+        } else if (coverMirror(route)) {
+            long connection=DisplaySession.observedConnection();
+            long lease=CoverSession.outputLease(route.id());
+            if ((home==null && (mirrorConnection!=connection || (coverLease>=0 && coverLease!=lease)))
+                    || !coverMirrorLive(sink,connection,lease)) return false;
+        } else if (!route.confirmed() || (home==null && !CoverSession.controlsOutput(route.id()))) return false;
         // An installed V2 can still be mirroring the main screen. Only release
         // when the cover has actually taken over that wired session.
         if (CoverExtension.independentOutput(app, sink)
@@ -102,10 +147,29 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
     }
 
     private void refresh() {
+        if(inventoryDirty){
+            inventoryDirty=false;
+            CoverDiagnostics.displays(app,"显示变化");
+        }
         Display source = displays.getDisplay(Display.DEFAULT_DISPLAY);
         if (source == null) return;
-        rotation.deferInner(CoverSession.active() && !innerHomeFocused());
-        if (shouldHold(source)) {
+        HomeActivity home=focusedHome();
+        DisplayRoute route=DisplayRoute.read(app);
+        if (shouldHold(source,route,home)) {
+            boolean peer=route.localPeer(Display.DEFAULT_DISPLAY);
+            boolean folded=peer && coverMirror(route);
+            long connection=peer && !folded ? 0 : DisplaySession.observedConnection();
+            long lease=folded ? CoverSession.outputLease(route.id()) : -1;
+            boolean transfer=holding && connection!=0 && connection==mirrorConnection && lease!=coverLease;
+            if (connection!=mirrorConnection) {
+                if (holding) rotation.release();
+                if (connection!=0 && home!=null) home.releaseForWiredRotation();
+                mirrorConnection=connection;
+            }
+            coverLease=lease;
+            // Only the generic viewport correction follows Home focus. A
+            // previously admitted mirror write rechecks its session instead.
+            rotation.deferInner(connection==0 && CoverSession.active() && home==null);
             // The process may have started on the cover. Bind size and rotation
             // queries to the mirrored display instead of the process resources.
             if (CoverSession.active()) {
@@ -115,11 +179,25 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
                 source=inner;
             }
             holding = true;
-            rotation.update(source, 1);
-            if (CoverExtension.supportedDevice(android.os.Build.MODEL) && !CoverExtension.locked(app))
-                rotation.recheckInner(source, 1);
+            if (connection!=0) {
+                Display sink=route.mirror();
+                java.util.function.BooleanSupplier live=()->(folded ? coverMirrorLive(sink,connection,lease)
+                        : openMirrorLive(sink,connection)) && landscapeSelected(app) && ownsDefaultHome();
+                rotation.updateMirror(source,transfer,live);
+                // A size correction is only for the focused launcher. Never
+                // chase the viewport of a portrait player or another window.
+                if(folded && home!=null && SamsungCoverHardware.canTrack(route,route.id())){
+                    long focus=focusChange;
+                    rotation.recheckInner(source,1,()->focus==focusChange && live.getAsBoolean());
+                }
+            } else {
+                rotation.update(source, 1);
+                if (SamsungCoverHardware.canTrack(route,route.id())) rotation.recheckInner(source, 1);
+            }
         } else if (holding) {
             holding = false;
+            mirrorConnection=0;
+            coverLease=-1;
             rotation.release();
         } else if (firstCheck && ownsDefaultHome()) {
             rotation.restoreAfterRestart(source);
@@ -127,7 +205,7 @@ final class WiredHomeRotation implements DisplayManager.DisplayListener {
         firstCheck = false;
     }
 
-    @Override public void onDisplayAdded(int id) { schedule(); }
-    @Override public void onDisplayChanged(int id) { schedule(); }
-    @Override public void onDisplayRemoved(int id) { MirrorSettings.scheduleUnplug(app); schedule(); }
+    @Override public void onDisplayAdded(int id) { schedule(); CoverDiagnostics.displays(app,"新增屏 "+id); }
+    @Override public void onDisplayChanged(int id) { inventoryDirty=true; schedule(); }
+    @Override public void onDisplayRemoved(int id) { MirrorSettings.scheduleUnplug(app); schedule(); CoverDiagnostics.displays(app,"移除屏 "+id); }
 }

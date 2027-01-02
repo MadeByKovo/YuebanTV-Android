@@ -140,6 +140,31 @@ final class HomeDockTile extends LinearLayout {
 
     static final class Face extends FrameLayout {
         private final int shape;
+        // Native outlines clip hardware layers. Also clip into the same rounded face
+        // on software surfaces (some cover displays and accessibility captures).
+        private android.graphics.Path minimalClip;
+        void minimalCorners(){
+            if(minimalClip==null)minimalClip=new android.graphics.Path();
+            if(getWidth()>0)updateCorners(getWidth(),getHeight());
+        }
+        private void updateCorners(int w,int h){
+            float radius=shape==2?h*.5f:shape==1?h*.22f:w*.12f;
+            if(getBackground() instanceof GradientDrawable)
+                ((GradientDrawable)getBackground()).setCornerRadius(radius);
+            minimalClip.reset();
+            minimalClip.addRoundRect(0,0,w,h,radius,radius,android.graphics.Path.Direction.CW);
+        }
+        @Override protected void onSizeChanged(int w,int h,int ow,int oh){
+            super.onSizeChanged(w,h,ow,oh);
+            if(minimalClip!=null)updateCorners(w,h);
+        }
+        @Override protected void dispatchDraw(Canvas canvas){
+            if(minimalClip==null || canvas.isHardwareAccelerated()){super.dispatchDraw(canvas);return;}
+            int save=canvas.save();
+            canvas.clipPath(minimalClip);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(save);
+        }
 
         Face(Context context, int shape) {
             super(context);

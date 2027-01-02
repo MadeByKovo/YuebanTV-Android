@@ -20,9 +20,13 @@ public class CoverTargetTest {
         cmd() {
           [ "$*" = "display get-displays" ] || return 1
           case "$SCENARIO" in
-            replug) echo 'Display id 112: test type EXTERNAL,' ;;
+            replug) echo 'Display id 0: type INTERNAL,
+        Display id 1: type INTERNAL, state ON,
+        Display id 112: type EXTERNAL, state ON,' ;;
             virtual) echo 'Display id 12: test type VIRTUAL,' ;;
-            *) echo 'Display id 12: test type EXTERNAL,' ;;
+            *) echo 'Display id 0: type INTERNAL,
+        Display id 1: type INTERNAL, state ON,
+        Display id 12: type EXTERNAL, state ON,' ;;
           esac
         }
         dumpsys() {
@@ -36,9 +40,9 @@ public class CoverTargetTest {
                 echo 'mBaseState=Optional[DeviceState{identifier=0, name=CLOSED}]'
               fi
               if [ "$CONTENT" = 0 ]; then
-                echo 'mCommittedState=Optional[DeviceState{identifier=4, name=CONCURRENT}]'
+                echo 'mCommittedState=Optional[DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}]'
                 if [ "$SCENARIO" != noOverride ]; then
-                  echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT}]'
+                  echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}]'
                 fi
               else
                 echo 'mCommittedState=Optional[DeviceState{identifier=0, name=CLOSED}]'
@@ -85,7 +89,7 @@ public class CoverTargetTest {
     private void check(int display, String pkg, int action, String scenario,
                        String expectedReceipt, String expectedEvents) throws Exception {
         String label = scenario + " display=" + display + " action=" + action;
-        String command = CoverTarget.command(HDMI, display, pkg, action);
+        String command = SamsungCoverInput.command(HDMI, display, pkg, action);
         Path events = Files.createTempFile("cover-target", ".txt");
         try {
             ProcessBuilder shell = new ProcessBuilder("/bin/sh", "-c",
@@ -168,17 +172,17 @@ public class CoverTargetTest {
                 "local.yueban.android", CoverExtension.PKG, "com.android.settings", "com.android.systemui",
                 "com.android.permissioncontroller", "com.sec.android.app.launcher"}) {
             assertFalse(pkg, CoverTarget.application(pkg));
-            assertThrows(IOException.class, () -> CoverTarget.command(HDMI, HDMI, pkg, 0));
-            assertThrows(IOException.class, () -> CoverTarget.command(HDMI, 0, pkg, 6));
+            assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, HDMI, pkg, 0));
+            assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, 0, pkg, 6));
         }
     }
 
     @Test public void noUnboundKeyOrCrossDisplayCommandCanBeConstructed() {
-        assertThrows(IOException.class, () -> CoverTarget.command(1, 0, APP, 6));
-        assertThrows(IOException.class, () -> CoverTarget.command(HDMI, 1, APP, 6));
-        assertThrows(IOException.class, () -> CoverTarget.command(HDMI, 13, APP, 6));
-        assertThrows(IOException.class, () -> CoverTarget.command(HDMI, HDMI, null, 6));
-        assertThrows(IOException.class, () -> CoverTarget.command(HDMI, 0, null, 1));
-        assertThrows(IOException.class, () -> CoverTarget.command(HDMI, HDMI, APP, 7));
+        assertThrows(IOException.class, () -> SamsungCoverInput.command(1, 0, APP, 6));
+        assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, 1, APP, 6));
+        assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, 13, APP, 6));
+        assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, HDMI, null, 6));
+        assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, 0, null, 1));
+        assertThrows(IOException.class, () -> SamsungCoverInput.command(HDMI, HDMI, APP, 7));
     }
 }

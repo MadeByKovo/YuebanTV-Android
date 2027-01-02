@@ -19,15 +19,17 @@ public class CoverResumeReceiptTest {
     private static final String MOCK="""
         sleep(){ :; }
         flock(){ return 0; }
-        cmd(){ echo 'Display id 34: type EXTERNAL,'; }
+        cmd(){ echo 'Display id 0: type INTERNAL,
+        Display id 1: type INTERNAL,
+        Display id 34: type EXTERNAL,'; }
         sha256sum(){ shasum -a 256; }
         dumpsys(){
           case "$*" in
             device_state)
               echo 'mBaseState=DeviceState{identifier=0, name="CLOSED"}'
               if [ "$MODE" = mirror ]; then
-                echo 'mCommittedState=DeviceState{identifier=4, name=CONCURRENT}'
-                echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT}]'
+                echo 'mCommittedState=DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}'
+                echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}]'
               else
                 echo 'mOverrideState=Optional.empty'
                 echo '4=DeviceState{identifier=4, name="CONCURRENT_INNER_DEFAULT"}'
@@ -47,8 +49,8 @@ public class CoverResumeReceiptTest {
         }
         """;
     private static String run(boolean probe,String expected,String front,int task,int screen)throws Exception{
-        String guard=probe ? CoverTarget.command(34,0,expected,0,true)
-                : "(\n"+CoverSession.bind(CoverSession.PRECHECK,34,expected)
+        String guard=probe ? SamsungCoverInput.command(34,0,expected,0,true)
+                : "(\n"+SamsungDisplayProtocol.bind(SamsungDisplayProtocol.PRECHECK,34,expected)
                     .replace("exec 0<>/data/local/tmp/yueban-fold.lock",":")+") && echo YES || echo NO";
         assertFalse(guard.contains("input -d") || guard.contains("/data/") || guard.contains("cmd device_state"));
         ProcessBuilder b=new ProcessBuilder("/bin/sh","-c",MOCK+guard);
@@ -94,7 +96,7 @@ public class CoverResumeReceiptTest {
 
     private String initialLookup(String available,String count)throws Exception{
         String mock=MOCK.replace("input) echo","input) echo lookup >&2; [ \"$attempt\" -ge "+available+" ] || return 0; echo");
-        String guard=CoverSession.bind(CoverSession.PRECHECK,34,"").replace("exec 0<>/data/local/tmp/yueban-fold.lock",":");
+        String guard=SamsungDisplayProtocol.bind(SamsungDisplayProtocol.PRECHECK,34,"").replace("exec 0<>/data/local/tmp/yueban-fold.lock",":");
         assertFalse(guard.contains("input -d")||guard.contains("cmd device_state")||guard.contains("/data/"));
         ProcessBuilder b=new ProcessBuilder("/bin/sh","-c",mock+"(\n"+guard+"\necho \"OK $token $sink\"\n)");
         b.environment().put("MODE","reconnect");b.environment().put("PANEL",SUB);
@@ -123,7 +125,7 @@ public class CoverResumeReceiptTest {
         String sink=BindingStatusAccess.digest("uniqueId=local:137,\n".getBytes(StandardCharsets.UTF_8));
         String match=BindingStatusAccess.digest(("cover-home "+sink+" local.yueban.android:t57}\n")
                 .getBytes(StandardCharsets.UTF_8));
-        String precheck=CoverSession.bind(CoverSession.PRECHECK,34,match)
+        String precheck=SamsungDisplayProtocol.bind(SamsungDisplayProtocol.PRECHECK,34,match)
                 .replace("exec 0<>/data/local/tmp/yueban-fold.lock",":");
         assertFalse(precheck.contains("/data/") || precheck.contains("cmd device_state state"));
         String services=MOCK.replace("case \"$*\" in",
@@ -163,7 +165,7 @@ public class CoverResumeReceiptTest {
     }
 
     @Test public void sleepingGuardRejectsSamePhysicalTaskBeforeOpening()throws Exception{
-        String request=CoverSession.bind(CoverSession.PRECHECK,34,digest(APP,314))
+        String request=SamsungDisplayProtocol.bind(SamsungDisplayProtocol.PRECHECK,34,digest(APP,314))
                 .replace("exec 0<>/data/local/tmp/yueban-fold.lock",":");
         assertFalse(request.contains("/data/") || request.contains("cmd device_state"));
         for(String power:new String[]{"Awake","Dozing","Asleep",""}){

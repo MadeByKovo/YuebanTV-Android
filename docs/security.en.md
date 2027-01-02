@@ -19,3 +19,5 @@ For security issues, ask the maintainer for private contact details. Keep direct
 PC streaming discovers computers on your local network, stores host and pairing details locally and sends input to the selected PC. Discovery may contact stun.moonlight-stream.org to determine your public IP address. Pair only with trusted computers.
 
 [Full privacy notice in Chinese](隐私与安全.md)
+
+The accessibility service identifies Douyin playback controls, comments and speed options on the phone. Hongguo ad skipping is off by default. When enabled, it uses on-screen text and controls to try a tap or swipe. Long-press Hongguo to turn it off. Yueban processes these windows locally and does not upload their contents.

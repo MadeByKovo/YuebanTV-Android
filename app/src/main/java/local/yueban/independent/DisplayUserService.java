@@ -63,30 +63,26 @@ public final class DisplayUserService extends IDisplayHelper.Stub {
     }
 
     public boolean checkCoverMirror(int id,String resumeToken) {
-        try { return CoverSession.probe(id,resumeToken,DisplayUserService::shell); }
+        try { return SamsungCoverCapabilities.output(context,id) && SamsungDisplayProtocol.probe(id,resumeToken,DisplayUserService::shell); }
         catch(Exception unavailable) { return false; }
     }
     public boolean prepareCoverCanvas(int id,int modeId) {
-        try {
-            if(id<=1)return false;
-            Display display=context.getSystemService(DisplayManager.class).getDisplay(id);
-            if(!DeviceCapabilities.wiredMirror(display))return false;
-            for(Display.Mode mode:display.getSupportedModes()){
-                if(mode.getModeId()!=modeId)continue;
-                WirelessAdbClient.resumeCanvas(display,mode,DisplayUserService::shell);
-                return true;
-            }
-        }catch(Exception unavailable){}
+        // This legacy request has neither a task receipt nor a live app lease.
+        // The current transport checks both again when applying the canvas.
         return false;
     }
 
     public String openCoverMirror(int id,boolean manual,String resumeToken) {
-        try { return CoverSession.open(id,manual,resumeToken,DisplayUserService::shell); }
+        try {
+            if(!SamsungCoverCapabilities.output(context,id))return "";
+            return SamsungDisplayProtocol.open(id,manual,resumeToken,DisplayUserService::shell); }
         catch(Exception unavailable) { return ""; }
     }
 
     public String coverSession(int id,int action) {
-        try { return CoverSession.command(id,action,DisplayUserService::shell); }
+        try {
+            if(!SamsungCoverCapabilities.output(context,id))return "";
+            return SamsungDisplayProtocol.command(id,action,DisplayUserService::shell); }
         catch(Exception unavailable) { return ""; }
     }
 
@@ -99,6 +95,8 @@ public final class DisplayUserService extends IDisplayHelper.Stub {
     public String rotateHdmi(int displayId, int rotation) {
         try {
             Display display = context.getSystemService(DisplayManager.class).getDisplay(displayId);
+            DisplayRoute route=DisplayRoute.read(context);
+            if(!route.confirmed() || route.id()!=displayId || route.mirror()==null)return "未确认唯一有线输出";
             WirelessAdbClient.rotateHdmi(display, rotation, DisplayUserService::shell);
             return "";
         } catch (Exception e) { return e.toString(); }
@@ -110,20 +108,23 @@ public final class DisplayUserService extends IDisplayHelper.Stub {
                 WirelessAdbClient.unplugCanvas(DisplayUserService::shell);
                 return "";
             }
-            boolean track=modeId<=MirrorSettings.TRACK_BASE;
-            if(track)modeId=MirrorSettings.trackedMode(modeId);
+            // Retain unplug recovery above. This process cannot prove ownership
+            // of a connected wired canvas, even for a reset or a tracked mode.
+            if(modeId < -1 || !wirelessTarget(displayId))return "旧接口无法确认画布控制权";
             Display display = context.getSystemService(DisplayManager.class).getDisplay(displayId);
-            if (!DeviceCapabilities.isPresentation(display) && !DeviceCapabilities.wiredMirror(display)) return "外接屏已断开";
-            if(modeId==MirrorSettings.RELEASE_INNER){
-                WirelessAdbClient.releaseInner(display,DisplayUserService::shell);
-                return "";
-            }
+            if (!DeviceCapabilities.isPresentation(display)) return "外接屏已断开";
             Display.Mode choice = null;
             for (Display.Mode mode : display.getSupportedModes())
                 if (mode.getModeId() == modeId) choice = mode;
             if (modeId != -1 && choice == null) return "显示模式已改变";
-            WirelessAdbClient.applyMirror(display, choice, DisplayUserService::shell,track);
+            WirelessAdbClient.applyMirror(display,choice,DisplayUserService::shell,
+                    WirelessAdbClient.MirrorWrite.MANUAL,()->display.isValid() && wirelessTarget(displayId));
             return "";
         } catch (Exception e) { return e.toString(); }
+    }
+
+    private boolean wirelessTarget(int id) {
+        DisplayRoute route=DisplayRoute.read(context);
+        return route.mirror()==null && route.canResize(id);
     }
 }

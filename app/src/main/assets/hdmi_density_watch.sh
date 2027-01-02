@@ -7,12 +7,25 @@ exec 0<"$lock"
 flock -n 0 || exit 0
 apk=$(pm path local.yueban.android | head -n 1)
 tool=$(unzip -p "${apk#package:}" assets/hdmi_density.sh) && [ -n "$tool" ] || exit 1
-density() { sh -c "$tool" density "$@"; }
 trap "exit 0" HUP INT TERM
-user=$(am get-current-user)
+user=$(am get-current-user) || exit 1
 case "$user" in ""|*[!0-9]*) exit 1 ;; esac
-release_owner() { [ "$(am get-current-user)" != "$user" ] || density disconnect; }
-trap release_owner EXIT
+same_user() { current=$(am get-current-user) && [ "$current" = "$user" ]; }
+# Only the originating display operation can acquire or change density.
+# A reconnect, including reuse of a display ID, is never a new request.
+density() { same_user && sh -c "$tool" density "$@"; }
+wired_count() {
+    # No target selection. Count all physical outputs even when logically OFF.
+    # A failed or unfamiliar inventory must not look like a disconnect.
+    printf "%s\n" "$screens" | awk "
+        /^Display id 0:.*type (INTERNAL|BUILT_IN)([,}]|$)/ { primary++ }
+        /^Display id [0-9]+:.*type (EXTERNAL|HDMI)([,}]|$)/ { wired++; next }
+        /^Display id [0-9]+:.*type (INTERNAL|BUILT_IN|WIFI|VIRTUAL|OVERLAY)([,}]|$)/ { next }
+        /^(Displays:|[[:space:]]*)$/ { next }
+        { bad=1 }
+        END { if (primary!=1 || bad) exit 1; print wired+0 }
+    "
+}
 # During V2 teardown the video activity may still be resumed for a second.
 # A density change in that interval destroys the full-screen player. Never
 # keep concurrent mode alive, or hold a density transaction while waiting.
@@ -31,39 +44,35 @@ settle_player() {
         echo "$screens" | grep -q "^Display id 0:.*state OFF, committedState OFF" && break
         sleep 0.2
         screens=$(cmd display get-displays) || return 1
-        echo "$screens" | grep -q "^Display id .*type EXTERNAL" && return 1
+        [ "$(wired_count)" = 0 ] || return 1
         dumpsys device_state | head -6 | grep -q "mBaseState=.*identifier=0, name=.CLOSED" || break
     done
-    [ "$(am get-current-user)" = "$user" ] || return 1
+}
+release_owner() {
+    [ "$last" != disconnected ] || return 0
+    same_user && settle_player || return 1
+    sleep 0.2
     screens=$(cmd display get-displays) || return 1
-    echo "$screens" | grep -q "^Display id 0:.*type INTERNAL" || return 1
-    ! echo "$screens" | grep -q "^Display id .*type EXTERNAL"
+    [ "$(wired_count)" = 0 ] && density disconnect || return 1
+    last=disconnected
+}
+release_if_detached() {
+    same_user && screens=$(cmd display get-displays) && [ "$(wired_count)" = 0 ] && release_owner
 }
 last=unknown
 ticks=0
+trap release_if_detached EXIT
 while :; do
-    [ "$(am get-current-user)" = "$user" ] || exit 0
+    same_user || exit 0
     screens=$(cmd display get-displays) || { sleep 1; continue; }
-    case "$screens" in *"Display id 0:"*"type INTERNAL"*) ;; *) sleep 1; continue ;; esac
-    external=$(echo "$screens" | grep "^Display id .*type EXTERNAL" | head -n 1)
-    if [ -z "$external" ]; then
-        if [ "$last" != disconnected ]; then
-            settle_player || { sleep 1; continue; }
-            density disconnect || { sleep 1; continue; }
-            last=disconnected
-        fi
+    count=$(wired_count) || { sleep 1; continue; }
+    if [ "$count" = 0 ]; then
+        release_owner || { sleep 1; continue; }
+        ticks=0
     else
+        last=connected
         ticks=$(( (ticks + 1) % 5 ))
-        if [ "$ticks" = 0 ]; then density observe || { sleep 1; continue; }; fi
-        connection=${external%%:*}
-        case "$external" in
-            *"real 1920 x 1080,"*|*"real 1080 x 1920,"*)
-                if [ "$last" != "$connection-1080" ]; then
-                    density apply 320 || { sleep 1; continue; }
-                    last="$connection-1080"
-                fi ;;
-            *) last="$connection" ;;
-        esac
+        if [ "$ticks" = 0 ]; then density observe; fi
     fi
     sleep 1
 done

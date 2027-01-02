@@ -18,8 +18,20 @@ public class CoverStabilityTest {
                 +"mCurrentFocus="+(window==null?"null":"Window{bb u0 "+window+"}")+"\n";
     }
     private static int status(String mode,int target,String expected,String dump)throws Exception{
+        if(mode.equals("external")){
+            if(!CoverTarget.application(expected))return 1;
+            String cmd=CoverTarget.independentCommand(1,target,expected,0,false);
+            Process p=new ProcessBuilder("sh","-c","cmd(){ echo 'Display id 1: type INTERNAL, state ON,\nDisplay id "+target+": type EXTERNAL, state ON,'; }\n"
+                    +"dumpsys(){ if [ \"$2\" = policy ]; then echo inputRestricted=false; else cat; fi; }\n"+cmd)
+                    .redirectErrorStream(true).start();
+            try(var in=p.getOutputStream()){in.write(dump.getBytes(StandardCharsets.UTF_8));}
+            assertTrue(p.waitFor(5,TimeUnit.SECONDS));
+            String reply=new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();
+            assertTrue(reply,reply.equals("OK") || reply.equals("WAIT"));
+            return reply.equals("OK") ? 0 : 1;
+        }
         Process p=new ProcessBuilder("awk","-v","mode="+mode,"-v","target="+target,
-                "-v","expected="+expected,CoverSession.WINDOWS).redirectErrorStream(true).start();
+                "-v","expected="+expected,SamsungDisplayProtocol.WINDOWS).redirectErrorStream(true).start();
         try(var in=p.getOutputStream()){in.write(dump.getBytes(StandardCharsets.UTF_8));}
         assertTrue(p.waitFor(5,TimeUnit.SECONDS));
         assertEquals("",new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8));
@@ -73,7 +85,7 @@ public class CoverStabilityTest {
           [ -n "$event" ] || exit 71
           printf '%s' "$event"
         }
-        phone(){ [ "$event" = o ] || echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT}]'; }
+        phone(){ [ "$event" = o ] || echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}]'; }
         closed(){ [ "$event" != f ]; }
         check(){ [ "$event" != l ] && [ "$event" != u ]; }
         windows(){
@@ -87,7 +99,7 @@ public class CoverStabilityTest {
         }
         """;
     private static void watch(String trace,String visited)throws Exception{
-        ProcessBuilder builder=new ProcessBuilder("/bin/sh","-c",SERVICES+CoverSession.WATCH_LOOP+"exit 0\n");
+        ProcessBuilder builder=new ProcessBuilder("/bin/sh","-c",SERVICES+SamsungDisplayProtocol.WATCH_LOOP+"exit 0\n");
         builder.environment().put("TRACE",trace);
         Process p=builder.redirectErrorStream(true).start();
         assertTrue(p.waitFor(5,TimeUnit.SECONDS));

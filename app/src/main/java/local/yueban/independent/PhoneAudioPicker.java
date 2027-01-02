@@ -96,7 +96,13 @@ final class PhoneAudioPicker {
         dialog.setContentView(scroll);
         Window window = dialog.getWindow();
         boolean wide=TvSettingsPopup.enabled(activity);
-        if(wide){
+        if(activity instanceof HomeActivity && ((HomeActivity)activity).minimalPanelsActive()){
+            wide=false;
+            MinimalPanels ui=new MinimalPanels((HomeActivity)activity);
+            box.removeView(header);
+            box.setPadding(0,0,0,ui.px(6));
+            new MinimalSheet(ui,dialog,"声音输出",null).custom(scroll);
+        }else if(wide){
             RemoteInput.install(window);
             new TvSettingsPopup(activity,window).routes(scroll,box,title,status,close,options);
         }
@@ -107,6 +113,11 @@ final class PhoneAudioPicker {
             MaterialPopups.window(window,material);
             MaterialPopups.content(scroll,material);
             status.setTextColor(material.secondary);
+            if(CoverPanelLayout.owner(activity)!=null){
+                new CoverAlert(activity,material).styleBody(scroll);
+                CoverPanelLayout.type(activity,title,32);
+                CoverPanelLayout.fit(activity,window,false);
+            }
         }
         dialog.setOnDismissListener(d -> {
             status.removeCallbacks(timeout);

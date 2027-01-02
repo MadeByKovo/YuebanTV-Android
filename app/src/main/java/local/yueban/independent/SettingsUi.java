@@ -21,9 +21,18 @@ final class SettingsUi {
  static final int BACKGROUND=0xFF111722,TEXT=0xFFF1F5FC,MUTED=0xFF9DAEC4,ACCENT=0xFFACD3FF;
  static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
  // Shared spacing for stacked dialog controls. GONE rows take their margin with them.
- static int dialogRowGap(Context c){return dp(c,12);}
+ static int dialogRowGap(Context c){
+  Activity cover=CoverPanelLayout.owner(c);
+  return cover==null?dp(c,12):CoverPanelLayout.px(cover,8);
+ }
  static void padDialogBody(LinearLayout body){
   Context c=body.getContext();
+  Activity cover=CoverPanelLayout.owner(c);
+  if(cover!=null){
+   int p=CoverPanelLayout.px(cover,6);
+   body.setPadding(p,0,p,0);
+   return;
+  }
   int side=dp(c,24);
   body.setPadding(side,dialogRowGap(c),side,dp(c,16));
  }
@@ -47,7 +56,9 @@ final class SettingsUi {
   StateListDrawable d=new StateListDrawable();d.addState(new int[]{-android.R.attr.state_enabled},surface(c,0xFF18212D,0xFF18212D));d.addState(new int[]{android.R.attr.state_focused},surface(c,0xFF263D56,GlassMenu.OUTLINE));d.addState(new int[]{android.R.attr.state_pressed},surface(c,0xFF304965,GlassMenu.OUTLINE));d.addState(new int[]{android.R.attr.state_selected},surface(c,0xFF263D56,0xFF567797));d.addState(new int[]{},surface(c,0xFF1D2939,0xFF1D2939));return d;}
  static void button(TextView v){Context c=v.getContext();v.setBackground(states(c));v.setBackgroundTintList(null);v.setTextColor(new android.content.res.ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,TEXT}));v.setTextSize(17);v.setAllCaps(false);v.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);v.setPadding(dp(c,16),dp(c,13),dp(c,16),dp(c,13));v.setMinHeight(dp(c,54));v.setDefaultFocusHighlightEnabled(false);AmbientControlGlass.Skin skin=AmbientControlGlass.from(c);if(skin!=null)skin.control(v,AmbientControlGlass.buttonRadius(c));}
  static void decorate(AlertDialog dialog){
-  if(dialog.getWindow().getDecorView().findViewWithTag("tv:popup")!=null)return;
+  if(dialog.getWindow().getDecorView().findViewWithTag("minimal:sheet")!=null)return;
+  if(dialog.getWindow().getDecorView().findViewWithTag("tv:popup")!=null ||
+          dialog.getWindow().getDecorView().findViewWithTag("cover:alert")!=null)return;
   for(int id:new int[]{AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL}){
    TextView button=dialog.getButton(id);
    if(button!=null){
@@ -91,11 +102,21 @@ final class SettingsUi {
    dialog.create();
    Window window=dialog.getWindow();
    RemoteInput.install(window);
+   if(c instanceof HomeActivity && ((HomeActivity)c).minimalPanelsActive()){
+    MinimalPanels ui=new MinimalPanels((HomeActivity)c);
+    new MinimalSheet(ui,dialog,heading,null).alert(dialog,custom);
+    return dialog;
+   }
    if(c instanceof Activity && material==null && TvSettingsPopup.enabled((Activity)c)){
     TvSettingsPopup.apply((Activity)c,dialog,heading,custom,initialChecks);
     return dialog;
    }
    decorate(dialog);
+   Activity cover=material==null?null:CoverPanelLayout.owner(c);
+   if(cover!=null){
+    new CoverAlert(cover,material).build(dialog,heading,custom,initialChecks);
+    return dialog;
+   }
    if(material!=null)MaterialPopups.alert(dialog,material);
    else if(skin==null)GlassMenu.styleWindow(c,window,true);
    else {

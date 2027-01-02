@@ -1,11 +1,11 @@
 package local.yueban.independent;
 
+import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.SparseArray;
-import android.view.Display;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.List;
@@ -23,19 +23,23 @@ final class CoverFullscreen {
     private static final String CHANGED="播放窗口已变化，请重试";
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
 
-    static void request(PhoneRemoteAccessibility service,int display,int sink,
+    static void request(Activity owner,PhoneRemoteAccessibility service,int display,int sink,
                         BooleanSupplier current,Consumer<String> reply){
+        int panel=ScreenRoute.target(owner);
+        boolean mirror=SamsungCoverInput.controller(owner);
+        long serial=SamsungCoverInput.lease(owner,sink);
+        long connection=DisplaySession.connection(owner);
         long until=SystemClock.elapsedRealtime()+1800;
         Handler main=new Handler(Looper.getMainLooper());
         worker.execute(()->{
             String message;
             try{
-                message=click(service,display,()->current.getAsBoolean()
+                message=click(service,panel,display,()->current.getAsBoolean()
                         && PhoneRemoteAccessibility.connected==service && !CoverExtension.locked(service)
-                        && CoverExtension.panel(service)!=null && CoverExtension.enabled(service)
-                        && (display==Display.DEFAULT_DISPLAY ? CoverSession.controlsOutput(sink)
-                            : display==sink && !CoverSession.mirroring() && CoverHost.outputId(service)==sink
-                              && DeviceCapabilities.isPresentation(CoverHost.television(service)))
+                        && DisplaySession.sameConnection(connection) && CoverExtension.enabled(service)
+                        && (mirror ? display==SamsungCoverInput.SOURCE && CoverSession.controlsOutput(sink,serial)
+                            : display==sink && DisplayRoute.read(service).local(panel)
+                              && CoverHost.independent(DisplayRoute.read(service),sink))
                         && SystemClock.elapsedRealtime()<until);
             }catch(RuntimeException lost){message="无法读取播放控件，请重试";}
             String result=message;
@@ -107,8 +111,8 @@ final class CoverFullscreen {
         return null;
     }
 
-    static String click(PhoneRemoteAccessibility service,int display,BooleanSupplier live){
-        if(display<0 || display==CoverExtension.COVER || !live.getAsBoolean())return CHANGED;
+    static String click(PhoneRemoteAccessibility service,int panel,int display,BooleanSupplier live){
+        if(panel<0 || display<0 || display==panel || !live.getAsBoolean())return CHANGED;
         AccessibilityNodeInfo root=top(service,display);
         if(root==null)return "请在电视上打开视频并收起弹窗";
         AccessibilityNodeInfo target=null;

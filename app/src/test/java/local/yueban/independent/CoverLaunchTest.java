@@ -36,7 +36,7 @@ public class CoverLaunchTest {
     }
 
     private void open(int display) {
-        launches.start(display, "org.example.video", () -> current, () -> {submitted++; return true;},
+        launches.start(display, display == 1, "org.example.video", () -> current, () -> {submitted++; return true;},
                 (id, pkg, result) -> {
                     assertEquals(display, id);
                     assertEquals("org.example.video", pkg);
@@ -45,24 +45,24 @@ public class CoverLaunchTest {
     }
 
     @Test public void mirroredTaskUsesPrimaryEvenWhenLogicalSinkCannotHostActivities() {
-        assertEquals(0, CoverLaunch.target(12, 12, MIRROR, false));
-        assertEquals(0, CoverLaunch.target(12, 12, MIRROR, true));
-        assertEquals(NONE, CoverLaunch.target(12, NONE, MIRROR, false));
-        assertEquals(NONE, CoverLaunch.target(NONE, NONE, MIRROR, false));
-        assertEquals(NONE, CoverLaunch.target(12, 13, MIRROR, true));
-        assertEquals(NONE, CoverLaunch.target(12, 12, UNAVAILABLE, true));
+        assertEquals(0, CoverLaunch.target(1, 12, 12, MIRROR, false));
+        assertEquals(0, CoverLaunch.target(1, 12, 12, MIRROR, true));
+        assertEquals(NONE, CoverLaunch.target(1, 12, NONE, MIRROR, false));
+        assertEquals(NONE, CoverLaunch.target(1, NONE, NONE, MIRROR, false));
+        assertEquals(NONE, CoverLaunch.target(1, 12, 13, MIRROR, true));
+        assertEquals(NONE, CoverLaunch.target(1, 12, 12, UNAVAILABLE, true));
     }
 
     @Test public void onlyStableIndependentOutputOrExplicitLocalRouteCanLaunch() {
-        assertEquals(12, CoverLaunch.target(12, 12, HOME, true));
-        assertEquals(NONE, CoverLaunch.target(12, 12, HOME, false));
-        assertEquals(NONE, CoverLaunch.target(12, NONE, HOME, false));
-        assertEquals(NONE, CoverLaunch.target(12, 13, HOME, true));
-        assertEquals(NONE, CoverLaunch.target(NONE, 12, HOME, true));
-        assertEquals(NONE, CoverLaunch.target(-2, NONE, HOME, false));
-        assertEquals(NONE, CoverLaunch.target(1, 1, HOME, true));
-        assertEquals(NONE, CoverLaunch.target(NONE, NONE, UNAVAILABLE, false));
-        assertEquals(1, CoverLaunch.target(NONE, NONE, HOME, false));
+        assertEquals(12, CoverLaunch.target(1, 12, 12, HOME, true));
+        assertEquals(NONE, CoverLaunch.target(1, 12, 12, HOME, false));
+        assertEquals(NONE, CoverLaunch.target(1, 12, NONE, HOME, false));
+        assertEquals(NONE, CoverLaunch.target(1, 12, 13, HOME, true));
+        assertEquals(NONE, CoverLaunch.target(1, NONE, 12, HOME, true));
+        assertEquals(NONE, CoverLaunch.target(1, -2, NONE, HOME, false));
+        assertEquals(NONE, CoverLaunch.target(1, 1, 1, HOME, true));
+        assertEquals(NONE, CoverLaunch.target(1, NONE, NONE, UNAVAILABLE, false));
+        assertEquals(1, CoverLaunch.target(1, NONE, NONE, HOME, false));
     }
 
     @Test public void localAppCanCoverItsOwnHostWithoutWaitingForTv() {
@@ -177,7 +177,7 @@ public class CoverLaunchTest {
     }
 
     @Test public void deniedStartLeavesNoPendingRequestOrHistory() {
-        assertThrows(SecurityException.class, () -> launches.start(12, "org.example.video",
+        assertThrows(SecurityException.class, () -> launches.start(12, false, "org.example.video",
                 () -> true, () -> { throw new SecurityException(); },
                 (id, pkg, result) -> fail("denied start"), () -> recorded++, () -> failed++,
                 () -> fail("must propagate security exception")));

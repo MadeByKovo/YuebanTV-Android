@@ -64,7 +64,7 @@ final class CoverV2 {
         @Override public void onBackPressed(){if(back!=null)back.invoke();}
     }
     static Dialog window(Activity owner,Display panel,int theme){
-        return ScreenRoute.target(owner)==CoverExtension.COVER
+        return ScreenRoute.target(owner)==panel.getDisplayId()
                 ? new PanelDialog(owner,theme) : new PanelPresentation(owner,panel,theme);
     }
     CoverV2(CoverHost host,Activity owner,Dialog window,View root){
@@ -72,7 +72,7 @@ final class CoverV2 {
         prefs=CoverExtension.prefs(owner);
         audio=owner.getSystemService(AudioManager.class);
         pages=new CoverPages(owner,(FrameLayout)view("apps"),(FrameLayout)view("more"),()->select(0),
-                this::flip,host::close,host::restore,this::openSetup,this::feedback,host::orient);
+                this::flip,host::exitControl,host::restore,this::openSetup,this::feedback,host::orient);
         back=new Back(this::backTarget,pages::pendingLaunch,this::performBack);
         root.setRotation(prefs.getBoolean("restoredFlip",false)?180:0);
         root.setOnApplyWindowInsetsListener((v,insets)->{
@@ -126,8 +126,8 @@ final class CoverV2 {
         int id=host.output();
         if(id!=CoverHost.outputId(owner) || !host.valid())return Back.NONE;
         if(id==Display.INVALID_DISPLAY && !(owner instanceof CoverRemoteActivity))return Back.LOCAL;
-        if(id<=1)return Back.NONE;
-        return (owner instanceof CoverRemoteActivity ? CoverSession.controls(owner,id) : host.remoteReady(id))
+        if(id<0)return Back.NONE;
+        return (owner instanceof CoverRemoteActivity ? SamsungCoverInput.controls(owner,id) : host.remoteReady(id))
                 ? id : Back.NONE;
     }
     private void performBack(int target){
@@ -136,7 +136,7 @@ final class CoverV2 {
             if(!pages.back(host::pendingBack))select(0);
         }else if(target==Back.LOCAL)host.close();
         else if(target==Back.CONFIRMED)host.pendingBack();
-        else if(target>1)host.send(6);
+        else if(target>=0)host.send(6);
         else if(remoteVisible())feedback("电视暂时无法响应返回，请检查连接");
     }
     // Match a complete physical press in the same tab and on the same output.
@@ -187,7 +187,7 @@ final class CoverV2 {
                 int destination=target.getAsInt();
                 Object launch=destination==PAGE ? pending.get() : null;
                 // A synthesized TV key must never be sent around a second time.
-                if(destination>1 || launch!=null){
+                if(destination>=0 || launch!=null){
                     InputDevice device=event.getDevice();
                     if(event.getDeviceId()<=0 || (device!=null && device.isVirtual()))return true;
                 }
@@ -199,7 +199,7 @@ final class CoverV2 {
                 int now=target.getAsInt();
                 if(press.confirmed){
                     cancel();
-                    if(now>1)perform.accept(CONFIRMED);
+                    if(now>=0)perform.accept(CONFIRMED);
                 }else if(press.destination==now && (now!=PAGE || press.launch==pending.get())){
                     perform.accept(now);
                 }
@@ -331,6 +331,7 @@ final class CoverV2 {
     }
     boolean launchPending(){return pages.pendingLaunch()!=null;}
     void disconnected(){
+        cancelInput();
         pages.disconnected();
         clearFeedback();
     }
@@ -353,7 +354,7 @@ final class CoverV2 {
         Long down=heldPad.get(key);
         boolean same=down!=null && down==event.getDownTime();
         if(same && (event.getAction()==KeyEvent.ACTION_UP || event.isCanceled()))heldPad.remove(key);
-        return forwardPad(event,remoteTarget()>1,button->{
+        return forwardPad(event,remoteTarget()>=0,button->{
             if(same)return;
             heldPad.put(key,event.getDownTime());
             host.send(button);
@@ -413,10 +414,14 @@ final class CoverV2 {
             feedback("请接好 HDMI 并恢复双屏后再试");
             return;
         }
+        long serial=SamsungCoverInput.lease(owner,sink);
+        long connection=DisplaySession.connection(owner);
         host.prepareSetup();
         feedback("正在打开"+("setup-wizard".equals(mode)?"设置向导":"故障排查")+"…");
         cancelOpening=RemoteSetup.openCover(owner.getApplicationContext(),mode,sink,display,
-                ()->!released && tab==2 && host.output()==sink && host.playerDisplay()==display,
+                ()->!released && tab==2 && host.output()==sink && host.playerDisplay()==display
+                        && connection==DisplaySession.connection(owner)
+                        && (!SamsungCoverInput.controller(owner) || serial>=0 && serial==SamsungCoverInput.lease(owner,sink)),
                 error->{
                     cancelOpening=null;
                     if(released || tab!=2)return;
@@ -437,7 +442,7 @@ final class CoverV2 {
         Object request=new Object();
         fullscreenRequest=request;
         service.watch.manual();
-        CoverFullscreen.request(service,display,sink,()->fullscreenRequest==request,message->{
+        CoverFullscreen.request(owner,service,display,sink,()->fullscreenRequest==request,message->{
             if(fullscreenRequest!=request)return;
             fullscreenRequest=null;
             if(!remoteVisible() || host.output()!=sink || host.playerDisplay()!=display)return;

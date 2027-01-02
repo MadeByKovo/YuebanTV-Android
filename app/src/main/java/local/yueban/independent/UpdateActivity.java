@@ -218,6 +218,17 @@ public final class UpdateActivity extends PosterSettingsActivity {
         int side=skin!=null && skin.desktop!=null?Math.max(SettingsUi.dp(this,18),MaterialPopups.size(this,36,40)):SettingsUi.dp(this,18);
         body.setPadding(side,SettingsUi.dp(this,12),side,SettingsUi.dp(this,18)); scroll.addView(body); setContentView(scroll);
         content=new Content(this,main,body,false);
+        if(skin!=null && skin.desktop!=null && Flip5Cards.localCards(this)){
+            int edge=Flip5Cards.screenPx(this,16);
+            body.setPadding(edge,edge,edge,edge);
+            new CoverAlert(this,skin.desktop).styleBody(body);
+            scroll.setOnApplyWindowInsetsListener((v,in)->{
+                android.graphics.Rect frame=getWindowManager().getCurrentWindowMetrics().getBounds();
+                android.graphics.Rect safe=CoverPanelLayout.insets(this,in,frame.width(),frame.height());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);return in;
+            });
+            scroll.requestApplyInsets();
+        }
         if (state == null && !UpdateCenter.ready &&
                 (getIntent().getBooleanExtra("check_now", false) || UpdateCenter.offer == null))
             UpdateCenter.check(this,null);

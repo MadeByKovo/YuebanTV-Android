@@ -10,6 +10,7 @@ final class MaterialGames {
     private final HomeActivity activity;
     private final MaterialHome home;
     private final GameSection games;
+    private final CoverGameShelf coverShelf;
     MaterialGames(MaterialHome home,LinearLayout host,boolean portrait,int railWidth){
         this.home=home;
         activity=(HomeActivity)home.getContext();
@@ -20,12 +21,19 @@ final class MaterialGames {
         int h=window.availableHeightPx-padding-home.px(MaterialHome.HEADER_HEIGHT+(portrait?MaterialHome.COMPACT_NAV:0));
         AmbientStyle style=AmbientStyle.classicGame(activity,Math.max(1,w),Math.max(1,h),!home.motion,home.style);
         boolean hasEmulator=home.apps.stream().anyMatch(app->visibleGame(app) && emulator(app));
-        games.renderClassic(host,style,home.position.gameState,hasEmulator?this::configure:null);
+        if(home.cover!=null){
+            games.beginClassic(style,home.position.gameState,hasEmulator?this::configure:null);
+            coverShelf=new CoverGameShelf(activity,home,host,games);
+        }else{
+            coverShelf=null;
+            games.renderClassic(host,style,home.position.gameState,hasEmulator?this::configure:null);
+        }
     }
     boolean restore(){return games.restoreLaunchFocus(home);}
-    boolean move(View from,int key){return games.posterMove(from,key);}
+    boolean move(View from,int key){return coverShelf!=null?coverShelf.move(from,key):games.posterMove(from,key);}
     boolean backToCategory(){
         if(!(home.findFocus() instanceof PosterGameList.Line))return false;
+        if(coverShelf!=null)return coverShelf.category.requestFocusFromTouch();
         View tab=home.findViewWithTag("game:category:"+games.posterState.filter);
         return tab!=null && tab.requestFocusFromTouch();
     }

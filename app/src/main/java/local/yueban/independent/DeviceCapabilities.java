@@ -22,26 +22,16 @@ final class DeviceCapabilities {
     }
 
     static boolean isHdmi(Display display) {
-        if (!isPresentation(display)) return false;
-        String description = display.toString();
-        if ("HDMI".equalsIgnoreCase(display.getName())) return true;
-        if (Build.VERSION.SDK_INT >= 31 && display.getDeviceProductInfo() != null) {
-            int connection = display.getDeviceProductInfo().getConnectionToSinkType();
-            if (connection == android.hardware.display.DeviceProductInfo.CONNECTION_TO_SINK_DIRECT
-                    || connection == android.hardware.display.DeviceProductInfo.CONNECTION_TO_SINK_TRANSITIVE)
-                return true;
-        }
-        return description.contains("type HDMI") || description.contains("type EXTERNAL");
+        return isPresentation(display) && wiredMirror(display);
+    }
+
+    static boolean simulatedOutput(String info) {
+        return info.contains("type VIRTUAL") || info.contains("type OVERLAY");
     }
 
     static Display presentationDisplay(Context context) {
-        DisplayManager manager = context.getSystemService(DisplayManager.class);
-        if (manager != null) {
-            for (Display display : manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
-                if (isPresentation(display)) return display;
-            }
-        }
-        return null;
+        Display d = DisplayRoute.read(context).settings();
+        return isPresentation(d) ? d : null;
     }
 
     private static boolean builtInPanel(Display display) {
@@ -60,7 +50,11 @@ final class DeviceCapabilities {
 
     // In mirror mode One UI can mark the logical HDMI display OFF while the wired sink is active.
     static boolean wiredMirror(Display display) {
-        return publicSecondary(display) && hasWiredConnection(display);
+        if (display==null || !display.isValid()) return false;
+        try {
+            DisplayRoute.Port p = new DisplayRoute.Port(display,null);
+            return p.presentation && p.cable();
+        } catch (RuntimeException | LinkageError unavailable) { return false; }
     }
 
     // Observation only. Never select a destination or relax wiredMirror() on this evidence.
@@ -83,7 +77,7 @@ final class DeviceCapabilities {
         return false;
     }
 
-    private static boolean hasWiredConnection(Display display) {
+    static boolean hasWiredConnection(Display display) {
         if (wiredProduct(display)) return true;
         String info = display.toString();
         return "HDMI".equalsIgnoreCase(display.getName()) || info.contains("type EXTERNAL") || info.contains("type HDMI");
@@ -109,44 +103,15 @@ final class DeviceCapabilities {
     }
 
     static Display settingsMirror(Context context) {
-        Display selected = mirrorDisplay(context);
-        if (selected != null) return selected;
-        // Keep the manual selector available when an older display reports only
-        // a public presentation and the same generic name as the primary panel.
-        DisplayManager manager = context.getSystemService(DisplayManager.class);
-        if (manager != null) {
-            for (Display display : manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
-                if (mirrorTarget(display)) return display;
-            }
-        }
-        return null;
+        return DisplayRoute.read(context).settings();
     }
 
     static Display mirrorDisplay(Context context) {
-        DisplayManager manager = context.getSystemService(DisplayManager.class);
-        if (manager == null) return null;
-        Display primary = manager.getDisplay(Display.DEFAULT_DISPLAY);
-        Display fallback = null;
-        for (Display display : manager.getDisplays()) {
-            // Fold panels share the system-localized primary name even when type is hidden from apps.
-            if ((primary != null && primary.getName().equals(display.getName())) || builtInPanel(display)) continue;
-            if (wiredMirror(display)) return display;
-            if (fallback == null && isPresentation(display) && display.getState() == Display.STATE_ON) fallback = display;
-        }
-        return fallback;
+        return DisplayRoute.read(context).mirror();
     }
 
-    // Used only to select the existing wired-display settings layout. Older Android
-    // releases expose no public product-info API; unknown types keep the phone layout.
     static boolean hasPhysicalPresentation(Context context) {
-        DisplayManager manager = context.getSystemService(DisplayManager.class);
-        if (manager == null) return false;
-        for (Display display : manager.getDisplays()) {
-            if (!mirrorTarget(display)) continue;
-            if (wiredMirror(display) || (Build.VERSION.SDK_INT >= 31 && display.getDeviceProductInfo() != null))
-                return true;
-        }
-        return false;
+        return DisplayRoute.read(context).physicalPresentation();
     }
 
     static boolean canOpenHome(Activity activity, Display target) {

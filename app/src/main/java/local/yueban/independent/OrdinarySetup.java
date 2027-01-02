@@ -446,6 +446,25 @@ final class OrdinarySetup {
             message("此设备无法打开「"+action.label+"」，请在系统设置中手动检查");
         }
     }
+    private void previewCover(){
+        if(!live())return;
+        worker.execute(()->{
+            String text=CoverDiagnostics.report(app);
+            main.post(()->{
+                if(!live())return;
+                SettingsUi.dialog(host).setTitle("副屏诊断 · 只读").setMessage(text)
+                        .setPositiveButton("保存 TXT",(d,w)->host.saveCoverReport(text))
+                        .setNeutralButton("复制文本",(d,w)->{
+                            try{
+                                app.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
+                                        android.content.ClipData.newPlainText("悦伴副屏诊断",text));
+                                message("已复制副屏诊断");
+                            }catch(RuntimeException denied){message("无法复制，请尝试保存 TXT");}
+                        })
+                        .setNegativeButton("取消",null).show();
+            });
+        });
+    }
     private void more(){
         if(!ready())return;
         if(passiveRead)cancelRead();
@@ -460,12 +479,17 @@ final class OrdinarySetup {
                 if(ticket!=generation || !live())return;
                 reading=false;
                 if(dirty)displayChanged();
-                SettingsUi.dialog(host).setTitle("更多检测").setMessage(info)
+                android.app.AlertDialog.Builder builder=SettingsUi.dialog(host).setTitle("更多检测").setMessage(info);
+                android.app.AlertDialog more=builder.setView(MirrorHelp.section(builder.getContext()))
+                        .setNegativeButton("导出副屏诊断",(d,w)->previewCover())
                         .setPositiveButton("返回",null)
                         .setNeutralButton("存储设置",(d,w)->{
                             try{open(Settings.ACTION_INTERNAL_STORAGE_SETTINGS);}
                             catch(RuntimeException unavailable){message("请在系统设置中查看存储空间");}
-                        }).show();
+                        }).create();
+                // Keep the original message-only focus even on content-first templates.
+                more.setOnShowListener(d->SettingsUi.focusContent(more,false));
+                more.show();
             });
         });
     }

@@ -1,7 +1,12 @@
 package local.yueban.independent;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.widget.Toast;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import android.graphics.Bitmap;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
@@ -60,6 +65,7 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         setTheme(guided?R.style.AppTheme:R.style.PhonePairPopupTheme);
         super.onCreate(state);
         if(guided){
+            if(state!=null)pendingReport=state.getString("coverReport");
             RemoteSetup.restore(this,state);
             setup=new OrdinarySetup(this,SetupReturn.restore(this,state));
             fitPair=setup::fit;
@@ -73,6 +79,16 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
             MonitorLayout.fitWindow(this);
         }
         getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        renderPair();
+        getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+    }
+
+    // The pairing host and invitation do not change when the screen moves between displays.
+    private boolean localPanel(){
+        return !mirrored() && CoverChildPanel.eligible(this);
+    }
+    private void renderPair(){
+        boolean cover=localPanel();
         class PairViewport extends FrameLayout {
             java.util.function.BiConsumer<Integer,Integer> sizePanel;
             PairViewport(){super(PhonePairActivity.this);}
@@ -92,21 +108,23 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         LinearLayout layout = new LinearLayout(this);
         layout.setGravity(Gravity.CENTER);
         layout.setClickable(true);
-        scroll.addView(layout);
-        viewport.addView(scroll, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        if(!cover){
+            scroll.addView(layout);
+            viewport.addView(scroll, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        }
         code = new ImageView(this);
         code.setContentDescription("手机遥控配对二维码");
         code.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        layout.addView(code);
+        if(!cover)layout.addView(code);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setPadding(dp(12), dp(10), dp(12), dp(10));
         controls.setOrientation(LinearLayout.VERTICAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        layout.addView(controls);
-        label(controls, "扫码连接手机", 21);
+        if(!cover)layout.addView(controls);
+        TextView title=label(controls, "扫码连接手机", 21);
         message = label(controls, "", 17);
-        label(controls, "遥控使用明文 HTTP，仅限可信家庭网络。请勿分享二维码。", 14);
+        TextView privacy=label(controls, "遥控使用明文 HTTP，仅限可信家庭网络。请勿分享二维码。", 14);
         wifi = button(controls, "连接 Wi-Fi", () -> {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
             catch (RuntimeException unavailable) { message.setText("请在主机的系统设置中连接网络。"); }
@@ -129,8 +147,47 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         wifi.setId(R.id.pair_wifi);
         toggle.setId(R.id.pair_toggle);
         forget.setId(R.id.pair_forget);
-        tvPair=TvSettingsPopup.enabled(this);
-        fitPair=viewport::requestLayout;
+        tvPair=!cover && TvSettingsPopup.enabled(this);
+        fitPair=()->{
+            if(cover==localPanel()){viewport.requestLayout();return;}
+            // Only this Activity handles display configuration changes in place.
+            // Recreate views, preserving the current status and the current QR drawable.
+            ImageView oldCode=code;
+            TextView oldMessage=message;
+            Button oldWifi=wifi,oldToggle=toggle,oldForget=forget;
+            renderPair();
+            code.setImageDrawable(oldCode.getDrawable());
+            message.setText(oldMessage.getText());
+            wifi.setVisibility(oldWifi.getVisibility());
+            toggle.setVisibility(oldToggle.getVisibility());
+            toggle.setText(oldToggle.getText());
+            forget.setVisibility(oldForget.getVisibility());
+        };
+        if(cover){
+            CoverChildPanel panel=new CoverChildPanel(this,false);
+            panel.setTag("cover:pair");
+            controls.removeView(title);
+            controls.removeView(close);
+            int gap=panel.px(Flip5Cards.GAP);
+            controls.setPadding(gap,gap,gap,gap);
+            panel.type(message,28);
+            panel.type(privacy,26);
+            message.setPadding(0,0,0,gap);
+            privacy.setPadding(0,0,0,0);
+            privacy.setTextColor(skin.desktop.secondary);
+            for(Button action:new Button[]{wifi,toggle,forget}){
+                panel.action(action);
+                ((LinearLayout.LayoutParams)action.getLayoutParams()).topMargin=gap;
+            }
+            layout.setOrientation(LinearLayout.VERTICAL);
+            layout.addView(code,new LinearLayout.LayoutParams(-2,-2));
+            scroll.setBackgroundColor(skin.desktop.page);
+            scroll.addView(panel.scanBody(code,layout,controls));
+            panel.mount(title,close,scroll);
+            viewport.addView(panel,new FrameLayout.LayoutParams(-1,-1));
+            setContentView(viewport);
+            return;
+        }
         viewport.sizePanel=(w,h)->{
             ResponsiveLayout window = ResponsiveLayout.from(this);
             // During rotation, never combine the old portrait bounds and new landscape metrics.
@@ -179,7 +236,6 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
             }
         }
         setContentView(viewport);
-        getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
     }
 
     private void ensurePairFocus(){
@@ -309,9 +365,49 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
         super.onPause();
     }
 
+    private static final int SAVE_REPORT=5295;
+    private String pendingReport;
+
+    void saveCoverReport(String text){
+        if(pendingReport!=null)return;
+        pendingReport=text;
+        try{
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TITLE,"悦伴副屏诊断-"+BuildConfig.VERSION_CODE+".txt"),SAVE_REPORT);
+        }catch(RuntimeException unavailable){
+            pendingReport=null;
+            Toast.makeText(this,"无法打开文件选择器，请使用复制文本",Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=SAVE_REPORT)return;
+        String text=pendingReport;
+        pendingReport=null;
+        if(text==null || result!=RESULT_OK)return;
+        Uri uri=data==null?null:data.getData();
+        if(uri==null || !"content".equals(uri.getScheme())){
+            Toast.makeText(this,"未取得保存位置",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Context app=getApplicationContext();
+        new Thread(()->{
+            try(OutputStream out=app.getContentResolver().openOutputStream(uri,"w")){
+                if(out==null)throw new java.io.IOException();
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+            }catch(Exception failed){
+                main.post(()->Toast.makeText(app,"保存失败，请使用复制文本",Toast.LENGTH_LONG).show());
+                return;
+            }
+            main.post(()->Toast.makeText(app,"已保存副屏诊断",Toast.LENGTH_SHORT).show());
+        },"cover-export").start();
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if(setup!=null){
+            if(pendingReport!=null)state.putString("coverReport",pendingReport);
             setup.save(state);
             SetupReturn.saveAcceptance(this,state);
             RemoteSetup.save(this,state);
@@ -330,12 +426,8 @@ public final class PhonePairActivity extends PosterSettingsActivity implements D
     }
     @Override public void onDisplayAdded(int id) {
         if(setup!=null){updateSetupOutput();return;}
-        // Returning to the guide must survive cable insertion during scanning.
-        if(getIntent().getBooleanExtra(GUIDE_PAIR,false))return;
-        if (ScreenRoute.target(this) != Display.DEFAULT_DISPLAY || isFinishing()) return;
-        Display television = ScreenRoute.television(this);
-        if (television != null && television.getDisplayId() == id && ScreenRoute.openTelevisionHome(this, television))
-            finishAffinity();
+        // The invitation belongs to this live page. Preserve it on cable changes.
+        DisplaySession.observe(this);
     }
 
     @Override public void onConfigurationChanged(android.content.res.Configuration config){

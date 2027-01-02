@@ -139,12 +139,15 @@ public class RemoteHdmi270Test {
     @Test public void flip5ActiveMirrorHasNoIndependentActivityRouteAndAcknowledgesPrimaryFocus() throws Exception {
         org.robolectric.shadows.ShadowBuild.setModel("SM-F731B");
         Policy.allow=false;
-        assertEquals(Display.DEFAULT_DISPLAY,RemoteSetup.screen(app,RemoteSetup.output(app)));
-        try(var primary=Robolectric.buildActivity(Activity.class).setup().visible().windowFocusChanged(true)){
+        assertEquals(hdmi,RemoteSetup.screen(app,RemoteSetup.output(app)));
+        try(var primary=Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true)){
             android.view.View root=primary.get().getWindow().getDecorView();
             ReflectionHelpers.setField(ReflectionHelpers.getField(root,"mAttachInfo"),"mWindowVisibility",android.view.View.VISIBLE);
             root.dispatchWindowVisibilityChanged(android.view.View.VISIBLE);
             assertSame(primary.get(), PhoneRemoteInput.televisionActivity(Display.DEFAULT_DISPLAY,false));
+            // Home startup can issue unrelated setup intents before this request.
+            while(shadowOf(primary.get()).getNextStartedActivityForResult()!=null){}
+            assertEquals(Display.DEFAULT_DISPLAY,RemoteSetup.screen(app,RemoteSetup.output(app)));
             Future<Void> result=open();
             var start=launch(primary.get(),result);
             ActivityOptions options=ReflectionHelpers.callStaticMethod(ActivityOptions.class,"fromBundle",from(Bundle.class,start.options));
@@ -172,6 +175,20 @@ public class RemoteHdmi270Test {
         try(var primary=Robolectric.buildActivity(Activity.class).setup().visible().windowFocusChanged(true)){
             denied(open());
             assertNull(shadowOf(primary.get()).getNextStartedActivity());
+        }
+    }
+
+    @Test public void modifiedFirmwareCanKeepAVisibleLocalHomeWhenBothTasksAreDenied() throws Exception {
+        org.robolectric.shadows.ShadowBuild.setModel("SM-F9460");
+        Policy.allow=false;
+        try(var primary=Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true)){
+            android.view.View root=primary.get().getWindow().getDecorView();
+            ReflectionHelpers.setField(ReflectionHelpers.getField(root,"mAttachInfo"),"mWindowVisibility",android.view.View.VISIBLE);
+            root.dispatchWindowVisibilityChanged(android.view.View.VISIBLE);
+            assertSame(primary.get(),PhoneRemoteInput.hdmiOwner());
+            assertEquals(0,RemoteSetup.screen(app,RemoteSetup.output(app)));
+            Policy.homeAllowed=true;
+            assertEquals(hdmi,RemoteSetup.screen(app,RemoteSetup.output(app)));
         }
     }
 

@@ -50,6 +50,7 @@ final class MaterialHome extends LinearLayout {
         }
     }
     private final boolean previewEnabled, dynamicRail, phonePortrait;
+    final Flip5Cards cover;
     // When returning from a portrait app the resource configuration and the
     // actual window may rotate in separate frames. Use one size for both axes and scale.
     private static Point windowSize(HomeActivity a){
@@ -67,6 +68,8 @@ final class MaterialHome extends LinearLayout {
         return portrait?Math.min(density,width/400f):Math.min(width/1280f,height/720f);
     }
     boolean needsWindowUpdate(HomeActivity a){
+        if((cover!=null)!=Flip5Cards.active(a))return true;
+        if(cover!=null)return cover.resized(a);
         Point size=windowSize(a);
         if(size==null)return false;
         return (size.x!=size.y && phonePortrait!=(size.y>size.x))
@@ -103,6 +106,23 @@ final class MaterialHome extends LinearLayout {
 
     }
 
+    @Override protected void onDraw(android.graphics.Canvas canvas){
+        super.onDraw(canvas);
+        if(cover!=null){
+            // Carry the rail colour under the camera / gesture mask without
+            // extending its hit targets or moving the scrollable viewport.
+            int state=canvas.save();
+            canvas.clipRect(0,0,nav.getRight(),getHeight());
+            canvas.drawColor(style.nav);
+            canvas.restoreToCount(state);
+        }
+    }
+    @Override protected void onMeasure(int width,int height){
+        if(cover!=null && MeasureSpec.getMode(height)==MeasureSpec.EXACTLY){
+            cover.fit(MeasureSpec.getSize(width),MeasureSpec.getSize(height));
+        }
+        super.onMeasure(width,height);
+    }
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         if(dynamicRail && content!=null && content.getWidth()>0){
@@ -200,12 +220,14 @@ final class MaterialHome extends LinearLayout {
         if(!position.section.equals("home") || !(getContext() instanceof HomeActivity))return;
         HomeActivity activity=(HomeActivity)getContext();
         clock.setVisibility(activity.enabledInfo("time")?VISIBLE:GONE);
+        if(cover!=null){cover.status(network);return;}
         if(overviewInfo==null)return;
         String summary=activity.materialOverviewSummary();
         overviewInfo.setText(summary);
         overviewInfo.setVisibility(summary.isEmpty()?GONE:VISIBLE);
     }
     void updateStatus(String value){
+        if(cover!=null)cover.status(value);
         network=value;status.setText(value+"     ");
         TextView overview=panel.findViewWithTag("material:device-status");
         if(overview!=null)overview.setText(value);
@@ -219,6 +241,7 @@ final class MaterialHome extends LinearLayout {
         box.setClipChildren(false);box.setClipToPadding(false);return box;
     }
     GradientDrawable surface(int color,boolean selected){
+        if(cover!=null)return cover.surface(color,selected);
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(px(MaterialStyle.RADIUS));
         if(selected)d.setStroke(px(MaterialStyle.STROKE),style.stroke);return d;
     }
@@ -238,14 +261,17 @@ final class MaterialHome extends LinearLayout {
         Point size=windowSize(a);
         android.util.DisplayMetrics metrics=a.getResources().getDisplayMetrics();
         int width=size==null?metrics.widthPixels:size.x, height=size==null?metrics.heightPixels:size.y;
-        phonePortrait=size!=null && width!=height ? height>width
+        boolean onCover=Flip5Cards.active(a);
+        phonePortrait=!onCover && (size!=null && width!=height ? height>width
                 : a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT
                   && !a.isInMultiWindowMode() && !ScreenRoute.cover(a)
-                  && a.getWindowManager().getDefaultDisplay().getDisplayId()==Display.DEFAULT_DISPLAY;
+                  && a.getWindowManager().getDefaultDisplay().getDisplayId()==Display.DEFAULT_DISPLAY);
         unit=scaleFor(phonePortrait,width,height,metrics.density);
-        dynamicRail=!phonePortrait && a.getSharedPreferences("material_home",0).getInt("rail_mode",1)==1;
+        style=palette;
+        cover=onCover?new Flip5Cards(this,a):null;
+        dynamicRail=cover==null && !phonePortrait && a.getSharedPreferences("material_home",0).getInt("rail_mode",1)==1;
         previewEnabled=a.getSharedPreferences("material_home",0).getInt("nav_preview",0)==1;
-        this.settingsFactory=settingsFactory;style=palette;position=saved;motion=animate;tv=MaterialTv.read(a);
+        this.settingsFactory=settingsFactory;position=saved;motion=animate;tv=MaterialTv.read(a);
         transitions=new MaterialMotion(tv.effect,animate);
         this.pins=pins;this.recent=recent;this.apps=apps;this.open=open;this.launch=launch;this.network=network;
         setBackgroundColor(style.page);setClipChildren(false);
@@ -280,6 +306,10 @@ final class MaterialHome extends LinearLayout {
         for(String id:ids){
             String name=id.equals("library")?"我的应用":id.equals("games")?"我的游戏":id.equals("pcstream")?"电脑串流":id.equals("settings")?"悦伴设置":navPrefs.displayName(id);
             if(!id.equals("settings") && !navPrefs.displayName(id).equals(NavigationPreferences.label(id)))name=navPrefs.displayName(id);
+            if(cover!=null){
+                cover.addDestination(rail,id,name,()->enterSection(id));
+                continue;
+            }
             TextView item=label(name,tv.dim(16,22),style.text);
             MaterialSymbol icon=new MaterialSymbol(id,style.icon,style.nav,style.nav,false);
             icon.setBounds(0,0,px(tv.dim(20,25)),px(tv.dim(20,25)));item.setCompoundDrawables(icon,null,null,null);
@@ -302,7 +332,12 @@ final class MaterialHome extends LinearLayout {
         header.addView(quick, cell(quickSize, quickSize, 0));
         bind(quick, "quick", controls, style.nav);
         rail.setPadding(px(9),phonePortrait?0:px(20),px(9),phonePortrait?0:px(16));
-        if(phonePortrait)status.setVisibility(GONE);
+        if(cover!=null){
+            cover.rail(nav,rail,brand,content);
+            cover.header(header,heading,clock,quick);
+            cover.status(network);
+        }
+        if(phonePortrait || cover!=null)status.setVisibility(GONE);
 
         if (dynamicRail) {
             compactRail=column();
@@ -359,9 +394,10 @@ final class MaterialHome extends LinearLayout {
         LibraryViewport(){super(MaterialHome.this.getContext());setFocusable(false);}
         @Override protected void onMeasure(int width,int height){
             int available=Math.max(1,MeasureSpec.getSize(height));
-            visibleRows=Math.max(1,available/Math.max(1,px(tv.dim(126,160))));
-            pitch=Math.max(1,available/visibleRows);
-            bottomSpace=available-visibleRows*pitch;
+            int desired=cover==null?px(tv.dim(126,160)):Math.max(cover.px(156),cover.captionHeight()+cover.px(104));
+            visibleRows=Math.max(1,available/Math.max(1,desired));
+            pitch=Math.max(cover==null?1:desired,available/visibleRows);
+            bottomSpace=Math.max(0,available-visibleRows*pitch);
             super.onMeasure(width,height);
         }
         int aligned(int y){
@@ -401,7 +437,7 @@ final class MaterialHome extends LinearLayout {
         libraryViewport=new LibraryViewport();
         libraryViewport.addView(column());
         LayoutParams gridArea=new LayoutParams(-1,0,1);
-        gridArea.topMargin=px(8);
+        gridArea.topMargin=cover!=null?cover.px(8):px(8);
         libraryPane.addView(libraryViewport,gridArea);
         stage.addView(libraryPane);
     }
@@ -431,6 +467,11 @@ final class MaterialHome extends LinearLayout {
         if(focused!=null && focused.getTag() instanceof String)position.tag=(String)focused.getTag();
     }
     boolean back(){
+        if(cover!=null && "library".equals(position.section) && cover.exitManagement()){
+            cover.libraryTools(libraryTools,this::showSection);
+            if(!isInTouchMode())libraryTools.getChildAt(3).requestFocus();
+            return true;
+        }
         if("games".equals(position.section) && gamesPage!=null && gamesPage.backToCategory())return true;
         if(position.section.equals("settings") && settings!=null && settings.back())return true;
         if (dynamicRail && content.hasFocus()) return findViewWithTag("material:nav-"+position.section).requestFocus();
@@ -462,6 +503,7 @@ final class MaterialHome extends LinearLayout {
             position.offsets.put(next,0);
             viewport.scrollTo(0,0);
         }
+        if(cover!=null && isInTouchMode())return;
         View target="games".equals(next)?stage.findViewWithTag("game:category:all"):firstControl(stage);
         if(target==null || !target.requestFocusFromTouch())
             findViewWithTag("material:quick").requestFocusFromTouch();
@@ -484,6 +526,7 @@ final class MaterialHome extends LinearLayout {
         if(rail.findViewWithTag("material:nav-"+next)==null || position.section.equals(next))return;
         if(settings!=null && position.section.equals("settings"))settings.saveOffset();
         if(viewport.getVisibility()==VISIBLE)position.offsets.put(position.section,viewport.getScrollY());
+        if(cover!=null && cover.exitManagement())cover.libraryTools(libraryTools,this::showSection);
         position.section=next;
         if(getContext() instanceof HomeActivity)((HomeActivity)getContext()).onMaterialSection(next);
         position.tag=position.last.getOrDefault(next,"material:nav-"+next);
@@ -504,11 +547,12 @@ final class MaterialHome extends LinearLayout {
         }
         String section=position.section;
         boolean home=section.equals("home");
-        footer.setVisibility(phonePortrait || "games".equals(section)?GONE:VISIBLE);
+        footer.setVisibility(cover!=null || phonePortrait || "games".equals(section)?GONE:VISIBLE);
         overviewInfo.setVisibility(GONE);
         updateBackdrop();
         clock.setVisibility(VISIBLE);
-        heading.setText(((TextView)rail.findViewWithTag("material:nav-"+section)).getText());
+        View destination=rail.findViewWithTag("material:nav-"+section);
+        heading.setText(cover==null?((TextView)destination).getText():destination.getContentDescription());
         for(int i=1;i<rail.getChildCount();i++){
             View item=rail.getChildAt(i);
             item.setSelected(("material:nav-"+section).equals(item.getTag()));
@@ -560,7 +604,9 @@ final class MaterialHome extends LinearLayout {
         }
         if(!home)renderedFilter=position.filter;
         panel.removeAllViews();
-        if(home){
+        if(home && cover!=null){
+            cover.overview(panel,rail.findViewWithTag("material:nav-games")!=null,()->enterSection("games"));
+        }else if(home){
             LinearLayout top=new LinearLayout(getContext());if(phonePortrait)top.setOrientation(VERTICAL);panel.addView(top);
             LinearLayout pinned=group(top,"常用应用",2,style.page);
             LinearLayout pinRow=new LinearLayout(getContext());pinned.addView(pinRow);
@@ -624,6 +670,9 @@ final class MaterialHome extends LinearLayout {
             if(watchVisible)HongguoWatchPanel.attach(this,group(gamesRow,"继续观看",1,style.card),tileHeight);
         }else{
             LinearLayout tools=libraryTools;tools.removeAllViews();
+            if(cover!=null){
+                cover.libraryTools(tools,this::showSection);
+            }else{
             String[] filters={"全部应用","常用应用","最近使用"};
             for(int i=0;i<filters.length;i++){
                 final int index=i;
@@ -639,32 +688,42 @@ final class MaterialHome extends LinearLayout {
             button(tools,"manage","整理常用",()->open.accept("manage"));
             button(tools,"choose","添加常用",()->open.accept("choose:add"));
             button(tools,"customize","显示管理",()->open.accept("customize"));
+            }
             ViewGroup matrix=new ViewGroup(getContext()){
                 int columns,step;
                 @Override protected void onMeasure(int w,int h){
                     int width=MeasureSpec.getSize(w);
-                    columns=tv.columns(width,px(MaterialStyle.APP_WIDTH));
+                    columns=cover==null?tv.columns(width,px(MaterialStyle.APP_WIDTH)):
+                            Math.max(1,Math.min(4,width/cover.px(getResources().getConfiguration().fontScale>1.15f?172:132)));
                     libraryColumns=columns;
                     step=width/columns;
-                    int gap=px(MaterialStyle.GAP);
+                    int gap=cover!=null?cover.px(8):px(MaterialStyle.GAP);
                     for(int i=0;i<getChildCount();i++)getChildAt(i).measure(
                             MeasureSpec.makeMeasureSpec(Math.max(1,step-gap),MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(Math.max(1,Math.min(px(tv.dim(112,146)),libraryViewport.pitch-gap)),MeasureSpec.EXACTLY));
+                            MeasureSpec.makeMeasureSpec(Math.max(1,cover!=null?libraryViewport.pitch-gap:Math.min(px(tv.dim(112,146)),libraryViewport.pitch-gap)),MeasureSpec.EXACTLY));
                     setMeasuredDimension(width,((getChildCount()+columns-1)/columns)*libraryViewport.pitch+libraryViewport.bottomSpace);
                 }
                 @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
                     for(int i=0;i<getChildCount();i++){
                         View tile=getChildAt(i);
-                        int x=(i%columns)*step+px(MaterialStyle.GAP/2),y=(i/columns)*libraryViewport.pitch+(libraryViewport.pitch-tile.getMeasuredHeight())/2;
+                        int x=(i%columns)*step+(cover==null?px(MaterialStyle.GAP/2):cover.px(4)),y=(i/columns)*libraryViewport.pitch+(libraryViewport.pitch-tile.getMeasuredHeight())/2;
                         tile.layout(x,y,x+tile.getMeasuredWidth(),y+tile.getMeasuredHeight());
                     }
                 }
             };
             List<AppCatalog.Entry> visible=position.filter==1?pins:position.filter==2?recent:apps;
-            for(AppCatalog.Entry app:visible)matrix.addView(appEntry("installed-",app,false));
+            for(AppCatalog.Entry app:visible)matrix.addView(cover==null?appEntry("installed-",app,false):cover.appTile(app,"installed-",92));
             libraryGrid=matrix;
             panel.addView(matrix);
-            if(visible.isEmpty())panel.addView(label("暂无可显示的应用",16,style.secondary));
+            if(visible.isEmpty()){
+                TextView empty=label("暂无可显示的应用",16,style.secondary);
+                if(cover!=null){
+                    empty.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,cover.px(28));
+                    empty.setGravity(Gravity.CENTER);
+                    empty.setMinHeight(cover.px(120));
+                }
+                panel.addView(empty);
+            }
         }
         restoreViewport(section);
     }
@@ -786,7 +845,10 @@ final class MaterialHome extends LinearLayout {
         String id=String.valueOf(view.getTag());
         if(usable(view) && id.startsWith("material:")){
             int index=-1;
-            if(id.startsWith("material:pin-"))index=0;
+            if(cover!=null && (id.startsWith("material:recent-") || id.startsWith("material:game-")))index=2;
+            else if(cover!=null && id.equals("material:games"))index=1;
+            else if(cover!=null && id.startsWith("material:hongguo-"))index=3;
+            else if(id.startsWith("material:pin-"))index=0;
             else if(id.startsWith("material:recent-"))index=phonePortrait?1:0;
             else if(id.startsWith("material:game-"))index=2;
             else if(id.equals("material:games"))index=3;
@@ -807,7 +869,16 @@ final class MaterialHome extends LinearLayout {
             List<List<View>> bands=new java.util.ArrayList<>();
             for(int i=0;i<6;i++)bands.add(new java.util.ArrayList<>());
             overviewRows(panel,bands);
-            if(!phonePortrait && bands.get(2).size()==1 && bands.get(2).get(0).getTag().toString().startsWith("material:hongguo-")){
+            // The games heading is above the right column only. Moving through
+            // the left column should go directly between pinned and recent apps.
+            if(cover!=null && !bands.get(1).isEmpty() &&
+                    ((up && tag.startsWith("material:recent-")) ||
+                    (down && tag.startsWith("material:pin-") && !bands.get(2).isEmpty()))){
+                View heading=bands.get(1).get(0);
+                int left=centerX(heading)-heading.getWidth()/2;
+                if(centerX(from)<left && centerX(bands.get(2).get(0))<left)bands.get(1).clear();
+            }
+            if(cover==null && !phonePortrait && bands.get(2).size()==1 && bands.get(2).get(0).getTag().toString().startsWith("material:hongguo-")){
                 if(key==KeyEvent.KEYCODE_DPAD_LEFT && bands.get(2).contains(from))
                     return goTo(from,panel.findViewWithTag("material:games"),key,repeated);
                 if(up && tag.equals("material:games"))bands.get(2).clear();
@@ -824,7 +895,7 @@ final class MaterialHome extends LinearLayout {
                     // The three filters align from the left, the three management actions from the right.
                     List<View> buttons=controls(libraryTools,0,libraryTools.getChildCount());
                     int index=buttons.indexOf(from);
-                    int column=index<3?index:libraryColumns-(buttons.size()-index);
+                    int column=cover!=null?index:index<3?index:libraryColumns-(buttons.size()-index);
                     int slot=Math.max(0,Math.min(Math.min(libraryColumns,count)-1,column));
                     return goTo(from,libraryGrid.getChildAt(slot),key,repeated);
                 }
@@ -834,7 +905,7 @@ final class MaterialHome extends LinearLayout {
             int i=libraryGrid.indexOfChild(from);
             if(up && i<libraryColumns){
                 List<View> buttons=controls(libraryTools,0,libraryTools.getChildCount());
-                int slot=i<3?i:buttons.size()-(libraryColumns-i);
+                int slot=cover!=null?i:i<3?i:buttons.size()-(libraryColumns-i);
                 View target=slot>=0 && slot<buttons.size() && (i<3 || slot>=3)?buttons.get(slot):nearest(from,buttons);
                 return goTo(from,target,key,repeated);
             }
@@ -938,10 +1009,14 @@ final class MaterialHome extends LinearLayout {
     }
     void bind(View item,String id,Runnable action,int color){
         item.setDefaultFocusHighlightEnabled(false);item.setTag("material:"+id);
-        item.setFocusable(true);item.setFocusableInTouchMode(true);item.setOnClickListener(v->action.run());
+        item.setFocusable(true);item.setFocusableInTouchMode(cover==null);item.setOnClickListener(v->action.run());
         boolean navigation=id.startsWith("nav-");
         if(navigation){
             android.graphics.drawable.StateListDrawable background=new android.graphics.drawable.StateListDrawable();
+            if(cover!=null){
+                background.addState(new int[]{android.R.attr.state_pressed},cover.surface(style.focus,true));
+                background.addState(new int[]{android.R.attr.state_selected},cover.surface(style.focus,true));
+            }
             background.addState(new int[]{android.R.attr.state_focused},surface(style.focus,true));
             background.addState(new int[]{android.R.attr.state_selected,android.R.attr.state_activated},surface(style.card,false));
             background.addState(new int[]{},surface(color,false));
@@ -950,8 +1025,10 @@ final class MaterialHome extends LinearLayout {
         item.setOnFocusChangeListener((v,on)->{
             boolean entry=v instanceof LinearLayout && ((LinearLayout)v).getChildCount()>0
                     && ((LinearLayout)v).getChildAt(0) instanceof ImageView;
-            if(entry)transitions.focus(((LinearLayout)v).getChildAt(0),on,false,true);
-            else if(!id.startsWith("hongguo-"))transitions.focus(v,on,id.startsWith("nav-") || id.startsWith("game-app-") || id.startsWith("platform"),false);
+            if(cover==null){
+                if(entry)transitions.focus(((LinearLayout)v).getChildAt(0),on,false,true);
+                else if(!id.startsWith("hongguo-"))transitions.focus(v,on,id.startsWith("nav-") || id.startsWith("game-app-") || id.startsWith("platform"),false);
+            }
             if (!navigation && !id.startsWith("game-app-")) v.setBackground(surface(v.isSelected() || (on && "quick".equals(id))?style.focus:color,on));
             if(previewEnabled && id.startsWith("nav-")){
                 removeCallbacks(preview);
@@ -1008,6 +1085,7 @@ final class MaterialHome extends LinearLayout {
     }
 
     void bindEnhancedIcon(View box, ImageView art, TextView title, int idleColor) {
+        if(cover!=null)return; // Keep the icon inside its cell at every focus level.
         boolean game = String.valueOf(box.getTag()).startsWith("material:game-app-");
         boolean enhanced = transitions.level == 2;
         if (!enhanced && !game) return;

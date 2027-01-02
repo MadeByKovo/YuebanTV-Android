@@ -62,6 +62,15 @@ final class HongguoWatchPanel {
         List<Entry> entries=HongguoWatchStore.read(activity);
         Entry e=enabled && !entries.isEmpty()?entries.get(0):null;
         shown=e;
+        String detail=e!=null?"第 "+e.episode+" 集":enabled?"暂无观看记录":entries.isEmpty()?"开启记录后可续看":"自动记录已暂停";
+        if(home.cover!=null){
+            ImageView artwork=artwork();
+            home.cover.continueWatching(row,artwork,e==null?"红果短剧":e.title,detail,e!=null,
+                    e!=null?()->launch(e):this::show,this::show,()->remove(e));
+            if(e!=null && HongguoWatchStore.covers(activity))HongguoCovers.load((HomeActivity)activity,e.title,artwork);
+            if(restore)row.getChildAt(first?0:1).requestFocusFromTouch();
+            return;
+        }
         LinearLayout preview=new LinearLayout(activity);
         preview.setGravity(Gravity.CENTER_VERTICAL);
         preview.setPadding(home.px(10),home.px(7),home.px(14),home.px(7));
@@ -69,17 +78,7 @@ final class HongguoWatchPanel {
         android.widget.FrameLayout frame=new android.widget.FrameLayout(activity);
         int h=height-home.px(14);
         preview.addView(frame,new LinearLayout.LayoutParams(h*5/7,h));
-        ImageView art=new ImageView(activity);
-        art.setBackground(home.surface(home.style.card,false));
-        art.setClipToOutline(true);
-        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        home.pad(art,10);
-        try{art.setImageDrawable(activity.getPackageManager().getApplicationIcon(HongguoWatch.PKG));}
-        catch(Exception unavailable){/* The app may have been uninstalled. */}
-        if(art.getDrawable()==null){
-            art.setImageResource(android.R.drawable.ic_media_play);
-            art.setColorFilter(home.style.secondary);
-        }
+        ImageView art=artwork();
         frame.addView(art);
         LinearLayout copy=new LinearLayout(activity);
         copy.setOrientation(LinearLayout.VERTICAL);
@@ -90,7 +89,6 @@ final class HongguoWatchPanel {
         name.setSingleLine(false);name.setMaxLines(activity.getResources().getConfiguration().fontScale>1.12f?1:2);name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         copy.addView(name,new LinearLayout.LayoutParams(-1,0,1));
-        String detail=e!=null?"第 "+e.episode+" 集":enabled?"暂无观看记录":entries.isEmpty()?"开启记录后可续看":"自动记录已暂停";
         TextView progress=home.label(detail,home.tv.dim(MaterialStyle.BODY,20),home.style.secondary);
         progress.setPadding(0,0,0,home.px(5));
         copy.addView(progress);
@@ -104,6 +102,20 @@ final class HongguoWatchPanel {
         }
         home.button(row,"hongguo-history","红果观看记录",this::show);
         if(restore)row.getChildAt(first?0:1).requestFocusFromTouch();
+    }
+    private ImageView artwork(){
+        ImageView art=new ImageView(activity);
+        art.setBackground(home.surface(home.style.card,false));
+        art.setClipToOutline(true);
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        home.pad(art,10);
+        try{art.setImageDrawable(activity.getPackageManager().getApplicationIcon(HongguoWatch.PKG));}
+        catch(Exception unavailable){/* The app may have been uninstalled. */}
+        if(art.getDrawable()==null){
+            art.setImageResource(android.R.drawable.ic_media_play);
+            art.setColorFilter(home.style.secondary);
+        }
+        return art;
     }
     private AlertDialog.Builder dialog(){return SettingsUi.dialog(activity,true);}
     private void tip(String text){Toast.makeText(activity,text,Toast.LENGTH_LONG).show();}

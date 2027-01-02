@@ -22,12 +22,16 @@ import static local.yueban.independent.AmbientTokens.*;
 final class StreamPane extends LinearLayout {
     private final HomeActivity activity;
     private final MaterialHome home;
+    private final Flip5Cards cover;
     private final AmbientStyle poster;
     private final BiConsumer<View,String> focus;
-    private final LinearLayout shelf, actions;
+    private final LinearLayout shelf, actions, hero, tools;
+    private final TextView computerLabel,toolLabel;
+    private final HorizontalScrollView hostRail;
     private final TextView title,state;
     private final int ink,muted,gap;
-    private final boolean portrait;
+    private final boolean portrait, minimalCover, preview;
+    private final int coverTouch;
     final List<List<View>> rows=Arrays.asList(new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
     private final Map<String,ComputerDetails> hosts=new LinkedHashMap<>();
     private final Map<String,Integer> runningApps=new HashMap<>();
@@ -42,62 +46,94 @@ final class StreamPane extends LinearLayout {
     private FeatureRuntime.Use discovery;
 
     StreamPane(HomeActivity activity,MaterialHome home,BiConsumer<View,String> focus,String previous){
+        this(activity,home,focus,previous,false);
+    }
+
+    // Construct the same empty discovery pane for a swipe, without starting the service.
+    static View preview(HomeActivity activity){
+        return new StreamPane(activity,null,(view,tag)->{},null,true);
+    }
+
+    private StreamPane(HomeActivity activity,MaterialHome home,BiConsumer<View,String> focus,String previous,boolean preview){
         super(activity);
         this.activity=activity;
+        this.preview=preview;
         this.home=home;
+        cover=home==null?null:home.cover;
+        // HomeActivity has already gated the local, folded, unplugged minimal desktop.
+        // A presentation can have the same dimensions and must keep its normal layout.
+        minimalCover=home==null && activity.localMinimalShown();
+        boolean compact=cover!=null || minimalCover;
+        coverTouch=minimalCover?MinimalGames.target(activity):0;
         this.focus=focus;
         poster=home==null?activity.posterStyle():null;
         portrait=ResponsiveLayout.from(activity).height>ResponsiveLayout.from(activity).width;
         ink=home!=null?home.style.text:poster!=null?poster.palette.textPrimary:SettingsUi.TEXT;
         muted=home!=null?home.style.secondary:poster!=null?poster.palette.textSecondary:SettingsUi.MUTED;
-        gap=size(MaterialStyle.GAP,GAP);
+        gap=cover!=null?cover.px(10):minimalCover?coverTouch/10:size(MaterialStyle.GAP,GAP);
         setTag(home==null?"pcstream:page":"material:page-pcstream");
         if(previous!=null && previous.startsWith(tag("stream-pc-")))restoreTag=previous;
 
-        ScrollView scroll=new ScrollView(activity);
-        if(home==null && activity.tvFocusColumn())scroll.setTag("browse:viewport");
-        scroll.setVerticalScrollBarEnabled(false);
+        ScrollView scroll=compact?new CoverStreamScroll():new ScrollView(activity);
+        if(!preview && home==null && activity.tvFocusColumn())scroll.setTag("browse:viewport");
+        scroll.setVerticalScrollBarEnabled(cover!=null);
+        if(cover!=null)scroll.setScrollbarFadingEnabled(false);
         scroll.setFillViewport(true);
         addView(scroll,new LayoutParams(-1,-1));
         LinearLayout body=column();
-        body.setGravity(Gravity.CENTER_VERTICAL);
-        body.setPadding(gap,0,gap,gap);
+        body.setGravity(compact?Gravity.TOP:Gravity.CENTER_VERTICAL);
+        int edge=compact?0:gap;
+        body.setPadding(edge,0,edge,edge);
         scroll.addView(body);
-        LinearLayout hero=new LinearLayout(activity);
+        hero=new LinearLayout(activity);
         hero.setGravity(Gravity.CENTER_VERTICAL);
-        int pad=size(MaterialStyle.PAD,GAME_GUTTER);
+        int pad=compact?gap:size(MaterialStyle.PAD,GAME_GUTTER);
         hero.setPadding(pad,pad,pad,pad);
-        if(home!=null)hero.setBackground(home.surface(home.style.tile(0),false));
+        if(cover!=null)hero.setBackground(cover.surface(home.style.card,false));
+        else if(home!=null)hero.setBackground(home.surface(home.style.tile(0),false));
         else if(poster!=null)hero.setBackground(poster.surface(poster.palette.surface,0));
         else hero.setBackground(SettingsUi.surface(activity,SettingsUi.BACKGROUND,0));
         body.addView(hero,new LayoutParams(-1,-2));
         LinearLayout info=column();
         hero.addView(info,new LayoutParams(0,-2,1));
-        info.addView(label(home!=null?"当前电脑":"电脑串流",MaterialStyle.BODY,LABEL,muted));
+        if(cover==null)info.addView(label(home!=null?"当前电脑":"电脑串流",MaterialStyle.BODY,LABEL,muted));
         title=label("",MaterialStyle.TITLE,LIST_TITLE,ink);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         info.addView(title);
         state=label("",MaterialStyle.BODY,GAME_TOOL_LABEL,muted);
         state.setSingleLine(false);
+        if(cover!=null){
+            title.setPadding(gap/2,0,gap/2,0);
+            state.setPadding(gap/2,0,gap/2,0);
+        }
         info.addView(state);
         actions=new LinearLayout(activity);
         actions.setPadding(0,gap/2,0,0);
         info.addView(actions);
-        if(!portrait){
+        if((!portrait || minimalCover) && cover==null){
             ImageView display=new ImageView(activity);
             display.setImageDrawable(new MaterialSymbol("pcstream",home!=null?home.style.ink(0):muted,
                     home!=null?home.style.tile(0):poster!=null?poster.palette.surface:SettingsUi.BACKGROUND,ink,true));
-            hero.addView(display,new LayoutParams(size(265,GALLERY_CARD_WIDTH),size(152,SHELF_CARD_WIDTH)));
+            // Leave room for three actions, including a late resume action, even
+            // when a desktop-sized illustration would consume most of the row.
+            if(minimalCover && !preview){
+                display.setContentDescription("更多串流操作");
+                display.setOnClickListener(v->streamOptions());
+                display.setFocusable(false);
+            }
+            hero.addView(display,minimalCover?new LayoutParams(0,coverTouch,.235f)
+                    :new LayoutParams(size(265,GALLERY_CARD_WIDTH),size(152,SHELF_CARD_WIDTH)));
         }
-        heading(body,"我的电脑");
-        HorizontalScrollView rail=new HorizontalScrollView(activity);
-        rail.setHorizontalScrollBarEnabled(false);
+        computerLabel=heading(body,"我的电脑");
+        hostRail=compact?new CoverHostRail():new HorizontalScrollView(activity);
+        hostRail.setHorizontalScrollBarEnabled(cover!=null);
+        if(compact)hostRail.setFocusable(false);
         shelf=new LinearLayout(activity);
         shelf.setBaselineAligned(false);
-        rail.addView(shelf);
-        body.addView(rail);
-        heading(body,"串流工具");
-        LinearLayout tools=new LinearLayout(activity);
+        hostRail.addView(shelf);
+        body.addView(hostRail);
+        toolLabel=heading(body,"串流工具");
+        tools=new LinearLayout(activity);
         body.addView(tools);
         button(tools,2,"stream-settings","串流设置",()->launch(new Intent(activity,StreamSettings.class)));
         button(tools,2,"stream-controller","连接手柄",()->launch(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)));
@@ -105,6 +141,25 @@ final class StreamPane extends LinearLayout {
                 .setMessage("让电脑和悦伴连接同一局域网，在电脑上启动 Sunshine。选择电脑，在 Sunshine 中输入悦伴显示的 PIN。配对后即可打开桌面或游戏。")
                 .setPositiveButton("知道了",null).show());
         reset();
+        if(preview){
+            setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+    }
+
+    private void streamOptions(){
+        GameCenterUi ui=new GameCenterUi(activity);
+        GameCenterUi.Panel panel=ui.new Panel("电脑串流",false);
+        LinearLayout list=panel.scrollBody();
+        for(List<View> row:rows)for(View action:row){
+            if(!action.isEnabled() || row==rows.get(1) && !tag("stream-add").equals(action.getTag()))continue;
+            TextView option=ui.action(((TextView)action).getText().toString(),()->{
+                panel.dismiss();
+                if(action.isAttachedToWindow() && action.isEnabled())action.performClick();
+            });
+            ui.addRow(list,option);
+        }
+        panel.open(list.getChildAt(0));
     }
 
     private LinearLayout column(){
@@ -116,38 +171,148 @@ final class StreamPane extends LinearLayout {
         return home!=null?home.px(classic):poster!=null?poster.tokens.px(ambient):SettingsUi.dp(activity,classic);
     }
     private TextView label(String value,int classic,int ambient,int color){
+        if(cover!=null){
+            int size=classic==MaterialStyle.TITLE?36:classic==MaterialStyle.SECTION?29:26;
+            TextView v=home.label(value,classic,color);
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                    cover.px(size)*Math.max(1f,getResources().getConfiguration().fontScale));
+            v.setIncludeFontPadding(false);
+            if(classic==MaterialStyle.SECTION)v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            return v;
+        }
         if(home!=null)return home.label(value,portrait?classic:home.tv.dim(classic,classic+3),color);
         TextView v=new TextView(activity);
         v.setText(value);v.setTextColor(color);
-        if(poster!=null)v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,poster.tokens.font(ambient));
+        if(minimalCover){
+            float ratio=classic==MaterialStyle.TITLE?.36f:classic==MaterialStyle.SECTION?.29f:.26f;
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                    coverTouch*ratio*Math.max(1f,getResources().getConfiguration().fontScale));
+            v.setIncludeFontPadding(false);
+        }else if(poster!=null)v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,poster.tokens.font(ambient));
         else v.setTextSize(classic);
         v.setSingleLine();v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return v;
     }
-    private void heading(LinearLayout body,String value){
+    private TextView heading(LinearLayout body,String value){
         TextView v=label(value,MaterialStyle.SECTION,SECTION,ink);
-        v.setPadding(gap/2,gap,0,gap/3);
+        boolean compact=cover!=null || minimalCover;
+        v.setPadding(gap/2,compact?gap/2:gap,0,compact?0:gap/3);
         body.addView(v);
+        return v;
+    }
+
+    // A scrollable strip still needs to show the first PC and its add action
+    // together when the system narrows the usable cover window.
+    private final class CoverHostRail extends HorizontalScrollView {
+        CoverHostRail(){super(activity);}
+        @Override protected void onMeasure(int width,int height){
+            int available=MeasureSpec.getSize(width);
+            if(available>0){
+                int cell=minimalCover?Math.max(coverTouch,available/2-2*(gap/2))
+                        :Math.max(cover.px(100),Math.min(cover.px(280),available/2-2*(gap/2)));
+                for(int i=0;i<shelf.getChildCount();i++){
+                    View v=shelf.getChildAt(i);
+                    if(v.getLayoutParams().width!=cell){
+                        v.getLayoutParams().width=cell;
+                        shelf.forceLayout();
+                    }
+                }
+            }
+            super.onMeasure(width,height);
+        }
+    }
+
+    // Re-evaluate on viewport, discovery and text changes. Never shrink actions
+    // to make room for section labels. A short viewport scrolls to a whole row.
+    private final class CoverStreamScroll extends ScrollView {
+        CoverStreamScroll(){super(activity);}
+        @Override protected void onMeasure(int width,int height){
+            if(minimalCover){
+                // The cover scrolls the entire pane. Keep both section titles visible.
+                LinearLayout info=(LinearLayout)hero.getChildAt(0);
+                info.getChildAt(0).setVisibility(MeasureSpec.getSize(height)<4*coverTouch?GONE:VISIBLE);
+                super.onMeasure(width,height);
+                return;
+            }
+            super.onMeasure(width,height);
+            if(getChildCount()==0 || MeasureSpec.getMode(height)==MeasureSpec.UNSPECIFIED)return;
+            LinearLayout body=(LinearLayout)getChildAt(0);
+            int w=MeasureSpec.makeMeasureSpec(getMeasuredWidth(),MeasureSpec.EXACTLY);
+            int h=MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED);
+            computerLabel.measure(w,h);toolLabel.measure(w,h);
+            boolean hasHosts=hostRail.getVisibility()==VISIBLE;
+            int used=hero.getMeasuredHeight()+(hasHosts?hostRail.getMeasuredHeight():0);
+            int spare=getMeasuredHeight()-used;
+            // The last button's bottom margin may sit below the viewport.
+            int room=spare-tools.getMeasuredHeight()+gap/2;
+            boolean showPC=hasHosts && room>=computerLabel.getMeasuredHeight();
+            if(showPC)room-=computerLabel.getMeasuredHeight();
+            boolean showTools=room>=toolLabel.getMeasuredHeight();
+            // With enlarged fonts the tools may need scrolling. Keep the next
+            // row just below the fold rather than exposing a cut-off label.
+            int margin=room<0?Math.max(0,spare):0;
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)tools.getLayoutParams();
+            if((computerLabel.getVisibility()==VISIBLE)!=showPC ||
+                    (toolLabel.getVisibility()==VISIBLE)!=showTools || lp.topMargin!=margin){
+                computerLabel.setVisibility(showPC?VISIBLE:GONE);
+                toolLabel.setVisibility(showTools?VISIBLE:GONE);
+                lp.topMargin=margin;
+                body.forceLayout();
+                super.onMeasure(width,height);
+            }
+        }
     }
     private String tag(String id){return (home==null?"pcstream:":"material:")+id;}
     private TextView button(LinearLayout parent,int band,String id,String value,Runnable action){
         TextView v=label(value,MaterialStyle.BODY,GAME_TOOL_LABEL,ink);
         v.setGravity(Gravity.CENTER);
         v.setPadding(gap/2,gap/2,gap/2,gap/2);
-        v.setMinHeight(size(MaterialStyle.CONTROL_HEIGHT,ROW));
-        boolean expand=band==2 || portrait && band==0;
-        LayoutParams lp=new LayoutParams(expand?0:band==1?size(246,GALLERY_CARD_WIDTH+MIN_CELL):-2,-2,expand?1:0);
+        LayoutParams lp;
+        if(cover!=null || minimalCover){
+            // Controls fill the row. Only the host list scrolls sideways, so a new
+            // discovery or the resume action can never push a command off-screen.
+            v.setMinHeight(minimalCover?Math.max(88,Math.round(coverTouch*.92f)):cover.px(100));
+            v.setSingleLine(false);
+            if(!minimalCover || band!=1)v.setEllipsize(null);
+            lp=band==1?new LayoutParams(minimalCover?coverTouch:cover.px(280),-2):new LayoutParams(0,-2,1);
+            if(minimalCover && id.equals("stream-retry")){
+                v.setPadding(2*gap,0,2*gap,0);
+                lp=new LayoutParams(-2,-2);
+            }
+        }else{
+            v.setMinHeight(size(MaterialStyle.CONTROL_HEIGHT,ROW));
+            boolean expand=band==2 || portrait && band==0;
+            lp=new LayoutParams(expand?0:band==1?size(246,GALLERY_CARD_WIDTH+MIN_CELL):-2,-2,expand?1:0);
+            if(band==1)lp.height=size(86,ROW+GAME_TOOL_HEIGHT);
+            else if(!expand)v.setMinWidth(size(140,SHELF_CARD_WIDTH));
+        }
         lp.setMargins(gap/2,gap/2,gap/2,gap/2);
-        if(band==1)lp.height=size(86,ROW+GAME_TOOL_HEIGHT);
-        else if(!expand)v.setMinWidth(size(140,SHELF_CARD_WIDTH));
+        if(minimalCover)lp.topMargin=lp.bottomMargin=gap/4;
         // Insert computers before the permanent add action, in the same order as the focus row.
         parent.addView(v,band==1 && parent.getChildCount()>0?parent.getChildCount()-1:-1,lp);
-        if(home!=null)home.bind(v,id,action,band==1?home.style.card:home.style.nav);
+        if(cover!=null){
+            boolean main=id.equals("stream-open") || id.equals("stream-retry");
+            if(main){
+                v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                v.setTextColor(home.style.page);
+            }
+            int color=main?home.style.stroke:band==1?home.style.card:band==0?home.style.page:home.style.nav;
+            home.bind(v,id,action,color);
+            // Preserve the keyboard indicator on the filled primary action too.
+            OnFocusChangeListener bound=v.getOnFocusChangeListener();
+            v.setOnFocusChangeListener((view,on)->{
+                bound.onFocusChange(view,on);
+                view.setBackground(cover.surface(main && on?home.style.focus:color,on));
+                if(main)v.setTextColor(on?home.style.text:home.style.page);
+            });
+            v.setBackground(cover.surface(color,false));
+        }else if(home!=null)home.bind(v,id,action,band==1?home.style.card:home.style.nav);
         else{
             focus.accept(v,tag(id));
-            if(poster!=null && band==0)v.setBackground(poster.states(poster.palette.surfaceRaised));
-            v.setFocusableInTouchMode(true);
-            v.setOnClickListener(view->action.run());
+            if(poster!=null && (band==0 || minimalCover))
+                v.setBackground(poster.states(band==0?poster.palette.surfaceRaised:poster.palette.surface));
+            v.setFocusableInTouchMode(!minimalCover);
+            if(!preview)v.setOnClickListener(view->action.run());
         }
         rows.get(band).add(parent.indexOfChild(v),v);
         return v;
@@ -155,16 +320,19 @@ final class StreamPane extends LinearLayout {
     private void reset(){
         hosts.clear();runningApps.clear();selected=null;primary=null;resume=null;resumeHost=null;resumeApp=0;
         shelf.removeAllViews();rows.get(1).clear();
-        button(shelf,1,"stream-add","＋ 添加电脑",()->{
-            if(discoveryOff()){showDisabledHint();return;}
-            launch(new Intent(activity,AddComputerManually.class));
-        });
+        if(cover==null)button(shelf,1,"stream-add","＋ 添加电脑",this::addComputer);
+        else hostRail.setVisibility(GONE);
         actions.removeAllViews();rows.get(0).clear();
         button(actions,0,"stream-retry",discoveryOff()?"打开功能管理":"重新搜索",()->{
             if(discoveryOff()){showDisabledHint();return;}
             disconnect();connect();
         });
+        if(cover!=null)button(actions,0,"stream-add","＋ 添加电脑",this::addComputer);
         describe();
+    }
+    private void addComputer(){
+        if(discoveryOff()){showDisabledHint();return;}
+        launch(new Intent(activity,AddComputerManually.class));
     }
     private void launch(Intent intent){
         if(intent.getComponent()!=null){
@@ -195,7 +363,7 @@ final class StreamPane extends LinearLayout {
                 && pc.activeAddress!=null && pc.serverCert!=null && pc.runningGameId>0;
     }
     private void fitPortraitActions(){
-        if(!portrait || home==null)return;
+        if(!portrait || home==null || cover!=null)return;
         int side=resume==null?gap/2:gap/4;
         for(View v:rows.get(0))v.setPadding(side,v.getPaddingTop(),side,v.getPaddingBottom());
     }
@@ -251,10 +419,17 @@ final class StreamPane extends LinearLayout {
         if(hosts.isEmpty()){
             selected=pc.uuid;
             boolean retryFocused=actions.hasFocus();
+            View addAction=cover!=null?actions.findViewWithTag(tag("stream-add")):null;
+            boolean adding=addAction!=null && addAction.hasFocus();
             actions.removeAllViews();rows.get(0).clear();
+            if(cover!=null){
+                hostRail.setVisibility(VISIBLE);
+                TextView add=button(shelf,1,"stream-add","＋ 添加电脑",this::addComputer);
+                if(adding)add.requestFocusFromTouch();
+            }
             primary=button(actions,0,"stream-open","进入电脑",this::activate);
             button(actions,0,"stream-manage","电脑管理",()->open(true));
-            if(retryFocused)primary.requestFocusFromTouch();
+            if(retryFocused && !adding)primary.requestFocusFromTouch();
         }
         hosts.put(pc.uuid,pc);
         if(resumable(pc))runningApps.put(pc.uuid,pc.runningGameId);
@@ -263,7 +438,10 @@ final class StreamPane extends LinearLayout {
         if(card==null){
             String uuid=pc.uuid;
             card=button(shelf,1,id,"",()->{selected=uuid;describe();activate();});
-            card.setSingleLine(false);card.setLines(2);
+            if(minimalCover)card.setOnLongClickListener(v->{selected=uuid;describe();open(true);return true;});
+            card.setSingleLine(false);
+            if(minimalCover)card.setMaxLines(2);
+            else if(cover==null)card.setLines(2); // setMinLines would replace the physical touch minimum.
             OnFocusChangeListener prior=card.getOnFocusChangeListener();
             card.setOnFocusChangeListener((v,on)->{prior.onFocusChange(v,on);if(on){selected=uuid;describe();}});
         }
@@ -303,9 +481,11 @@ final class StreamPane extends LinearLayout {
             return;
         }
         ComputerDetails pc=hosts.get(selected);
+        if(minimalCover)for(View item:rows.get(1))item.setSelected(pc!=null && tag("stream-pc-"+selected).equals(item.getTag()));
         updateResume(pc);
         title.setText(pc==null?"寻找局域网电脑":pc.name);
-        state.setText(pc==null?"请在同一网络的电脑上启动 Sunshine，或手动添加电脑。":status(pc));
+        String hint=minimalCover?"在同一网络启动 Sunshine，或手动添加。":"请在同一网络的电脑上启动 Sunshine，或手动添加电脑。";
+        state.setText(pc==null?hint:status(pc));
         if(pc!=null)primary.setText(pc.state!=ComputerDetails.State.ONLINE?"重新连接":
                 pc.pairState==PairState.PAIRED?"进入电脑":pc.pairState==PairState.NOT_PAIRED?"开始配对":"重新检测");
     }
@@ -387,7 +567,7 @@ final class StreamPane extends LinearLayout {
     }
     @Override public void onVisibilityAggregated(boolean showing){
         super.onVisibilityAggregated(showing);
-        if(activity==null || visible==showing)return;
+        if(activity==null || preview || visible==showing)return;
         visible=showing;
         if(showing){reset();connect();}else disconnect();
     }

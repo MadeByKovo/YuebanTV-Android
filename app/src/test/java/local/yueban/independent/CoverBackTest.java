@@ -47,7 +47,7 @@ import static org.robolectric.util.ReflectionHelpers.*;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={33,35},application=RemoteInput.class,shadows=CoverBackTest.Template.class)
+@Config(sdk={33,35},application=RemoteInput.class,shadows={CoverBackTest.Inventory.class,CoverBackTest.Template.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class CoverBackTest {
     private static KeyEvent down(int code,int device,long time){
@@ -691,6 +691,19 @@ public class CoverBackTest {
     }
     private static final List<String> rotationCommands=new CopyOnWriteArrayList<>();
     private static CountDownLatch connecting,connected;
+    // Robolectric omits the type in DisplayInfo on API 33/35. Use the explicit
+    // fixture's actual external type, even when its logical display sleeps.
+    @Implements(value=DisplayInventory.class,isInAndroidSdk=false)
+    public static class Inventory {
+        @Implementation protected static int connection(Display display){
+            return PanelInventory298.connection(display);
+        }
+        @Implementation protected static String type(String description,String name){
+            Display actual=sink;
+            return actual!=null && actual.isValid() && actual.getName().equals(name)
+                    && ((int)callInstanceMethod(actual,"getType"))==2 ? "EXTERNAL" : "";
+        }
+    }
     private static Display sink;
     private static boolean mismatch;
     private void displayControls(boolean wait){
@@ -708,6 +721,7 @@ public class CoverBackTest {
         return ((TextView)root.findViewWithTag("status")).getText().toString();
     }
     private void direction(String label){
+        assertTrue("external display fixture",DisplayRoute.read(activity).confirmed());
         View root=getField(host,"root");
         ArrayList<View> matches=new ArrayList<>();
         root.findViewWithTag("more").findViewsWithText(matches,label,View.FIND_VIEWS_WITH_TEXT);

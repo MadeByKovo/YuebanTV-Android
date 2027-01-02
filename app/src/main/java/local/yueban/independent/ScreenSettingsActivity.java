@@ -112,8 +112,8 @@ public final class ScreenSettingsActivity extends PosterSettingsActivity impleme
  private Map<Integer,String> screens(){
   Map<Integer,String> result=new LinkedHashMap<>();
   if(displays==null)return result;
-  for(Display display:displays.getDisplays()){
-   if(!DeviceCapabilities.mirrorTarget(display))continue;
+  Display display=DisplayRoute.read(this).settings();
+  if(display!=null && DeviceCapabilities.mirrorTarget(display)){
    Display.Mode mode=display.getMode();
    result.put(display.getDisplayId(),display.getName()+" · "+mode.getPhysicalWidth()+" × "+mode.getPhysicalHeight());
   }

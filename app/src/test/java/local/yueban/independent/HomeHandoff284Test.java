@@ -22,7 +22,7 @@ import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 /** Exercise production display callbacks and check() on a paused main looper.
  * Pause the IO queue at the boundary before any actual transport. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={33,35},application=RemoteInput.class,shadows={CoverBackTest.Peer.class,CoverBackTest.Policy.class})
+@Config(sdk={33,35},application=RemoteInput.class,shadows={PanelInventory298.class,CoverBackTest.Peer.class,CoverBackTest.Policy.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class HomeHandoff284Test {
     private HomeActivity home;
@@ -103,6 +103,63 @@ public class HomeHandoff284Test {
         assertEquals(HomeActivity.class.getName(),result.intent.getComponent().getClassName());
         assertEquals(1,result.options.getInt("android.activity.launchDisplayId",-1));
         assertEquals(result.intent.getComponent(),shadowOf(home).getNextStartedActivity().getComponent());
+        assertNull(shadowOf(home).getNextStartedActivity());
+    }
+    // 295: exercise the real handoff with a visible HDMI sink. Neither a new
+    // activity nor a transport job may be submitted on an ineligible phone.
+    private void assertOrdinaryStartup(){
+        plug();ms(350);pauseHome(true);fold();ms(3100);
+        assertTrue(queue.isEmpty());
+        assertFalse(CoverSession.mirroring());
+        assertFalse(home.isFinishing());
+        assertNull(shadowOf(home).getNextStartedActivity());
+    }
+    @Test public void otherModelWithRestoredSettingsCannotSubmitFold(){
+        ShadowBuild.setModel("SM-F741B");
+        // A restored switch and even a signed companion cannot stand in for
+        // the second built-in panel on a different phone.
+        ShadowDisplayManager.removeDisplay(1);
+        assertEquals(2,ShadowDisplayManager.addDisplay("w748dp-h720dp-land-mdpi",4));
+        plug();ms(350);pauseHome(true);state(0,false);ms(3100);
+        assertTrue(queue.isEmpty());
+        assertFalse(CoverSession.mirroring());
+        assertFalse(home.isFinishing());
+        assertNull(shadowOf(home).getNextStartedActivity());
+    }
+    @Test public void identicalFoldEvidenceOnAnotherModelCanRequestOneProbe(){
+        ShadowBuild.setModel("SM-F9460");
+        plug();ms(350);pauseHome(true);fold();ms(400);
+        assertEquals(1,queue.size());
+        assertFalse(CoverSession.active());
+        assertNull(shadowOf(home).getNextStartedActivity());
+    }
+    @Test public void validCompanionWithSwitchOffCannotSubmitFold(){
+        CoverExtension.prefs(app).edit().putBoolean("enabled",false).commit();
+        assertOrdinaryStartup();
+    }
+    @Test public void poweredPrivatePanelCannotSubmitFoldOrReconnection(){
+        shadowOf(dm.getDisplay(1)).setFlags(Display.FLAG_PRIVATE);
+        assertOrdinaryStartup();
+        setField(session,"resume",match);
+        setField(session,"resumeUntil",SystemClock.elapsedRealtime()+3500L);
+        callInstanceMethod(session,"check");
+        ms(4100);
+        assertTrue(queue.isEmpty());
+        assertFalse(CoverSession.mirroring());
+    }
+    @Test public void missingCompanionWithSwitchOnDoesNotBlockHome(){
+        shadowOf(app.getPackageManager()).removePackage(CoverExtension.PKG);
+        assertOrdinaryStartup();
+    }
+    @Test public void slowPanelWithoutChangedNotificationStillDefersOnce(){
+        plug();ms(400);
+        dm.unregisterDisplayListener(session);
+        state(0,false);session.onDisplayChanged(0);
+        ms(700);
+        assertTrue(queue.isEmpty());
+        state(1,true); // no onDisplayChanged(1) from this device
+        ms(1600);
+        assertEquals(1,queue.size());
         assertNull(shadowOf(home).getNextStartedActivity());
     }
     @Test public void quickFoldAtForegroundHomeDefersWithoutDuplicateLaunch(){

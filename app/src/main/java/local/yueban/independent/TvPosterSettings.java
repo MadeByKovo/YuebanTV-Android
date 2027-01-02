@@ -37,7 +37,8 @@ final class TvPosterSettings extends DesktopSettings {
          source[0][1],"overview-info~时钟与总览信息~设置时间、天气、设备信息和实时网速","controls~编辑快捷控制~选择快捷面板上的功能"},
         {source[1][2],source[1][3],"poster-palette~主题配色~选择桌面和菜单的配色","effects~磨砂与动效~调整背景清晰度和切换动画","pet-enable~桌面宠物~显示与互动设置"},
         {source[4][0],source[4][3],source[4][4],"remote-permission~遥控权限~管理手机遥控的辅助功能权限",source[4][2]},
-        {source[0][4],source[2][2],source[2][3],source[2][4]},
+        {source[0][4],source[2][2],source[2][3],source[2][4],
+         "display-connection~显示与连接~查看外接屏，手动在电视上打开独立悦伴桌面"},
         {"wifi~Wi-Fi 网络~连接无线网络",source[3][4],source[3][0],source[3][1],source[3][2]},
         {source[2][0],source[2][1],source[2][5],source[2][6]},
         {source[6][3],source[6][0],"system~Android 系统设置~打开手机的系统设置",source[6][2],source[7][0],PosterSettingsHub.SYSTEM_CHECK}

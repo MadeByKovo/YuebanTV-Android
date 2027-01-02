@@ -103,37 +103,56 @@ final class RemoteSetup {
     }
 
     static Display output(Context app) throws InputError {
-        Display wired = null;
-        for (Display d : app.getSystemService(DisplayManager.class).getDisplays()) {
-            if (!HdmiDiagnostics.wired(d)) continue;
-            if (wired != null) throw new InputError("检测到多个有线外屏，请只保留目标 HDMI 连接");
-            wired = d;
-        }
+        DisplayRoute route=DisplayRoute.read(app);
+        if(route.ambiguous())throw new InputError("检测到多个有线外屏或显示信息不完整，请只保留目标 HDMI 连接");
+        Display wired=route.mirror();
         if (wired == null) throw new InputError("未检测到 HDMI，请先连接电视或显示器");
         return wired;
     }
 
     static int screen(Context app, Display wired) throws InputError {
+        return screen(app,wired,Display.INVALID_DISPLAY);
+    }
+    private static int screen(Context app, Display wired,int acceptedLocal) throws InputError {
         int id = wired.getDisplayId();
+        DisplayRoute route=DisplayRoute.read(app);
+        if (!wired.isValid() || route.id()!=id || route.mirror()==null) throw new InputError(CHANGED);
         if (CoverHost.tvHome(id) != null)
             throw new InputError("当前为仅展示模式，请先切换到 HDMI 镜像或独立桌面");
         // One UI keeps the physical HDMI sink connected while its logical display is OFF.
-        if (wired.getState() == Display.STATE_OFF || CoverSession.active()) return Display.DEFAULT_DISPLAY;
+        if (CoverSession.active()) {
+            if(CoverSession.controlsOutput(id))return SamsungCoverInput.SOURCE;
+            throw new InputError(CHANGED);
+        }
+        if (wired.getState() == Display.STATE_OFF) return mirrorSource(route);
         if (wired.getState() != Display.STATE_ON) throw new InputError("HDMI 尚未就绪，请稍后重试");
         if (PhoneRemoteInput.televisionActivity(id, false) != null) return id;
         if (!app.getPackageManager().hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS))
-            return Display.DEFAULT_DISPLAY;
-        // On the Flip5 the active mirror can stay ON, despite supporting secondary
-        // activities elsewhere (e.g. on the cover). Check this physical output.
-        // An independent Home task, even behind another app, takes precedence.
-        if (Build.VERSION.SDK_INT >= 30 && CoverExtension.supportedDevice(Build.MODEL)
+            return mirrorSource(route);
+        // A mirrored display may stay ON. Require a verified local launcher
+        // outside the legacy adapter. Denial alone never redirects to a phone.
+        Activity local=PhoneRemoteInput.hdmiOwner();
+        boolean visibleHome=local instanceof HomeActivity && local.hasWindowFocus() && route.local(ScreenRoute.target(local))
+                && local==PhoneRemoteInput.televisionActivity(ScreenRoute.target(local),false);
+        boolean rechecking=acceptedLocal>=0 && route.local(acceptedLocal);
+        if (Build.VERSION.SDK_INT >= 30 && (visibleHome || rechecking)
                 && HdmiDiagnostics.wired(wired) && PhoneRemoteInput.televisionActivity(id, true) == null) {
             ActivityManager manager = app.getSystemService(ActivityManager.class);
             if (manager != null && !manager.isActivityStartAllowedOnDisplay(app, id,
                     new Intent(app, PhonePairActivity.class)) && !manager.isActivityStartAllowedOnDisplay(app, id,
-                    new Intent(app, HomeActivity.class))) return Display.DEFAULT_DISPLAY;
+                    new Intent(app, HomeActivity.class))) return rechecking?acceptedLocal:mirrorSource(route);
         }
         return id;
+    }
+
+    private static int mirrorSource(DisplayRoute route)throws InputError{
+        Activity owner=PhoneRemoteInput.hdmiOwner();
+        if(owner!=null && !(owner instanceof CoverRemoteActivity)){
+            int local=ScreenRoute.target(owner);
+            if(route.local(local) && owner==PhoneRemoteInput.televisionActivity(local,false))return local;
+        }
+        if(route.local(Display.DEFAULT_DISPLAY))return Display.DEFAULT_DISPLAY;
+        throw new InputError("未确认 HDMI 镜像来源，请先在当前屏幕打开悦伴");
     }
 
     private void launch(Context app, String mode, int coverSink, int coverDisplay) {
@@ -144,8 +163,10 @@ final class RemoteSetup {
             Display wired = output(app);
             int target = screen(app, wired);
             boolean cover = coverSink != Display.INVALID_DISPLAY;
-            if (cover && (coverSink <= CoverExtension.COVER || wired.getDisplayId() != coverSink
-                    || target != coverDisplay || target == CoverExtension.COVER)) throw new InputError(CHANGED);
+            if (cover && (coverSink < 0 || wired.getDisplayId() != coverSink || target != coverDisplay
+                    || !(target == coverSink ? CoverHost.independent(DisplayRoute.read(app), coverSink)
+                    : target == SamsungCoverInput.SOURCE && CoverSession.controlsOutput(coverSink))))
+                throw new InputError(CHANGED);
             Activity owner = PhoneRemoteInput.televisionActivity(target, false);
             if (owner instanceof PhonePairActivity && ((PhonePairActivity) owner).setup != null) {
                 boolean same = mode.equals(owner.getIntent().getStringExtra(OrdinarySetup.MODE))
@@ -225,7 +246,8 @@ final class RemoteSetup {
             Display wired = output(host);
             int target = intent.getIntExtra(SCREEN, Display.INVALID_DISPLAY);
             if (wired.getDisplayId() != intent.getIntExtra(OUTPUT, Display.INVALID_DISPLAY)
-                    || ScreenRoute.target(host) != target || screen(host, wired) != target)
+                    || ScreenRoute.target(host) != target
+                    || screen(host, wired, request!=null || host.acceptedSetupRequest!=null ? target : Display.INVALID_DISPLAY) != target)
                 throw new InputError(CHANGED);
             if (focused) {
                 View decor = host.getWindow().getDecorView();

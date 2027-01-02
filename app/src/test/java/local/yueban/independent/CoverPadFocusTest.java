@@ -28,7 +28,7 @@ import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk={33,35},application=RemoteInput.class,
-        shadows={CoverBackTest.Template.class,CoverBackTest.Peer.class,CoverPadFocusTest.Keys.class})
+        shadows={PanelInventory298.class,CoverBackTest.Template.class,CoverBackTest.Peer.class,CoverPadFocusTest.Keys.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class CoverPadFocusTest {
     // Use real Activity, Dialog, CoverHost and page routing. Stand in for the
@@ -37,8 +37,12 @@ public class CoverPadFocusTest {
     public static class Keys {
         static final List<Integer> sent=new ArrayList<>();
         static int sink;
+        static long serial;
         @Implementation protected static boolean controls(Activity owner,int id){
             return owner instanceof CoverRemoteActivity && id==sink;
+        }
+        @Implementation protected static long controlLease(Activity owner,int id){
+            return controls(owner,id)?serial:-1;
         }
         @Implementation protected static void key(Activity owner,int id,int action){
             assertTrue(controls(owner,id));
@@ -65,6 +69,7 @@ public class CoverPadFocusTest {
         shadowOf(display).setState(Display.STATE_ON);
         shadowOf(display).setFlags(Display.FLAG_PRESENTATION);
         Keys.sink=tv;
+        Keys.serial=5;
         Keys.sent.clear();
         PackageInfo peer=new PackageInfo();
         peer.packageName=CoverExtension.PKG;
@@ -121,6 +126,13 @@ public class CoverPadFocusTest {
     private KeyEvent down(int code,long time){return event(code,time,KeyEvent.ACTION_DOWN,0,0);}
     private KeyEvent up(int code,long time){return event(code,time,KeyEvent.ACTION_UP,0,0);}
 
+    @Test public void theRightDisplayWithoutALiveLeaseCannotReceiveAKey(){
+        Keys.serial=-1;
+        assertTrue(Keys.controls(activity,tv));
+        assertFalse(panel.padKey(down(KeyEvent.KEYCODE_DPAD_RIGHT,501)));
+        host.send(5);
+        assertTrue(Keys.sent.isEmpty());
+    }
     @Test public void oneCommandWhenTheWindowsTradeFocus(){
         int[] codes={KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_CENTER,

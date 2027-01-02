@@ -46,22 +46,23 @@ final class PhoneRemoteInput {
     private static final Map<Activity, Boolean> ACTIVITIES = new WeakHashMap<>();
     private static Activity resumed;
     private static int contentDisplay = Display.DEFAULT_DISPLAY;
+    // An interrupted controller handoff must not grant accessibility or HOME
+    // commands access to a previously unrelated local task.
+    private static boolean awaitingContent;
 
     static void install(Application application) {
         application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             public void onActivityResumed(Activity activity) {
                 ACTIVITIES.put(activity, true);
-                if (activity instanceof CoverRemoteActivity) {
-                    // A manual handoff can leave the launcher on display 1 as the
-                    // last owner. Concurrent HDMI mirrors display 0. Only recover
-                    // a visible, resumed window there; external apps still use
-                    // the existing accessibility path.
-                    if (contentDisplay == CoverExtension.COVER) {
-                        contentDisplay = Display.DEFAULT_DISPLAY;
+                if (SamsungCoverInput.controller(activity)) {
+                    if (SamsungCoverInput.replacesContent(activity, contentDisplay)) {
+                        contentDisplay = SamsungCoverInput.SOURCE;
                         resumed = televisionActivity(contentDisplay, false);
+                        awaitingContent = resumed == null;
                     }
                     return;
                 }
+                awaitingContent = false;
                 resumed = activity;
                 contentDisplay = activity.getWindowManager().getDefaultDisplay().getDisplayId();
                 if(contentDisplay==Display.DEFAULT_DISPLAY)LocalPairPad.returned();
@@ -88,7 +89,7 @@ final class PhoneRemoteInput {
     private static View focusedWindow(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return null;
         View own = activity.getWindow().getDecorView();
-        if (own.hasWindowFocus()) return own;
+        if (focusedOnDisplay(own, contentDisplay)) return own;
         if (Build.VERSION.SDK_INT >= 29) {
             List<View> roots = WindowInspector.getGlobalWindowViews();
             for (int index = roots.size() - 1; index >= 0; index--) {
@@ -110,19 +111,16 @@ final class PhoneRemoteInput {
     }
 
     private static boolean television(Context context, int id) {
-        if (Build.VERSION.SDK_INT < 30 || id < 0 || id == CoverExtension.COVER) return false;
-        Display display = context.getSystemService(DisplayManager.class).getDisplay(id);
-        if (display == null || !display.isValid()) return false;
-        return id == Display.DEFAULT_DISPLAY
-                ? display.getState() == Display.STATE_ON && CoverExtension.wired(context)
-                : DeviceCapabilities.wiredMirror(display);
+        if (Build.VERSION.SDK_INT < 30 || id < 0) return false;
+        DisplayRoute route = DisplayRoute.read(context);
+        return CoverHost.independent(route, id);
     }
 
     static Activity televisionActivity(int id, boolean homeOnly) {
         Activity fallback = null;
         for (Map.Entry<Activity, Boolean> entry : ACTIVITIES.entrySet()) {
             Activity a = entry.getKey();
-            if (a == null || a.isFinishing() || a.isDestroyed()
+            if (a == null || SamsungCoverInput.controller(a) || a.isFinishing() || a.isDestroyed()
                     || (homeOnly && !(a instanceof HomeActivity))) continue;
             View decor = a.getWindow().peekDecorView();
             Display attached = decor == null ? null : decor.getDisplay();
@@ -156,10 +154,17 @@ final class PhoneRemoteInput {
     private static View presentationWindow(HomeActivity home, View layer, int id) {
         // The activity owns the cover task, but only the Presentation decor can
         // receive TV input. Never dispatch to the activity's own window here.
-        if (home == null || layer == null || id == Display.DEFAULT_DISPLAY
+        if (home == null || layer == null || id <= Display.DEFAULT_DISPLAY
                 || !Boolean.TRUE.equals(ACTIVITIES.get(home)) || home.isFinishing() || home.isDestroyed()
                 || !layer.isAttachedToWindow() || !layer.isShown() || layer.getWindowVisibility() != View.VISIBLE
-                || !television(home, id)) return null;
+                || CoverSession.mirroring()) return null;
+        // A live in-app Presentation proves a destination even when the ROM
+        // omits the wired type. It cannot authorize a task, shell key or HOME.
+        Display sink=DisplayRoute.read(home).television();
+        CoverTv projected=home.projected;
+        if(sink==null || sink.getDisplayId()!=id || projected==null || projected.home!=home
+                || projected.id!=id || !projected.isShowing()
+                || projected.getWindow().peekDecorView()!=layer.getRootView())return null;
         View decor = layer.getRootView();
         Display actual = decor.getDisplay();
         if (decor == home.getWindow().peekDecorView() || actual == null || !actual.isValid()
@@ -181,7 +186,7 @@ final class PhoneRemoteInput {
     }
 
     static boolean coverReady(int displayId) {
-        if (Looper.myLooper() != Looper.getMainLooper() || displayId < 0 || displayId == CoverExtension.COVER)
+        if (Looper.myLooper() != Looper.getMainLooper() || displayId < 0)
             return false;
         HomeActivity host = CoverHost.tvHome(displayId);
         View layer = CoverHost.tvRoot(displayId);
@@ -212,7 +217,7 @@ final class PhoneRemoteInput {
 
     static void coverKey(Context context, int displayId, int action) throws PhoneSetupConfig.InputError {
         String key = CoverBridge.command(action);
-        if (key == null || Looper.myLooper() != Looper.getMainLooper() || !television(context, displayId))
+        if (key == null || Looper.myLooper() != Looper.getMainLooper() || displayId<=Display.DEFAULT_DISPLAY)
             throw error("请确认电视已连接并打开悦伴");
         PhoneSetupConfig.requireUnlocked(context);
         HomeActivity host = CoverHost.tvHome(displayId);
@@ -230,6 +235,7 @@ final class PhoneRemoteInput {
             }
             return;
         }
+        if (!television(context,displayId)) throw error("请确认电视已连接并打开悦伴");
         Activity owner = televisionActivity(displayId, false);
         PhoneRemoteAccessibility service = PhoneRemoteAccessibility.connected;
         if ("home".equals(key)) {
@@ -296,7 +302,8 @@ final class PhoneRemoteInput {
         if (!current.getAsBoolean()) throw new SecurityException();
         PhoneSetupConfig.requireUnlocked(context);
         Display d = context.getSystemService(DisplayManager.class).getDisplay(contentDisplay);
-        if (d == null || !d.isValid()) throw error("内容显示屏已断开，请重新打开悦伴");
+        if (d == null || !d.isValid() || awaitingContent)
+            throw error("内容显示屏已断开，请重新打开悦伴");
         PhoneRemoteAccessibility service = PhoneRemoteAccessibility.connected;
         View root = focusedWindow(resumed);
         String action = command.optString("action", "");
@@ -422,7 +429,7 @@ final class PhoneRemoteInput {
         return (float)(value * (size - 1));
     }
 
-    private static int keyCode(String action) throws PhoneSetupConfig.InputError {
+    static int keyCode(String action) throws PhoneSetupConfig.InputError {
         switch (action) {
             case "up": return KeyEvent.KEYCODE_DPAD_UP;
             case "down": return KeyEvent.KEYCODE_DPAD_DOWN;

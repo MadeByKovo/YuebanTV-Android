@@ -19,6 +19,9 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
+import static local.yueban.independent.SamsungCoverHardware.GET_SIZE;
+import static local.yueban.independent.SamsungCoverHardware.SIZE_KEY;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.security.auth.x500.X500Principal;
@@ -143,12 +146,7 @@ final class WirelessAdbClient implements AutoCloseable {
     }
     String startSharedHdmiPanel(int port) throws Exception {
         String[] readiness = new String[1];
-        runDisplayOperation(port, shell -> {
-            String result = shell.run("apk=$(pm path " + BuildConfig.APPLICATION_ID + " | head -n 1); "
-                    + "watch=$(unzip -p \"${apk#package:}\" assets/hdmi_panel.sh) && test -n \"$watch\" "
-                    + "&& sh -c \"$watch\" hdmi-panel shared");
-            readiness[0] = SharedHdmiPairing.parseReadiness(result);
-        });
+        runDisplayOperation(port, shell -> readiness[0]=SamsungCoverHardware.startPanel(shell));
         return readiness[0];
     }
 
@@ -279,59 +277,45 @@ final class WirelessAdbClient implements AutoCloseable {
         android.util.Log.i("YuebanCover","Restored inner display, HDMI="+sink.getDisplayId());
     }
 
-    // Keep the canvas receipt separate from the density lease, which the
-    // existing HDMI watcher may have already released when removal arrives.
-    private static final String SIZE_KEY="secure yueban_cover_canvas_v1";
-    private static final String GET_SIZE="settings --user current get "+SIZE_KEY;
-    private static final String PIXELS="[1-9][0-9]{2,4}x[1-9][0-9]{2,4}";
     static String canvasRecord(String previous,String nativeSize,String before,String canvas){
-        if(!nativeSize.matches(PIXELS) || !before.matches("reset|"+PIXELS) || !canvas.matches(PIXELS))
-            throw new IllegalArgumentException("无效画布");
-        String[] old=previous.split(":",-1);
-        if(old.length==3 && nativeSize.equals(old[0]) && old[1].matches("reset|"+PIXELS)
-                && before.equals(old[2]))before=old[1];
-        return nativeSize+":"+before+":"+canvas;
+        return SamsungCoverHardware.canvasRecord(previous,nativeSize,before,canvas);
     }
     static String unplugTarget(String receipt,String size){
-        String[] fields=receipt.split(":",-1);
-        if(fields.length!=3 || !fields[0].matches(PIXELS) || !fields[1].matches("reset|"+PIXELS)
-                || !fields[2].matches(PIXELS) || !size.equals("Physical size: "+fields[0]+"\nOverride size: "+fields[2]))return null;
-        return fields[1];
-    }
-    private static boolean detached(DisplayCommand shell)throws Exception{
-        String inventory=shell.run("cmd display get-displays");
-        return inventory.contains("Display id 0:") && inventory.contains("type INTERNAL")
-                && !inventory.contains("type EXTERNAL");
+        return SamsungCoverHardware.unplugTarget(receipt,size);
     }
     static void unplugCanvas(DisplayCommand shell)throws Exception{
-        String receipt=shell.run(GET_SIZE).trim();
-        if("null".equals(receipt))return;
-        String size=shell.run("wm size").trim().replace("\r\n","\n");
-        String target=unplugTarget(receipt,size);
-        if(!detached(shell) || !receipt.equals(shell.run(GET_SIZE).trim())
-                || !size.equals(shell.run("wm size").trim().replace("\r\n","\n")) || !detached(shell))
-            throw new IOException("外接屏或画布已变化");
-        if(target!=null){
-            shell.run("wm size "+target);
-            String expected=size.split("\n")[0]+("reset".equals(target)?"":"\nOverride size: "+target);
-            if(!expected.equals(shell.run("wm size").trim().replace("\r\n","\n")))
-                throw new IOException("拔线尺寸恢复未获确认");
-            android.util.Log.i("YuebanCover","Restored owned canvas on HDMI disconnect");
+        SamsungCoverHardware.unplugCanvas(shell,()->true);
+    }
+
+    enum MirrorWrite {
+        MANUAL, MANUAL_TRACKED, AUTOMATIC;
+        static MirrorWrite request(boolean track,long automaticConnection) {
+            if(automaticConnection>0)return AUTOMATIC;
+            return track?MANUAL_TRACKED:MANUAL;
         }
-        if(receipt.equals(shell.run(GET_SIZE).trim()))shell.run("settings --user current delete "+SIZE_KEY);
     }
-    static void applyMirror(android.view.Display display, android.view.Display.Mode mode, DisplayCommand shell) throws Exception {
-        applyMirror(display,mode,shell,false);
+
+    static void applyMirror(android.view.Display display, android.view.Display.Mode mode,
+                            DisplayCommand shell,MirrorWrite request,BooleanSupplier live)throws Exception{
+        checkedMirror(display,mode,shell,request,live,()->true);
     }
-    static void applyMirror(android.view.Display display, android.view.Display.Mode mode, DisplayCommand shell,boolean track) throws Exception {
-        if (!DeviceCapabilities.isPresentation(display) && !DeviceCapabilities.wiredMirror(display))
+
+    interface CanvasCheck { boolean confirmed() throws Exception; }
+    static boolean checkedMirror(android.view.Display display, android.view.Display.Mode mode,
+                            DisplayCommand shell,MirrorWrite request,BooleanSupplier live,CanvasCheck check)throws Exception{
+        if (!live.getAsBoolean() || (!DeviceCapabilities.isPresentation(display) && !DeviceCapabilities.wiredMirror(display))
+                || (request!=MirrorWrite.MANUAL && (mode==null || !DeviceCapabilities.wiredMirror(display))))
             throw new IOException("外接屏已断开");
-        new MirrorChange(display, mode, shell).apply(track && mode!=null && DeviceCapabilities.wiredMirror(display),false);
+        MirrorChange change=new MirrorChange(display,mode,shell,live);
+        if(!check.confirmed())return false;
+        change.apply(request);
+        return true;
     }
-    static void resumeCanvas(android.view.Display display,android.view.Display.Mode mode,DisplayCommand shell)throws Exception{
-        if(mode==null || !MirrorSettings.trackCanvas(android.os.Build.MODEL,DeviceCapabilities.wiredMirror(display)))
-            throw new IOException("无法确认重连显示器");
-        new MirrorChange(display,mode,shell).apply(true,true);
+    static void resumeCanvas(Context app,android.view.Display display,android.view.Display.Mode mode,
+                             DisplayCommand shell,BooleanSupplier session)throws Exception{
+        BooleanSupplier live=()->session.getAsBoolean() && DeviceCapabilities.wiredMirror(display)
+                && SamsungCoverHardware.canvasTarget(app,display.getDisplayId(),true);
+        applyMirror(display,mode,shell,MirrorWrite.AUTOMATIC,live);
     }
     static boolean ownsDensity(String lease,String current){
         if(lease==null || current==null || !lease.matches("(reset|[1-9][0-9]*):(reset|[1-9][0-9]*)"))return false;
@@ -345,12 +329,14 @@ final class WirelessAdbClient implements AutoCloseable {
         final android.view.Display display;
         final android.view.Display.Mode mode;
         final DisplayCommand shell;
+        final BooleanSupplier live;
         final int id, originalMode;
         final String previous, requested, originalSize, originalDensity, nativeSize, oldOverride, canvas;
         final int dpi;
         boolean wroteSize;
 
-        MirrorChange(android.view.Display display, android.view.Display.Mode mode, DisplayCommand shell) throws Exception {
+        MirrorChange(android.view.Display display, android.view.Display.Mode mode, DisplayCommand shell,BooleanSupplier live) throws Exception {
+            this.live=live;
             this.display=display;
             this.mode=mode;
             this.shell=shell;
@@ -400,7 +386,7 @@ final class WirelessAdbClient implements AutoCloseable {
         }
 
         void checkDisplay() throws IOException {
-            if (!DeviceCapabilities.isPresentation(display) && !DeviceCapabilities.wiredMirror(display))
+            if (!live.getAsBoolean() || (!DeviceCapabilities.isPresentation(display) && !DeviceCapabilities.wiredMirror(display)))
                 throw new IOException("外接屏已断开");
         }
 
@@ -430,14 +416,18 @@ final class WirelessAdbClient implements AutoCloseable {
             checkDisplay();
         }
 
-        void apply(boolean track,boolean reconnect) throws Exception {
-            if(reconnect){
-                // Automatic resume must not reacquire a user-released or conflicting lease.
+        void apply(MirrorWrite request) throws Exception {
+            checkDisplay();
+            boolean automatic=request==MirrorWrite.AUTOMATIC;
+            if(automatic){
+                // Neither an auto-adjust on attach nor a wake may retake a
+                // lease released or changed outside the mirror picker.
                 changeDensity(shell,"capture");
                 if(!ownsDensity(read("settings --user current get secure yueban_density_lease_v2"),read("wm density")))
                     throw new IOException("保留外部密度设置");
             }else changeDensity(shell, mode==null ? "observe" : "manual-capture");
             if (mode!=null && !BuildConfig.COEXIST_TEST) {
+                checkDisplay();
                 shell.run("apk=$(pm path " + BuildConfig.APPLICATION_ID + " | head -n 1); "
                         + "watch=$(unzip -p \"${apk#package:}\" assets/hdmi_density_watch.sh) && test -n \"$watch\" && sh -c \"$watch\"");
             }
@@ -454,8 +444,9 @@ final class WirelessAdbClient implements AutoCloseable {
                 }
                 checkTarget();
                 checkPanel(originalSize,true);
-                if(track){
+                if(request!=MirrorWrite.MANUAL){
                     receipt=canvasRecord(read(GET_SIZE),nativeSize,oldOverride,canvas);
+                    checkDisplay();
                     shell.run("settings --user current put "+SIZE_KEY+" "+receipt);
                     if(!receipt.equals(read(GET_SIZE)))throw new IOException("无法记录镜像画布");
                     checkTarget();
@@ -465,14 +456,14 @@ final class WirelessAdbClient implements AutoCloseable {
                 shell.run("wm size "+canvas);
                 checkTarget();
                 checkPanel(expectedSize(),true);
-                changeDensity(shell, mode==null ? "release" : "manual-apply "+dpi);
+                changeDensity(shell, mode==null ? "release" : (automatic ? "apply " : "manual-apply ")+dpi);
                 checkTarget();
                 if (!expectedSize().equals(read("wm size"))) throw new IOException("系统未确认镜像画布尺寸");
                 if (mode!=null && !read("wm density").matches("Physical density: [0-9]+\nOverride density: "+dpi))
                     throw new IOException("系统未确认镜像密度");
-                if(reconnect && (receipt==null || !receipt.equals(read(GET_SIZE))
+                if(automatic && (receipt==null || !receipt.equals(read(GET_SIZE))
                         || !ownsDensity(read("settings --user current get secure yueban_density_lease_v2"),read("wm density"))))
-                    throw new IOException("重连后的镜像记录已变化");
+                    throw new IOException("自动调整的镜像记录已变化");
                 checkDisplay();
             } catch (Exception failure) {
                 try {

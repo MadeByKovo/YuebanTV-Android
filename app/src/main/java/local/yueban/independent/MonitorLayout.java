@@ -22,13 +22,11 @@ final class MonitorLayout {
   if(a==null || a.isInMultiWindowMode() || ScreenRoute.cover(a))return false;
   Display current=ScreenRoute.display(a);
   if(current==null)return false;
-  if(current.getDisplayId()!=Display.DEFAULT_DISPLAY)return DeviceCapabilities.wiredMirror(current);
-  // Consult the same display inventory across Activity transitions and hot-plug callbacks.
-  DisplayManager manager=a.getApplicationContext().getSystemService(DisplayManager.class);
-  if(manager!=null)for(Display display:manager.getDisplays()){
-   if(DeviceCapabilities.wiredMirror(display))return true;
-  }
-  return false;
+  // Default-canvas insets follow the application inventory across transitions.
+  // A window already on an external display uses its own inventory.
+  Display sink=DisplayRoute.read(current.getDisplayId()==Display.DEFAULT_DISPLAY
+          ? a.getApplicationContext() : a).mirror();
+  return sink!=null && (current.getDisplayId()==Display.DEFAULT_DISPLAY || current.getDisplayId()==sink.getDisplayId());
  }
  static boolean windowOutput(Activity a){
   if(a instanceof GameRecordsActivity)return wiredOutput(a);
@@ -64,7 +62,7 @@ final class MonitorLayout {
   if(ScreenRoute.cover(activity))return false;
   if(activity.isInMultiWindowMode())return false;
   Display current=activity.getWindowManager().getDefaultDisplay();
-  if(publicOutput(current))return true;
+  if(publicOutput(current))return !DisplayRoute.read(activity).local(current.getDisplayId());
   if(current==null||current.getDisplayId()!=Display.DEFAULT_DISPLAY)return false;
   return DeviceCapabilities.presentationDisplay(context)!=null;
  }

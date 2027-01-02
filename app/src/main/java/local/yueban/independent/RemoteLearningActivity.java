@@ -68,8 +68,9 @@ public final class RemoteLearningActivity extends PosterSettingsActivity {
  @Override protected void onResume(){super.onResume();
   if(useMirroredRotation()) mappingRotation.acceptMapping(ScreenRoute.display(this));
   if(inputs!=null)inputs.registerInputDeviceListener(listener,new android.os.Handler(getMainLooper()));if(management)render();else openEditor(false);}
- private void label(String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(SettingsUi.ink(this));t.setPadding(0,8,0,12);body.addView(t);}
- private void button(String text,String tag,Runnable action){Button b=new Button(this);b.setText(text);b.setTag(tag);SettingsUi.button(b);b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=SettingsUi.dp(this,8);body.addView(b,lp);}
+ private CoverChildPanel coverTools;
+ private void label(String text,int size){TextView t=new TextView(this);t.setText(text);if(coverTools!=null)coverTools.type(t,size>=20?34:27);else t.setTextSize(size);t.setTextColor(SettingsUi.ink(this));t.setPadding(0,8,0,12);body.addView(t);}
+ private void button(String text,String tag,Runnable action){Button b=new Button(this);b.setText(text);b.setTag(tag);SettingsUi.button(b);if(coverTools!=null)CoverPanelLayout.action(this,b,28);b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=SettingsUi.dp(this,8);body.addView(b,lp);}
  // Most remotes already handle system actions. Keep their raw keys out of
  // quick learning too, so a misplaced press cannot become a different action.
  private boolean custom;
@@ -190,16 +191,24 @@ public final class RemoteLearningActivity extends PosterSettingsActivity {
  }
  private void render(){
   optionalChoice=null;
-  boolean tvTools=management && !learning && TvSettingsPopup.enabled(this);
+  coverTools=CoverChildPanel.eligible(this)?new CoverChildPanel(this,false):null;
+  boolean tvTools=coverTools==null && management && !learning && TvSettingsPopup.enabled(this);
   View previous=tvTools?getCurrentFocus():null;
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);SettingsUi.background(scroll,0,AmbientControlGlass.Layer.SETTINGS);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);int pad=SettingsUi.dp(this,16);int side=skin!=null && skin.desktop!=null?Math.max(pad,MaterialPopups.size(this,36,40)):pad;body.setPadding(side,pad,side,pad);scroll.addView(body);setContentView(scroll);
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);SettingsUi.background(scroll,0,AmbientControlGlass.Layer.SETTINGS);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
+  if(coverTools!=null){
+   if(learning)coverTools.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
+   setContentView(coverTools);
+  }else{
+   int pad=SettingsUi.dp(this,16);int side=skin!=null && skin.desktop!=null?Math.max(pad,MaterialPopups.size(this,36,40)):pad;body.setPadding(side,pad,side,pad);setContentView(scroll);
+  }
   if(reviewing()){showReview();return;}
   boolean material=skin!=null && skin.desktop!=null;
   if(material && !learning){
    Button back=new Button(this);back.setText("‹ 返回");back.setTag("back");SettingsUi.button(back);
    back.setOnClickListener(v->openEditor(true));
    TextView title=new TextView(this);title.setText("高级设置");
-   MaterialPopups.detailHeader(body,back,title);
+   if(coverTools!=null)coverTools.mount(title,back,scroll);
+   else MaterialPopups.detailHeader(body,back,title);
   }else label(learning?"批量学习":"高级设置",22);
   if(learning){
    boolean optional=optional();
@@ -207,6 +216,7 @@ public final class RemoteLearningActivity extends PosterSettingsActivity {
    label(deviceName==null?"按第一个键后锁定这只遥控器。":"正在设置："+deviceName,14);
    if(optional)label("按方向键选中跳过，再按确定。直接按确定结束学习，按返回取消。",14);
    status=new TextView(this);status.setTextColor(skin==null?SettingsUi.ACCENT:skin.ink);body.addView(status);
+   if(coverTools!=null)coverTools.type(status,26);
    if(optional){
     button("跳过此键","skip",()->{clearPress();advanceLearning();});
     button("结束学习，检查按键","review",this::review);
@@ -244,6 +254,7 @@ public final class RemoteLearningActivity extends PosterSettingsActivity {
  }
  private void openEditor(boolean fromTools){
   management=false;
+  coverTools=null;
   editor=new RemoteMappingEditor(this,profiles,()->{editor=null;finish();});
   editor.detecting=!fromTools;
   editor.show();

@@ -12,12 +12,18 @@ final class RemoteMappingEditor {
  Context ui;
  final Activity activity; final RemoteProfiles profiles; final Runnable done;
  final AmbientControlGlass.Skin skin;
+ private final RemoteLearningActivity cover;
  final Set<String> channels=new LinkedHashSet<>(); final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper()); int captureEpoch; boolean disposed;
  final Map<String,Integer> draft=new LinkedHashMap<>();
  private long pendingDown;
  String id,name,pending; int selected=-1,pendingDevice=-1; boolean dirty,testing;
  LinearLayout root; TextView status; final Map<Integer,Button> keys=new HashMap<>();
- RemoteMappingEditor(Activity a,RemoteProfiles p,Runnable d){activity=a;ui=a;profiles=p;done=d;skin=AmbientControlGlass.from(a);restoreDraft();}
+ RemoteMappingEditor(Activity a,RemoteProfiles p,Runnable d){
+  activity=a;ui=a;profiles=p;done=d;skin=AmbientControlGlass.from(a);
+  cover=a instanceof RemoteLearningActivity && CoverChildPanel.eligible((RemoteLearningActivity)a)?(RemoteLearningActivity)a:null;
+  restoreDraft();
+ }
+ private int px(int n){return Flip5Cards.screenPx(cover,n);}
  // Record ownership when a channel is selected or explicitly joined. Restoring
  // a draft must not turn an old selection into a fresh transfer request.
  private final Map<String,String> owners=new LinkedHashMap<>();
@@ -67,7 +73,12 @@ final class RemoteMappingEditor {
  void clearDraft(){activity.getSharedPreferences("remote_editor_draft",0).edit().remove("draft").apply();}
  void dispose(){if(!detecting)persistDraft();disposed=true;captureEpoch++;timer.removeCallbacksAndMessages(null);}
  int dp(int n){return SettingsUi.dp(ui,n);}
- TextView text(String value,int size){TextView v=new TextView(ui);v.setText(value);v.setTextSize(size);v.setTextColor(SettingsUi.ink(activity));v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;}
+ TextView text(String value,int size){
+  TextView v=new TextView(ui);v.setText(value);v.setTextColor(SettingsUi.ink(activity));
+  if(cover!=null)CoverPanelLayout.type(cover,v,size>=21?34:size>=16?29:26);else v.setTextSize(size);
+  int pad=cover!=null?px(8):dp(8);
+  v.setPadding(pad,pad,pad,pad);return v;
+ }
  Button button(String value,String tag,Runnable action){Button b=new Button(ui);b.setText(value);b.setTag(tag);SettingsUi.button(b);b.setOnClickListener(v->action.run());return b;}
  void add(LinearLayout parent,View child){parent.addView(child,new LinearLayout.LayoutParams(-1,-2));}
  void choose(String device){
@@ -81,6 +92,10 @@ final class RemoteMappingEditor {
  Button compact(String title,String tag,Runnable action,boolean primary){Button b=button(title,tag,action);b.setTextSize(13);b.setAllCaps(false);b.setMinHeight(0);b.setMinimumHeight(0);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(8),0,dp(8),0);
   if(skin!=null){
    skin.control(b,dp(12));
+   if(cover!=null){
+    CoverPanelLayout.action(cover,b,27);
+    b.setGravity(Gravity.CENTER);
+   }
    b.setSelected(primary);
    return b;
   }
@@ -90,6 +105,16 @@ final class RemoteMappingEditor {
  // and the TV layout in their existing coordinate systems.
  private RemoteMappingBoard fitBoard(boolean wide){
   if(wide)return buildBoard(true);
+  if(cover!=null){
+   // Keep the handset geometry, callouts and hit rectangles in one coordinate
+   // system. A physical key spans 48 units in RemoteHandset.
+   Configuration local=new Configuration();
+   local.densityDpi=(px(Flip5Cards.TOUCH)*160+47)/48;
+   ContextThemeWrapper context=new ContextThemeWrapper(activity,0);
+   context.applyOverrideConfiguration(local);
+   ui=context;
+   try{return buildBoard(false);}finally{ui=activity;}
+  }
   int width=activity.getResources().getConfiguration().screenWidthDp;
   int available=width-(detecting?20:40);
   if(width<=0 || available>=428)return buildBoard(false);
@@ -102,12 +127,16 @@ final class RemoteMappingEditor {
   try{return buildBoard(false);}finally{ui=activity;}
  }
  private RemoteMappingBoard buildBoard(boolean wide) {
-   boolean narrow=!wide && ui!=activity;
+   boolean narrow=!wide && ui!=activity && cover==null;
    RemoteMappingBoard board=new RemoteMappingBoard(ui,selected,wide);
    board.setGravity(Gravity.CENTER);
    LinearLayout left=new LinearLayout(ui),right=new LinearLayout(ui);
    left.setOrientation(LinearLayout.VERTICAL);right.setOrientation(LinearLayout.VERTICAL);
    int columnWidth=dp(wide ? 124 : narrow ? 96 : 104);
+   if(cover!=null){
+    int usable=CoverPanelLayout.bounds(cover).width()-2*px(Flip5Cards.EDGE);
+    columnWidth=Math.max(CoverPanelLayout.font(cover,145),(usable-dp(RemoteHandset.WIDTH)-2*px(10))/2);
+   }
    board.addView(left,new LinearLayout.LayoutParams(columnWidth,-2));
    RemoteHandset handset=new RemoteHandset(this);
    if (wide) {
@@ -117,7 +146,8 @@ final class RemoteMappingEditor {
    }
    LinearLayout.LayoutParams handsetSize=new LinearLayout.LayoutParams(dp(RemoteHandset.WIDTH),dp(RemoteHandset.HEIGHT));
    int rail=wide ? 32 : narrow ? 8 : (activity.getResources().getConfiguration().screenWidthDp>=540?36:14);
-   handsetSize.setMargins(dp(rail),0,dp(rail),0);board.addView(handset,handsetSize);
+   int gutter=cover==null?dp(rail):px(10);
+   handsetSize.setMargins(gutter,0,gutter,0);board.addView(handset,handsetSize);
    board.addView(right,new LinearLayout.LayoutParams(columnWidth,-2));
 
    int[] order={7,10,9,0,2,5,12,13,8,11,4,3,1,6,14};
@@ -125,9 +155,13 @@ final class RemoteMappingEditor {
     int index=order[j];String binding=source(RemoteProfiles.TARGETS[index]);
     Button card=compact(RemoteProfiles.LABELS[index]+"\n"+(detecting?detectionLabel(index):binding==null?"沿用默认":display(binding)),"map-row:"+index,()->capture(index),selected==index);
     if(narrow){card.setTextSize(14);card.setPadding(dp(2),0,dp(2),0);}
+    if(cover!=null){
+     CoverPanelLayout.type(cover,card,25);
+     card.setPadding(px(3),0,px(3),0);
+    }
     styleCard(card,wide);
     card.setGravity(Gravity.CENTER);card.setMaxLines(2);card.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,dp(48));size.setMargins(dp(3),dp(2),dp(3),dp(2));
+    LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,cover==null?dp(48):-2);size.setMargins(dp(3),dp(2),dp(3),dp(2));
     (j<8?left:right).addView(card,size);board.link(index,card,keys.get(index));
    }
    return board;
@@ -137,7 +171,7 @@ final class RemoteMappingEditor {
  // Give the diagram and its labels one local coordinate system, including hit targets.
  private boolean prepareWideLayout() {
   ui=activity;
-  if (skin==null) return false;
+  if (skin==null || cover!=null) return false;
   Configuration config=activity.getResources().getConfiguration();
   float density=activity.getResources().getDisplayMetrics().density;
   int w=Math.round(config.screenWidthDp*density), h=Math.round(config.screenHeightDp*density);
@@ -243,8 +277,19 @@ final class RemoteMappingEditor {
   detecting=false;heldOk=null;detectionBoard=null;show();
   keys.get(4).requestFocusFromTouch();
  }
+ private LinearLayout coverScroll(){
+  ScrollView scroll=new ScrollView(activity);
+  scroll.setTag("cover:map-scroll");
+  scroll.setFocusable(false);
+  scroll.setScrollbarFadingEnabled(false);
+  LinearLayout body=new LinearLayout(activity);
+  body.setOrientation(LinearLayout.VERTICAL);
+  scroll.addView(body);
+  root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  return body;
+ }
  private void showDetection(boolean wide){
-  root=new LinearLayout(ui);
+  root=cover==null?new LinearLayout(ui):new CoverChildPanel(cover,false);
   root.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
   root.setGravity(Gravity.CENTER);
   if(skin==null)root.setBackgroundColor(0xff101720);
@@ -256,12 +301,17 @@ final class RemoteMappingEditor {
    panel.setPadding(dp(14),dp(12),dp(14),dp(14));
    panel.setBackground(skin.inset(dp(18)));
   }
-  root.addView(panel,new LinearLayout.LayoutParams(wide?dp(268):-1,wide?-1:-2));
+  if(cover==null)root.addView(panel,new LinearLayout.LayoutParams(wide?dp(268):-1,wide?-1:-2));
   LinearLayout header=new LinearLayout(ui);
   header.setGravity(Gravity.CENTER_VERTICAL);
-  header.addView(compact("‹","map-close",this::close,false),new LinearLayout.LayoutParams(dp(36),dp(36)));
+  int back=cover==null?dp(36):-2;
+  header.addView(compact(cover==null?"‹":"返回","map-close",this::close,false),new LinearLayout.LayoutParams(back,back));
   header.addView(text("按键检测",21),new LinearLayout.LayoutParams(0,-2,1));
-  add(panel,header);
+  if(cover==null)add(panel,header);
+  else{
+   add(root,header);
+   panel=coverScroll();
+  }
   detectedCount=text("按一下遥控器上的键",16);
   detectedCount.setTag("map-count");
   add(panel,detectedCount);
@@ -274,21 +324,26 @@ final class RemoteMappingEditor {
   if(wide)panel.addView(new View(ui),new LinearLayout.LayoutParams(-1,0,1));
   TextView hint=text("返回退出 · 检测不会改键。系统或遥控器处理的按键可能没有反馈。",13);
   hint.setTextColor(skin==null?0xffa9cbe0:skin.muted);
-  add(panel,hint);
+  if(cover==null)add(panel,hint);
   if(dirty)add(panel,text("有未应用的草稿，进入自定义继续。",13));
   keys.clear();
   detectionBoard=fitBoard(wide);
   if(wide)root.addView(detectionBoard,new LinearLayout.LayoutParams(0,-1,1));
   else{
-   ScrollView scroll=new ScrollView(ui);
    HorizontalScrollView viewport=new HorizontalScrollView(ui);
-   viewport.setFillViewport(true);viewport.addView(detectionBoard);scroll.addView(viewport);
-   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+   viewport.setFillViewport(true);viewport.addView(detectionBoard);
+   if(cover!=null){add(panel,viewport);add(panel,hint);}
+   else{
+    ScrollView scroll=new ScrollView(ui);
+    scroll.addView(viewport);
+    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+   }
   }
   Button edit=compact("长按确定 · 自定义按键","map-edit",this::customize,true);
-  edit.setTextSize(15);edit.setGravity(Gravity.CENTER);
+  if(cover==null)edit.setTextSize(15);
+  edit.setGravity(Gravity.CENTER);
   edit.setFocusedByDefault(true);
-  (wide?panel:root).addView(edit,new LinearLayout.LayoutParams(-1,dp(46)));
+  (wide?panel:root).addView(edit,new LinearLayout.LayoutParams(-1,cover==null?dp(46):-2));
   activity.setContentView(root);
   edit.requestFocusFromTouch();
   // A first launch may enter touch mode while the window is attaching.
@@ -367,15 +422,20 @@ final class RemoteMappingEditor {
  void show(){
   if(detecting){showDetection(prepareWideLayout());return;}
   if(prepareWideLayout()){showWide();return;}
-  root=new LinearLayout(activity);root.setOrientation(LinearLayout.VERTICAL);if(skin==null)root.setBackgroundColor(0xff101720);else SettingsUi.background(root,0,AmbientControlGlass.Layer.SETTINGS);root.setPadding(dp(20),dp(18),dp(20),dp(14));activity.setContentView(root);
+  root=cover==null?new LinearLayout(activity):new CoverChildPanel(cover,false);root.setOrientation(LinearLayout.VERTICAL);if(skin==null)root.setBackgroundColor(0xff101720);else SettingsUi.background(root,0,AmbientControlGlass.Layer.SETTINGS);root.setPadding(dp(20),dp(18),dp(20),dp(14));activity.setContentView(root);
   LinearLayout heading=new LinearLayout(activity);heading.setGravity(Gravity.CENTER_VERTICAL);add(root,heading);
-  heading.addView(compact("‹","map-close",this::close,false),new LinearLayout.LayoutParams(dp(38),dp(38)));
+  int back=cover==null?dp(38):-2;
+  heading.addView(compact(cover==null?"‹":"返回","map-close",this::close,false),new LinearLayout.LayoutParams(back,back));
   TextView title=text("自定义按键",24);heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));
   heading.addView(compact("高级设置","map-tools",()->((RemoteLearningActivity)activity).showMappingTools(),false));
-  LinearLayout devicebar=new LinearLayout(activity);devicebar.setGravity(Gravity.CENTER_VERTICAL);devicebar.setPadding(dp(10),dp(8),dp(10),dp(8));devicebar.setBackground(skin==null?shape(0xff19232e,14):skin.inset(dp(14)));add(root,devicebar);
-  TextView device=text(name==null?"遥控器  ·  等待按键识别":name,13);device.setMaxLines(2);devicebar.addView(device,new LinearLayout.LayoutParams(0,-2,1));devicebar.addView(compact("＋ 新设备","map-new",()->discardThen(()->choose(null)),false),new LinearLayout.LayoutParams(dp(88),dp(36)));
-  if(!profiles.visible().isEmpty()){HorizontalScrollView deviceScroll=new HorizontalScrollView(activity);LinearLayout list=new LinearLayout(activity);deviceScroll.addView(list);add(root,deviceScroll);for(String saved:profiles.visible()){Button b=compact(profiles.name(saved),"map-device:"+saved,()->discardThen(()->choose(saved)),false);list.addView(b,new LinearLayout.LayoutParams(dp(170),dp(36)));}}
-  ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);scroll.addView(content);gap(content,18);
+  LinearLayout details=cover==null?root:coverScroll();
+  LinearLayout devicebar=new LinearLayout(activity);devicebar.setGravity(Gravity.CENTER_VERTICAL);devicebar.setPadding(dp(10),dp(8),dp(10),dp(8));devicebar.setBackground(skin==null?shape(0xff19232e,14):skin.inset(dp(14)));add(details,devicebar);
+  TextView device=text(name==null?"遥控器  ·  等待按键识别":name,13);device.setMaxLines(2);devicebar.addView(device,new LinearLayout.LayoutParams(0,-2,1));devicebar.addView(compact("＋ 新设备","map-new",()->discardThen(()->choose(null)),false),new LinearLayout.LayoutParams(cover==null?dp(88):-2,cover==null?dp(36):-2));
+  if(!profiles.visible().isEmpty()){HorizontalScrollView deviceScroll=new HorizontalScrollView(activity);LinearLayout list=new LinearLayout(activity);deviceScroll.addView(list);add(details,deviceScroll);for(String saved:profiles.visible()){Button b=compact(profiles.name(saved),"map-device:"+saved,()->discardThen(()->choose(saved)),false);list.addView(b,new LinearLayout.LayoutParams(cover==null?dp(170):px(310),cover==null?dp(36):-2));}}
+  LinearLayout content=details;
+  if(cover==null){
+   ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);scroll.addView(content);gap(content,18);
+  }
   LinearLayout caption=new LinearLayout(activity);TextView section=text("选择按键",15);caption.addView(section,new LinearLayout.LayoutParams(0,-2,1));TextView progress=text(draft.size()+" / "+RemoteProfiles.TARGETS.length+" 已设置",12);progress.setTextColor(skin==null?0xff8eabc0:skin.muted);caption.addView(progress);add(content,caption);gap(content,8);
   keys.clear();
    RemoteMappingBoard board=fitBoard(false);
@@ -383,7 +443,8 @@ final class RemoteMappingEditor {
    viewport.addView(board);add(content,viewport);
   status=text(prompt(),13);status.setTextColor(skin==null?0xffa9cbe0:skin.muted);status.setGravity(Gravity.CENTER);add(root,status);
   if(selected>=0)add(root,compact("取消本次绑定","map-cancel-key",()->{selected=-1;pending=null;show();},false));
-  LinearLayout footer=new LinearLayout(activity);footer.setGravity(Gravity.CENTER_VERTICAL);gap(root,10);add(root,footer);footer.addView(compact(testing?"结束测试":"测试按键","map-test",()->{testing=!testing;selected=-1;pending=null;show();},false),new LinearLayout.LayoutParams(0,dp(46),1));LinearLayout.LayoutParams savep=new LinearLayout.LayoutParams(0,dp(46),1.6f);savep.leftMargin=dp(10);footer.addView(compact("保存并应用","map-save",this::save,true),savep);
+  int actionHeight=cover==null?dp(46):-2;
+  LinearLayout footer=new LinearLayout(activity);footer.setGravity(Gravity.CENTER_VERTICAL);if(cover==null)gap(root,10);add(root,footer);footer.addView(compact(testing?"结束测试":"测试按键","map-test",()->{testing=!testing;selected=-1;pending=null;show();},false),new LinearLayout.LayoutParams(0,actionHeight,1));LinearLayout.LayoutParams savep=new LinearLayout.LayoutParams(0,actionHeight,1.6f);savep.leftMargin=dp(10);footer.addView(compact("保存并应用","map-save",this::save,true),savep);
  }
  String source(int target){for(Map.Entry<String,Integer> e:draft.entrySet())if(e.getValue()==target)return e.getKey();return null;}
  String display(String source){try{return KeyEvent.keyCodeToString(Integer.parseInt(source.split(":")[0])).replace("KEYCODE_","");}catch(RuntimeException e){return source;}}

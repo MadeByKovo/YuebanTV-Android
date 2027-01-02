@@ -171,6 +171,35 @@ final class TvSettingsPopup {
     private static void detach(View v){
         if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);
     }
+    static void ratioNote(Activity owner,AlertDialog dialog,ListView list,TextView note){
+        TvSettingsPopup ui=new TvSettingsPopup(owner);
+        ui.type(note,28,false);
+        note.setPadding(ui.px(18),0,ui.px(18),ui.px(10));
+        LinearLayout panel=(LinearLayout)list.getParent();
+        int at=panel.indexOfChild(list);
+        panel.addView(note,at,new LinearLayout.LayoutParams(-1,-2));
+        // Preserve the original adapter, check state and exact dialog index.
+        // Two columns leave room for the note without shrinking touch targets.
+        dialog.getWindow().setLayout(ui.px(1600),ViewGroup.LayoutParams.WRAP_CONTENT);
+        int checked=list.getCheckedItemPosition();
+        GridView modes=new GridView(owner);
+        modes.setNumColumns(2);
+        modes.setHorizontalSpacing(ui.px(12));
+        modes.setVerticalSpacing(ui.px(5));
+        modes.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        modes.setChoiceMode(list.getChoiceMode());
+        modes.setAdapter(list.getAdapter());
+        if(checked>=0)modes.setItemChecked(checked,true);
+        modes.setOnItemClickListener((parent,row,index,id)->list.performItemClick(row,index,id));
+        panel.removeView(list);
+        panel.addView(modes,at+1,new LinearLayout.LayoutParams(-1,-2,1));
+        int selected=Math.max(0,checked);
+        modes.setSelection(selected);
+        dialog.setOnShowListener(d->{
+            modes.requestFocusFromTouch();
+            modes.setSelection(selected);
+        });
+    }
     private void choices(ListView list,boolean[] initialChecks){
         ListAdapter source=list.getAdapter();
         int count=source.getCount();

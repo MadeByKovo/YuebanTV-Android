@@ -35,11 +35,11 @@ public class InputLink284Test {
         final List<String> launches=new ArrayList<>(),returns=new ArrayList<>();
         int attached,submitted,failed;
         CoverLaunch.Source mode;
-        int display(int id){return CoverLaunch.target(id,attached,mode,mode==CoverLaunch.Source.HOME);}
+        int display(int id){return CoverLaunch.target(1, id,attached,mode,mode==CoverLaunch.Source.HOME);}
         void start(String pkg){
             int id=attached, display=display(id);
             assertTrue(display==0 || display==id);
-            gate.start(display,pkg,()->id==attached && display(id)==display,()->{submitted++; return true;},
+            gate.start(display,false,pkg,()->id==attached && display(id)==display,()->{submitted++; return true;},
                 (target,client,reply)->{
                     assertEquals(display,target);
                     assertEquals(pkg,client);
@@ -155,10 +155,10 @@ public class InputLink284Test {
                 count++;
                 if(sink<=1 || (display!=0 && display!=sink)){
                     final int n=action;
-                    assertThrows(IOException.class,()->CoverTarget.command(sink,display,A,n));
+                    assertThrows(IOException.class,()->SamsungCoverInput.command(sink,display,A,n));
                     continue;
                 }
-                String script=CoverTarget.command(sink,display,A,action);
+                String script=SamsungCoverInput.command(sink,display,A,action);
                 assertTrue(script.contains("-v target="+display+" -v expected="+A+" "));
                 int key=action==6?4:18+action;
                 if(action==0)assertFalse(script.contains("input -d "));

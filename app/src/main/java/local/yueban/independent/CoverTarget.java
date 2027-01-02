@@ -1,5 +1,6 @@
 package local.yueban.independent;
 
+import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,9 +20,10 @@ final class CoverTarget {
     private static final Executor keys=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Context app;
+    private final Activity owner;
     private volatile long generation;
 
-    CoverTarget(Context context){app=context.getApplicationContext();}
+    CoverTarget(Activity owner){this.owner=owner;app=owner.getApplicationContext();}
     void cancel(){generation++;}
 
     // The package comes from the launcher's installed ComponentName, never a
@@ -31,28 +33,36 @@ final class CoverTarget {
                 && !name.matches(BLOCKED) && !"local.yueban.android".equals(name) && !CoverExtension.PKG.equals(name);
     }
 
-    static String command(int sink,int display,String pkg,int action)throws IOException{
-        return command(sink,display,pkg,action,false);
-    }
-    static String command(int sink,int display,String pkg,int action,boolean capture)throws IOException{
-        boolean mirror=display==Display.DEFAULT_DISPLAY;
-        if(sink<=1 || (!mirror && display!=sink) || action<0 || action>6
-                || (!(mirror && action==0 && pkg==null) && !application(pkg)))
-            throw new IOException("无效的副屏目标");
-        String guard=mirror?CoverSession.guard(sink)
-                :"cmd display get-displays | grep '^Display id "+sink+":.*type EXTERNAL,' >/dev/null && "
+    // Independent tasks require the exact controller and foreground app in
+    // the same snapshot. No fold-state command or default-display key fallback.
+    static String independentCommand(int panel,int sink,String pkg,int action,boolean folded)throws IOException{
+        if(panel<0 || sink<0 || sink==Display.DEFAULT_DISPLAY || sink==panel
+                || !application(pkg) || action<0 || action>6)throw new IOException("无效的独立输出目标");
+        String check=DisplayCommandGuard.screens(panel,sink,false)+" && "
                 +"dumpsys window policy | grep 'inputRestricted=false' >/dev/null && "
-                +"dumpsys device_state | grep 'mBaseState=.*identifier=0,' >/dev/null";
-        String check=guard+" && dumpsys window displays | awk -v mode="+(mirror?"key":"external")
-                +" -v target="+display+(pkg==null?"":" -v expected="+pkg)
-                +(mirror && action>=1 && action<=5?" -v navigation=1":"")
-                +(capture && mirror && action==0?" -v capture=1":"")+" '"+CoverSession.WINDOWS+"'";
-        // A rejected probe is an ordinary negative reply, not a broken transport.
-        if(capture && mirror && action==0)return "("+check+" || echo WAIT)";
+                +(folded?SamsungCoverInput.FOLDED:"")
+                +"dumpsys window displays | awk -v panel="+panel+" -v target="+sink+" -v expected="+pkg+" '"
+                +EXTERNAL+"'";
         if(action==0)return "("+check+" && echo OK || echo WAIT)";
-        int code=switch(action){case 1,2,3,4,5->18+action;case 6->4;default->throw new IOException();};
-        return "("+check+" && input -d "+display+" keyevent "+code+" && echo OK)";
+        int code=action==6 ? 4 : 18+action;
+        return "("+check+" && input -d "+sink+" keyevent "+code+" && echo OK)";
     }
+
+    private static final String EXTERNAL="""
+        /Display: mDisplayId=/{d=$2;sub("mDisplayId=","",d)}
+        d==panel || d==target {
+          if($1~/^mFocusedApp=ActivityRecord/ && $2=="u0"){app[d]=$3;seen[d]++}
+          if($1~/^mCurrentFocus=/){w[d]=($1=="mCurrentFocus=null"?"":($2=="u0"?$3:"?"));focus[d]++}
+          if($1~/^mFocusedApp=ActivityRecord|^mCurrentFocus=Window/ && $2!="u0")foreign=1
+        }
+        END {
+          launcher="local.yueban.android/local.yueban.independent.HomeActivity"
+          dialog=w[panel]=="" || w[panel]~/^YuebanCover[}]?$/ || index(w[panel],"local.yueban.android/")==1
+          exit !(seen[panel]==1 && seen[target]==1 && focus[panel]==1 && focus[target]==1 &&
+            !foreign && dialog && app[panel]==launcher && index(app[target],expected "/")==1 &&
+            index(w[target],expected "/")==1)
+        }
+        """;
 
     // An observed foreground may already belong to a cancelled launch or
     // replaced window. The owner accepts its task only after its own checks.
@@ -70,27 +80,43 @@ final class CoverTarget {
 
     void request(int sink,int display,String pkg,int action,Consumer<Boolean> reply){
         long ticket=generation;
-        long lease=display==0 && action==0?CoverSession.receiptLease(sink):-1;
+        boolean mirror=SamsungCoverInput.controller(owner);
+        int panel=ScreenRoute.target(owner);
+        long serial=SamsungCoverInput.lease(owner,sink);
+        if(mirror ? serial<0 || display!=SamsungCoverInput.SOURCE
+                : display!=sink || !CoverHost.localController(owner,DisplayRoute.read(owner)) || !independent(sink)){
+            reply.accept(false);
+            return;
+        }
+        long connection=DisplaySession.connection(app);
+        boolean protocol=mirror || SamsungCoverInput.foldGuard(owner,panel);
+        long lease=mirror && action==0?CoverSession.receiptLease(sink):-1;
         long until=SystemClock.elapsedRealtime()+(action==0?2500:1800);
         BooleanSupplier live=()->ticket==generation && SystemClock.elapsedRealtime()<until
+                && DisplaySession.sameConnection(connection)
                 && CoverExtension.enabled(app) && !CoverExtension.locked(app)
-                && CoverExtension.panel(app)!=null
-                && (display==0?CoverSession.controlsOutput(sink):independent(sink));
+                && (mirror ? CoverSession.controlsOutput(sink,serial)
+                : DisplayRoute.read(app).local(panel) && independent(sink)
+                  && protocol==SamsungCoverInput.foldGuard(app,panel));
         (action==0?queries:keys).execute(()->{
             String[] result={""};
             try{
-                String script=command(sink,display,pkg,action,lease>=0 || (display==0 && action==0 && pkg==null));
+                boolean capture=lease>=0 || (mirror && action==0 && pkg==null);
+                String script=capture ? SamsungCoverInput.command(sink,display,pkg,action,true)
+                        : protocol ? SamsungCoverInput.command(sink,display,pkg,action)
+                        : independentCommand(panel,sink,pkg,action,false);
                 ControlConnection.use(app,2,live,(client,port)->client.runDisplayOperation(port,sh->{
                     if(live.getAsBoolean())result[0]=sh.run(script).trim();
                 }));
             }catch(Exception | LinkageError unavailable){ /* no retry after a key */ }
             main.post(()->{
                 if(ticket!=generation)return;
-                boolean fresh=action!=0 || SystemClock.elapsedRealtime()<until;
-                boolean captured=display==0 && action==0 && result[0].matches("OK t[1-9][0-9]{0,9}[}]");
+                boolean fresh=DisplaySession.connection(app)==connection && live.getAsBoolean()
+                        && (!mirror || serial==SamsungCoverInput.lease(owner,sink));
+                boolean captured=mirror && action==0 && result[0].matches("OK t[1-9][0-9]{0,9}[}]");
                 if(fresh && captured && reply instanceof Observation observation){
                     observation.observed(true,()->{
-                        if(ticket==generation && SystemClock.elapsedRealtime()<until)
+                        if(live.getAsBoolean() && serial==SamsungCoverInput.lease(owner,sink))
                             CoverSession.rememberForeground(lease,sink,pkg,result[0].substring(3));
                     });
                 }else reply.accept(fresh && (captured || "OK".equals(result[0])));
@@ -99,8 +125,8 @@ final class CoverTarget {
     }
 
     private boolean independent(int sink){
-        Display tv=CoverHost.television(app);
-        return !CoverSession.mirroring() && tv!=null && tv.getDisplayId()==sink
-                && tv.getState()==Display.STATE_ON && CoverExtension.independentOutput(app,tv);
+        DisplayRoute route=DisplayRoute.read(app);
+        return CoverHost.independent(route,sink) && CoverExtension.enabled(app)
+                && CoverHost.hasLayout(CoverExtension.installed(app));
     }
 }

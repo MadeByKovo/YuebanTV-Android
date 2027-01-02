@@ -19,3 +19,13 @@ This combined distribution includes the Moonlight Android client under GNU GPL v
 Yueban build 267 (2026-12-27) includes further changes to the Moonlight Android client for PC pairing, cancellation of pending requests and streaming session recovery. See third_party/moonlight/adaptations.txt and stream/src/main/java/com/limelight for the corresponding files. The ARM64 streaming library is unchanged from build 226.
 
 Build 286 retains the Moonlight source and ARM64 streaming library shipped in build 267.
+
+Build 295 (2026-12-29) adds cover screen layouts, display routing checks and local diagnostics. Moonlight sources and the ARM64 streaming library are unchanged from build 286.
+
+Build 301 updates HDMI handling, cover controls, mirror selection and local diagnostics. Moonlight sources and the ARM64 streaming library are unchanged from build 295.
+
+Build 312 updates HDMI mirroring, cover controls and Hongguo accessibility features. Moonlight sources and the ARM64 library are unchanged from build 301.
+
+Build 314 adds Douyin remote controls and fixes focus in the Hongguo landscape episode selector. Moonlight sources and the ARM64 library are unchanged from build 312.
+
+Build 315 fixes HDMI sizing when a sleeping cover display retains hidden tasks. Moonlight sources and the ARM64 library are unchanged from build 314.

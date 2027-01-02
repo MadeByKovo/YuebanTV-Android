@@ -42,7 +42,7 @@ public final class RemoteInput extends Application implements com.limelight.util
  static void raw(Window w){raw.add(w);}
  static AlertDialog.Builder dialog(android.content.Context c){return dialog(c,0);}
  static AlertDialog.Builder dialog(android.content.Context c,int theme){return new AlertDialog.Builder(c,theme){@Override public AlertDialog create(){AlertDialog d=super.create();install(d.getWindow());return d;}};}
- @Override public void onCreate(){super.onCreate();if(android.os.Build.VERSION.SDK_INT<28||getPackageName().equals(Application.getProcessName())){PhoneRemoteInput.install(this);wiredRotation=WiredHomeRotation.install(this);CoverSession.install(this);SharedHdmiRecovery.observe(this);}registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
+ @Override public void onCreate(){super.onCreate();if(android.os.Build.VERSION.SDK_INT<28||getPackageName().equals(Application.getProcessName())){PhoneRemoteInput.install(this);DisplaySession.install(this);wiredRotation=WiredHomeRotation.install(this);CoverSession.install(this);SharedHdmiRecovery.observe(this);}registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
   public void onActivityPreCreated(Activity a,Bundle b){StreamWindow.theme(a);}
   public void onActivityPostCreated(Activity a,Bundle b){StreamWindow.attach(a);}
   public void onActivityCreated(Activity a,Bundle b){

@@ -133,11 +133,14 @@ final class HongguoPhoneFocus {
     // Match it only to a single visible cell, without assuming a fixed column count.
     private AccessibilityNodeInfo playingCell(AccessibilityNodeInfo root, List<AccessibilityNodeInfo> cells) {
         if (outlinedBounds != null || selectedEpisode != null) return null;
-        List<AccessibilityNodeInfo> icons = root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/a1d");
+        List<AccessibilityNodeInfo> icons = new ArrayList<>(root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/a1d"));
+        if (bounds(root).width() > bounds(root).height())
+            icons.addAll(root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/a1i"));
         AccessibilityNodeInfo match = null;
         try {
             for (AccessibilityNodeInfo icon : icons) {
-                if (!icon.isVisibleToUser()) continue;
+                if (!icon.isVisibleToUser() || icon.getWindowId() != root.getWindowId()
+                        || !PACKAGE.contentEquals(String.valueOf(icon.getPackageName()))) continue;
                 Rect mark = bounds(icon);
                 if (mark.isEmpty()) continue;
                 for (AccessibilityNodeInfo cell : cells) if (bounds(cell).contains(mark.centerX(), mark.centerY())) {
@@ -153,7 +156,7 @@ final class HongguoPhoneFocus {
         AccessibilityNodeInfo closest = cells.get(0);
         double best = Double.POSITIVE_INFINITY;
         for (AccessibilityNodeInfo cell : cells) {
-            if (String.valueOf(cell.getText()).equals(selectedEpisode)) return cell;
+            if (label(cell).equals(selectedEpisode)) return cell;
             if (outlinedBounds == null) {
                 if (cell.isSelected() || cell.isChecked()) return cell;
             } else {
@@ -165,17 +168,144 @@ final class HongguoPhoneFocus {
         return closest;
     }
 
-    private List<AccessibilityNodeInfo> visibleEpisodes(AccessibilityNodeInfo root) {
+    // Old players expose dedicated episode ids. For a renamed grid require
+    // a heading AND an aligned run of consecutive numbers below it. Like
+    // counters, chapter ranges and a lone "选集" action are not a picker.
+    private static void gatherNumbers(AccessibilityNodeInfo n, Rect area, int window, boolean side,
+                                      List<AccessibilityNodeInfo> cells) {
+        if (n.getWindowId() != window || !PACKAGE.contentEquals(String.valueOf(n.getPackageName()))) return;
+        if (reachable(n, area) && (side ? label(n) : String.valueOf(n.getText())).matches("[1-9][0-9]{0,3}")
+                && area.contains(bounds(n))) {
+            cells.add(AccessibilityNodeInfo.obtain(n));
+            return;
+        }
+        for (int i = 0, count = n.getChildCount(); i < count; i++) {
+            AccessibilityNodeInfo child = n.getChild(i);
+            if (child == null) continue;
+            try { gatherNumbers(child, area, window, side, cells); } finally { child.recycle(); }
+        }
+    }
+
+    private static boolean neighbors(AccessibilityNodeInfo a, AccessibilityNodeInfo b) {
+        Rect left = bounds(a), right = bounds(b);
+        return sameRow(left, right) && right.left >= left.right
+                && Math.min(left.height(), right.height()) * 2 >= Math.max(left.height(), right.height())
+                && Integer.parseInt(label(b)) == Integer.parseInt(label(a)) + 1;
+    }
+
+    // A two-column drawer has no run of three in one row. Require two
+    // consecutive, aligned pairs in the right panel, never a vertical counter strip.
+    private static boolean pairedRows(List<AccessibilityNodeInfo> cells, int i) {
+        if (i < 3) return false;
+        AccessibilityNodeInfo a = cells.get(i-3), b = cells.get(i-2), c = cells.get(i-1), d = cells.get(i);
+        if (!neighbors(a, b) || !neighbors(c, d) || bounds(c).top < bounds(a).bottom
+                || Integer.parseInt(label(c)) != Integer.parseInt(label(b)) + 1) return false;
+        for (int k = i-3; k < i; k++) {
+            if (!java.util.Objects.equals(cells.get(k).getViewIdResourceName(), d.getViewIdResourceName())) return false;
+        }
+        return Math.abs(bounds(a).centerX()-bounds(c).centerX()) < bounds(a).width()/2
+                && Math.abs(bounds(b).centerX()-bounds(d).centerX()) < bounds(b).width()/2;
+    }
+
+    private static void discoverGrid(AccessibilityNodeInfo root, Rect viewport, List<AccessibilityNodeInfo> cells) {
+        List<AccessibilityNodeInfo> headers = root.findAccessibilityNodeInfosByText("选集");
+        Rect header = null;
+        try {
+            for (AccessibilityNodeInfo n : headers) {
+                if (!reachable(n, viewport) || n.getWindowId() != root.getWindowId()
+                        || !PACKAGE.contentEquals(String.valueOf(n.getPackageName()))) continue;
+                Rect r = bounds(n);
+                String title = label(n).trim();
+                if (!"选集".equals(title) && !(viewport.width() > viewport.height()
+                        && r.centerX() > viewport.centerX() && title.matches("选集 *[（(]?共?[0-9]{1,4}集[）)]?"))) continue;
+                if (r.bottom >= viewport.bottom - viewport.height() / 6) continue;
+                if (header != null && !header.equals(r)) return;
+                header = r;
+            }
+        } finally { for (AccessibilityNodeInfo n : headers) n.recycle(); }
+        if (header == null) return;
+        Rect area = new Rect(viewport);
+        area.top = header.bottom;
+        boolean side = viewport.width() > viewport.height() && header.centerX() > viewport.centerX();
+        if (side) area.left = viewport.centerX();
+        gatherNumbers(root, area, root.getWindowId(), side, cells);
+        retainGrid(cells, side);
+    }
+
+    private static void retainGrid(List<AccessibilityNodeInfo> cells, boolean side) {
+        cells.sort(java.util.Comparator.comparingInt((AccessibilityNodeInfo n) -> bounds(n).top)
+                .thenComparingInt(n -> bounds(n).left));
+        AccessibilityNodeInfo sample = null;
+        for (int i = 2; i < cells.size(); i++) {
+            if (side && pairedRows(cells, i)) {
+                sample = cells.get(i);
+                break;
+            }
+            if (neighbors(cells.get(i-2), cells.get(i-1)) && neighbors(cells.get(i-1), cells.get(i))) {
+                AccessibilityNodeInfo mid = cells.get(i-1);
+                if (java.util.Objects.equals(mid.getViewIdResourceName(), cells.get(i-2).getViewIdResourceName())
+                        && java.util.Objects.equals(mid.getViewIdResourceName(), cells.get(i).getViewIdResourceName())) {
+                    sample = mid;
+                    break;
+                }
+            }
+        }
+        for (int i = cells.size()-1; i >= 0; i--) {
+            AccessibilityNodeInfo cell = cells.get(i);
+            if (sample == null || !java.util.Objects.equals(sample.getViewIdResourceName(), cell.getViewIdResourceName())
+                    || !java.util.Objects.equals(sample.getClassName(), cell.getClassName())
+                    || Math.abs(bounds(cell).height() - bounds(sample).height()) > bounds(sample).height()/2)
+                cells.remove(i).recycle();
+        }
+    }
+
+    // In 7.5.2.32 the landscape list (hqs) and its number cells (jsl) can
+    // be queried independently of the toolbar and the "选集" text index.
+    private static void landscapeEpisodes(AccessibilityNodeInfo root, Rect screen, List<AccessibilityNodeInfo> cells) {
+        if (screen.width() <= screen.height()) return;
+        List<AccessibilityNodeInfo> lists = root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/hqs");
+        try {
+            AccessibilityNodeInfo drawer = null;
+            for (AccessibilityNodeInfo list : lists) {
+                Rect box = bounds(list);
+                if (list.getWindowId() != root.getWindowId() || !reachable(list, screen)
+                        || !PACKAGE.contentEquals(String.valueOf(list.getPackageName()))
+                        || box.centerX() <= screen.centerX() || box.height() < screen.height()/4) continue;
+                if (drawer != null) return;
+                drawer = list;
+            }
+            // A flattened accessibility tree can omit the RecyclerView.
+            // With no list boundary require a grid of consecutive numbers.
+            Rect area = drawer == null ? new Rect(screen) : clippedBounds(drawer, screen);
+            if (drawer == null) area.left = screen.centerX();
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/jsl")) {
+                if (n.getWindowId() == root.getWindowId() && PACKAGE.contentEquals(String.valueOf(n.getPackageName()))
+                        && reachable(n, area) && label(n).matches("[0-9]{1,4}")) cells.add(n);
+                else n.recycle();
+            }
+            if (drawer == null && !cells.isEmpty()) retainGrid(cells, true);
+        } finally { for (AccessibilityNodeInfo list : lists) list.recycle(); }
+    }
+
+    static List<AccessibilityNodeInfo> episodeCells(AccessibilityNodeInfo root, Rect viewport) {
         List<AccessibilityNodeInfo> cells = new ArrayList<>();
-        Rect viewport = portraitGrid(root);
-        if (viewport == null) viewport = bounds(root);
+        landscapeEpisodes(root, viewport, cells);
+        if (!cells.isEmpty()) return cells;
         for (String id : new String[]{"jqi", "jje", "js5"}) {
-            for (AccessibilityNodeInfo cell : root.findAccessibilityNodeInfosByViewId("com.phoenix.read:id/" + id)) {
-                if (reachable(cell, viewport)
-                        && String.valueOf(cell.getText()).matches("[0-9]+")) cells.add(cell);
+            for (AccessibilityNodeInfo cell : root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/" + id)) {
+                if (reachable(cell, viewport) && String.valueOf(cell.getText()).matches("[0-9]+")) cells.add(cell);
                 else cell.recycle();
             }
         }
+        if (cells.isEmpty()) discoverGrid(root, viewport, cells);
+        return cells;
+    }
+
+    private List<AccessibilityNodeInfo> visibleEpisodes(AccessibilityNodeInfo root) {
+        Rect viewport = portraitGrid(root);
+        if (viewport == null) viewport = bounds(root);
+        // The header can be above the scrolling viewport.
+        List<AccessibilityNodeInfo> cells = episodeCells(root, bounds(root));
         int tallest = 0;
         for (AccessibilityNodeInfo cell : cells) tallest = Math.max(tallest, bounds(cell).height());
         for (int i = cells.size() - 1; i >= 0; i--) {
@@ -187,6 +317,10 @@ final class HongguoPhoneFocus {
     }
 
     private boolean feedNavigation;
+    // A second OK can arrive while the old tab still owns the visible episode.
+    private String switchingTo;
+    private long switchStarted;
+    private int switchWindow;
 
     boolean leaveFeedNavigation() {
         if (!feedNavigation || selected == null) return false;
@@ -196,6 +330,7 @@ final class HongguoPhoneFocus {
 
     void clear() {
         feedNavigation = false;
+        switchingTo = null;
         generation++;
         inEpisodes = false;
         queuedDirection = 0;
@@ -284,17 +419,48 @@ final class HongguoPhoneFocus {
             if (!playbackControl(items.get(i))) items.remove(i).recycle();
     }
 
-    private static AccessibilityNodeInfo seriesLink(List<AccessibilityNodeInfo> controls, Rect screen, Rect nav) {
-        AccessibilityNodeInfo found = null;
-        for (AccessibilityNodeInfo n : controls) {
-            if (!id(n, "ard") || !n.isClickable()) continue;
-            Rect r = bounds(n);
-            if (!screen.contains(r) || r.bottom > nav.top || r.centerY() <= screen.centerY()
-                    || r.width() < screen.width() / 2) continue;
-            if (found != null) return null;
-            found = n;
+    // The clickable wrapper can be renamed, and Android may omit its
+    // non-interactive parents. Use either the series container or the
+    // visible action/episode text within this row. Never tap by position alone.
+    private static final java.util.regex.Pattern SERIES_ACTION = java.util.regex.Pattern.compile(
+            "(?:观看完整(?:短剧|剧集|版)?|看全集|看全剧|观看全集|进入剧集|查看全集|.*(?:共|全|更新至|第)\\s*[0-9]{1,4}\\s*集(?:[ ·|｜/，,].{0,24})?)");
+
+    private static boolean seriesText(AccessibilityNodeInfo n, Rect row, int window, int depth) {
+        if (n.getWindowId() != window || !n.isVisibleToUser()
+                || !PACKAGE.contentEquals(String.valueOf(n.getPackageName()))) return false;
+        if (row.contains(bounds(n)) && (SERIES_ACTION.matcher(String.valueOf(n.getText()).trim()).matches()
+                || SERIES_ACTION.matcher(String.valueOf(n.getContentDescription()).trim()).matches())) return true;
+        if (depth == 0) return false;
+        for (int i = 0, count = n.getChildCount(); i < count; i++) {
+            AccessibilityNodeInfo child = n.getChild(i);
+            if (child == null) continue;
+            try { if (seriesText(child, row, window, depth-1)) return true; }
+            finally { child.recycle(); }
         }
-        return found;
+        return false;
+    }
+
+    private static boolean seriesEntry(AccessibilityNodeInfo n, Rect screen, Rect nav, int window,
+                                       boolean allowText) {
+        Rect r = bounds(n);
+        if (!n.isClickable() || n.isEditable() || n.isScrollable() || n.isCheckable()
+                || !screen.contains(r) || r.bottom > nav.top || r.centerY() <= screen.centerY()
+                || r.width() < screen.width() / 2 || r.height() > screen.height() / 4) return false;
+        if (n.getWindowId() != window || !PACKAGE.contentEquals(String.valueOf(n.getPackageName()))) return false;
+        if (id(n, "ard")) return true; // legacy, often has no text
+        if (nav.top - r.bottom > screen.height() / 8) return false;
+        AccessibilityNodeInfo p = n.getParent();
+        for (int depth = 0; p != null; depth++) {
+            AccessibilityNodeInfo next = null;
+            try {
+                if (p.getWindowId() != window) return false;
+                if (!bounds(p).contains(r)) break;
+                if (id(p, "bottom_relate_series_container")) return p.isVisibleToUser();
+                if (depth < 2 && bounds(p).height() <= screen.height()/4) next = p.getParent();
+            } finally { p.recycle(); }
+            p = next;
+        }
+        return allowText && seriesText(n, r, window, 6);
     }
 
     private static double distance(Rect from, Rect to, int key) {
@@ -613,7 +779,7 @@ final class HongguoPhoneFocus {
         selected = AccessibilityNodeInfo.obtain(next);
         selectionId = next.getViewIdResourceName();
         selectionText = label(next).hashCode();
-        selectedEpisode = inEpisodes && !groupRow ? String.valueOf(next.getText()) : null;
+        selectedEpisode = inEpisodes && !groupRow ? label(next) : null;
         Rect grid = inEpisodes && !groupRow ? portraitGrid(root) : null;
         Rect rect = clippedBounds(next, grid == null ? bounds(root) : grid);
         if (rect.isEmpty()) { clear(); return; }
@@ -658,6 +824,75 @@ final class HongguoPhoneFocus {
         }
     }
 
+    // Some versions expose selection on the clickable tab enclosing the text.
+    // Do not inherit selection from the row or the page behind it.
+    private static boolean activeTab(AccessibilityNodeInfo tab) {
+        if (tab.isSelected() || tab.isChecked()) return true;
+        Rect text = bounds(tab);
+        AccessibilityNodeInfo p = tab.getParent();
+        for (int depth = 0; p != null; depth++) {
+            AccessibilityNodeInfo next = null;
+            try {
+                Rect r = bounds(p);
+                if (p.getWindowId() != tab.getWindowId() || !p.isVisibleToUser()
+                        || !r.contains(text.centerX(), text.centerY())
+                        || r.height() > 2 * text.height() || r.width() > 2 * text.width()) break;
+                if (p.isSelected() || p.isChecked()) return true;
+                if (p.isClickable() || depth >= 2) break;
+                next = p.getParent();
+            } finally { p.recycle(); }
+            p = next;
+        }
+        return false;
+    }
+
+    // Use the same visible, window-relative area for recognition and dispatch.
+    // Preloaded pages can be in the tree but outside the foreground window.
+    private static Rect feedArea(AccessibilityNodeInfo pager, Rect screen, Rect nav, int window) {
+        if (pager.getWindowId() != window || !reachable(pager, screen)
+                || !PACKAGE.contentEquals(String.valueOf(pager.getPackageName()))) return null;
+        Rect r = clippedBounds(pager, screen);
+        return r.width() >= screen.width() * .8f && r.height() >= screen.height() * .6f
+                && r.bottom >= nav.top - screen.height()/8 ? r : null;
+    }
+
+    private static Rect videoFeed(AccessibilityNodeInfo root, Rect screen, Rect nav) {
+        int window = root.getWindowId();
+        List<AccessibilityNodeInfo> pagers = root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/l0");
+        try {
+            for (AccessibilityNodeInfo pager : pagers) {
+                Rect area = feedArea(pager, screen, nav, window);
+                if (area != null) return area;
+            }
+        } finally { for (AccessibilityNodeInfo pager : pagers) pager.recycle(); }
+        // If the id changed, only use a pager enclosing the visible series bar.
+        // Reject the outer horizontal channel pager spanning the whole window.
+        List<AccessibilityNodeInfo> bars = root.findAccessibilityNodeInfosByViewId(
+                PACKAGE + ":id/bottom_relate_series_container");
+        try {
+            for (AccessibilityNodeInfo bar : bars) {
+                if (bar.getWindowId() != window || !reachable(bar, screen)) continue;
+                Rect row = bounds(bar);
+                if (!screen.contains(row) || row.bottom > nav.top || row.width() < screen.width()/2
+                        || nav.top - row.bottom > screen.height()/8) continue;
+                AccessibilityNodeInfo p = bar.getParent();
+                for (int depth = 0; p != null; depth++) {
+                    AccessibilityNodeInfo next = null;
+                    try {
+                        if (p.getWindowId() != window) break;
+                        if (p.isScrollable() && String.valueOf(p.getClassName()).contains("ViewPager")) {
+                            Rect area = feedArea(p, screen, nav, window);
+                            if (area != null && area.bottom <= nav.top && area.contains(row)) return area;
+                        }
+                        if (depth < 15) next = p.getParent();
+                    } finally { p.recycle(); }
+                    p = next;
+                }
+            }
+            return null;
+        } finally { for (AccessibilityNodeInfo bar : bars) bar.recycle(); }
+    }
+
     boolean homeTabs(PhoneRemoteAccessibility service, AccessibilityNodeInfo root, int key) {
         List<AccessibilityNodeInfo> tabs = new ArrayList<>();
         Rect screen = bounds(root);
@@ -681,6 +916,31 @@ final class HongguoPhoneFocus {
                 else node.recycle();
             }
             retainRow(channels, false);
+            if (channels.size() < 2) {
+                for (AccessibilityNodeInfo channel : channels) channel.recycle();
+                channels.clear();
+                // Some releases rename the shared tab id. Discover it from
+                // the actual top-row label rather than enumerating versions.
+                List<AccessibilityNodeInfo> anchors = root.findAccessibilityNodeInfosByText("推荐");
+                try {
+                    for (AccessibilityNodeInfo anchor : anchors) {
+                        String channelId = anchor.getViewIdResourceName();
+                        Rect row = bounds(anchor);
+                        if (channelId == null || !channelId.startsWith(PACKAGE + ":id/")
+                                || !reachable(anchor, screen) || !"推荐".equals(label(anchor))
+                                || row.centerY() > screen.top + screen.height()/4) continue;
+                        for (AccessibilityNodeInfo peer : root.findAccessibilityNodeInfosByViewId(channelId)) {
+                            if (reachable(peer, screen) && peer.getWindowId() == root.getWindowId()
+                                    && peer.getText() != null && sameRow(row, bounds(peer))) channels.add(peer);
+                            else peer.recycle();
+                        }
+                        retainRow(channels, false);
+                        if (channels.size() >= 2) break;
+                        for (AccessibilityNodeInfo peer : channels) peer.recycle();
+                        channels.clear();
+                    }
+                } finally { for (AccessibilityNodeInfo anchor : anchors) anchor.recycle(); }
+            }
             if (channels.isEmpty()) {
                 for (String label : new String[]{"关注", "漫剧", "真人剧", "推荐"}) {
                     for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label)) {
@@ -700,20 +960,61 @@ final class HongguoPhoneFocus {
             tabs.addAll(channels);
             int bottomCount = tabs.size() - channels.size();
             List<AccessibilityNodeInfo> lower = new ArrayList<>(tabs.subList(0, bottomCount));
+            AccessibilityNodeInfo active = null, recommended = null;
+            boolean conflict = false;
+            for (AccessibilityNodeInfo tab : channels) {
+                if ("推荐".equals(label(tab))) recommended = tab;
+                if (activeTab(tab)) {
+                    if (active != null) conflict = true;
+                    active = tab;
+                }
+            }
+            boolean confirm = key == KeyEvent.KEYCODE_DPAD_CENTER;
+            boolean vertical = key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
+            if (switchingTo != null) {
+                long elapsed = android.os.SystemClock.uptimeMillis() - switchStarted;
+                if ((confirm || vertical) && selected == null && switchWindow == root.getWindowId()
+                        && (active == null ? elapsed < 200 : !switchingTo.equals(label(active)) && elapsed < 800))
+                    return true;
+                switchingTo = null;
+            }
+            // Never infer the active channel from the remote outline. A real series
+            // container works even if a newer release renames its video pager.
+            boolean eligible = !conflict && (active == null || !"关注".equals(label(active)));
+            boolean direct = confirm && eligible;
+            boolean recommendedFeed = !conflict && recommended != null && (active == null || active == recommended);
+            Rect pager = eligible && (vertical || !recommendedFeed) ? videoFeed(root, screen, nav) : null;
+            boolean feed = recommendedFeed || pager != null;
+            // A highlighted different tab, search button, or bottom control is
+            // explicit navigation. An outline on the playing channel can page.
+            if (vertical && pager != null && (selected == null || (active != null && unchanged(active, screen)))) {
+                service.swipeVideoPage(pager, key == KeyEvent.KEYCODE_DPAD_DOWN);
+                return true; // A rejected gesture must not also move focus.
+            }
+            // Paging has no focus target. Avoid walking the entire feed on every swipe.
             List<AccessibilityNodeInfo> controls = new ArrayList<>();
             collect(root, screen, controls);
-            boolean feed = false;
-            for (AccessibilityNodeInfo n : channels) if ("推荐".equals(label(n))) feed = true;
-            for (AccessibilityNodeInfo n : channels)
-                if (n.isSelected() || n.isChecked()) { feed = "推荐".equals(label(n)); break; }
+            AccessibilityNodeInfo link = null;
+            boolean ambiguous = false;
             for (int i = controls.size()-1; i >= 0; --i) {
                 Rect r = bounds(controls.get(i));
-                if ((feed && !feedControl(controls.get(i))) || r.centerY() >= nav.top || r.height() > screen.height() * .75f) controls.remove(i).recycle();
-                else for (AccessibilityNodeInfo tab : tabs) {
+                AccessibilityNodeInfo item = controls.get(i);
+                boolean entry = (feed || direct) && seriesEntry(item, screen, nav, root.getWindowId(), feed);
+                if ((feed && !entry && !feedControl(item)) || r.centerY() >= nav.top || r.height() > screen.height() * .75f) {
+                    controls.remove(i).recycle();
+                    continue;
+                }
+                boolean overlaps = false;
+                for (AccessibilityNodeInfo tab : tabs) {
                     if (r.contains(bounds(tab).centerX(), bounds(tab).centerY())) {
-                        controls.remove(i).recycle();
+                        overlaps = true;
                         break;
                     }
+                }
+                if (overlaps) controls.remove(i).recycle();
+                else if (entry) {
+                    if (link == null) link = item;
+                    else ambiguous = true;
                 }
             }
             tabs.addAll(controls);
@@ -721,22 +1022,18 @@ final class HongguoPhoneFocus {
             int index = tabs.indexOf(selected);
             AccessibilityNodeInfo current = index < 0 ? channels.get(0) : tabs.get(index);
             if (index < 0) {
-                for (AccessibilityNodeInfo n : channels) {
-                    if (n.isSelected() || n.isChecked()) { current = n; break; }
-                    if ("推荐".equals(label(n))) current = n;
-                }
+                if (active != null) current = active;
+                else if (recommended != null) current = recommended;
                 ReturnPoint last = returns.remove(root.getWindowId());
                 if (last != null) current = last.match(tabs);
             }
-            if (feed && selected == null && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)
-                    && service.turnVideoPage(root, key == KeyEvent.KEYCODE_DPAD_DOWN)) return true;
-            if (key == KeyEvent.KEYCODE_DPAD_CENTER) {
+            if (confirm) {
                 // The feed's series action is separate from its title and social actions.
                 // Use live bounds only. No tap if the entry is clipped or ambiguous.
-                if (feed && (selected == null || (index >= 0 && channels.contains(current)
-                        && "推荐".equals(label(current)) && unchanged(current, screen)))) {
-                    AccessibilityNodeInfo link = seriesLink(controls, screen, nav);
-                    if (link != null && link.getWindowId() == root.getWindowId()) {
+                if (direct && (selected == null || (index >= 0 && current == active
+                        && unchanged(current, screen)))) {
+                    if (ambiguous) return true;
+                    if (link != null) {
                         Rect r = bounds(link);
                         if (link.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                                 || service.gesture(android.view.Display.DEFAULT_DISPLAY, false,
@@ -749,8 +1046,14 @@ final class HongguoPhoneFocus {
                 if (index < 0 || !unchanged(current, screen)) {
                     highlight(service, root, current);
                 } else if (click(current)) {
-                    if (!feed) remember(root, outlinedBounds, current);
+                    boolean changeChannel = channels.contains(current) && current != active;
+                    if (!feed && !changeChannel) remember(root, outlinedBounds, current);
                     clear();
+                    if (changeChannel) {
+                        switchingTo = label(current);
+                        switchWindow = root.getWindowId();
+                        switchStarted = android.os.SystemClock.uptimeMillis();
+                    }
                 }
                 return true;
             }

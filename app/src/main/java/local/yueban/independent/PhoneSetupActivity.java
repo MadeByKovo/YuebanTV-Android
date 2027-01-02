@@ -26,6 +26,10 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout body;
     private Button confirmDav;
+    private CoverChildPanel coverUpload;
+    private ImageView coverCode;
+    private Bitmap wallpaperQr;
+    private String wallpaperError;
     private boolean visible;
     private final Runnable refreshDraft = new Runnable() {
         @Override public void run() {
@@ -42,6 +46,11 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        renderLayout();
+        open();
+    }
+
+    private void renderLayout() {
         ScrollView scroll = new ScrollView(this);
         if (wallpaper()) {
             android.view.Window window = getWindow();
@@ -64,6 +73,31 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setGravity(Gravity.CENTER_HORIZONTAL);
+        coverUpload = null;
+        coverCode = null;
+        if (wallpaper() && CoverChildPanel.eligible(this)) {
+            coverUpload = new CoverChildPanel(this, false);
+            coverUpload.setTag("cover:wallpaper-upload");
+            TextView title = new TextView(this);
+            title.setText("扫码上传壁纸");
+            Button back = new Button(this);
+            back.setText("返回");
+            back.setTag("cover:wallpaper-back");
+            back.setOnClickListener(v -> finish());
+            LinearLayout scan = new LinearLayout(this);
+            scan.setOrientation(LinearLayout.VERTICAL);
+            scan.setGravity(Gravity.CENTER);
+            coverCode = new ImageView(this);
+            coverCode.setContentDescription("壁纸上传二维码");
+            scan.addView(coverCode, new LinearLayout.LayoutParams(-2, -2));
+            int gap = coverUpload.px(Flip5Cards.GAP);
+            body.setPadding(gap, gap, gap, gap);
+            scroll.setBackgroundColor(skin.desktop.page);
+            scroll.addView(coverUpload.scanBody(coverCode, scan, body));
+            coverUpload.mount(title, back, scroll);
+            setContentView(coverUpload);
+            return;
+        }
         int pad = SettingsUi.dp(this, 12);
         body.setPadding(pad, pad, pad, pad);
         if (wallpaper()) scroll.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -73,11 +107,27 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         });
         scroll.addView(body);
         setContentView(scroll);
-        open();
+    }
+
+    // The upload activity handles configuration changes itself. Preserve the live session.
+    private void syncUploadLayout() {
+        if (!wallpaper() || (coverUpload != null) == CoverChildPanel.eligible(this)) return;
+        renderLayout();
+        if (wallpaperQr != null) showWallpaperCode(wallpaperQr);
+        else if (wallpaperError != null) failed(generation, wallpaperError);
+        else label("正在准备手机扫码配置…", 18);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        syncUploadLayout();
     }
 
     private void open() {
         int attempt = ++generation;
+        wallpaperQr = null;
+        wallpaperError = null;
+        if (coverCode != null) coverCode.setImageDrawable(null);
         body.removeAllViews();
         label("正在准备手机扫码配置…", 18);
         worker.execute(() -> {
@@ -125,6 +175,11 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         text.setGravity(Gravity.CENTER);
         text.setTextSize(size);
         text.setPadding(0, SettingsUi.dp(this, 3), 0, SettingsUi.dp(this, 5));
+        if (coverUpload != null) {
+            coverUpload.type(text, 28);
+            text.setTextColor(skin.desktop.text);
+            text.setPadding(0, 0, 0, coverUpload.px(Flip5Cards.GAP));
+        }
         body.addView(text);
     }
 
@@ -135,6 +190,10 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         button.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.topMargin = SettingsUi.dp(this, 5);
+        if (coverUpload != null) {
+            coverUpload.action(button);
+            layout.topMargin = coverUpload.px(Flip5Cards.GAP);
+        }
         body.addView(button, layout);
         button.setOnClickListener(v -> action.run());
         return button;
@@ -172,6 +231,15 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
     }
 
     private void showWallpaperCode(Bitmap qr) {
+        wallpaperQr = qr;
+        wallpaperError = null;
+        String instructions = "手机连接同一 Wi-Fi 后扫码上传图片或 4K 视频\n二维码 15 分钟内有效";
+        if (coverUpload != null) {
+            coverCode.setImageBitmap(qr);
+            label(instructions, 14);
+            button("完成并返回", this::finish);
+            return;
+        }
         ScrollView scroll = (ScrollView) body.getParent();
         scroll.setFillViewport(true);
         body.setGravity(Gravity.CENTER);
@@ -202,7 +270,7 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         title.setTextColor(SettingsUi.ink(this));
         info.addView(title);
         TextView hint = new TextView(this);
-        hint.setText("手机连接同一 Wi-Fi 后扫码上传图片或 4K 视频\n二维码 15 分钟内有效");
+        hint.setText(instructions);
         hint.setTextSize(14);
         hint.setTextColor(skin == null ? 0xFFCAD6E4 : skin.muted);
         hint.setPadding(0, SettingsUi.dp(this, 6), 0, SettingsUi.dp(this, 8));
@@ -253,9 +321,15 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
 
     private void failed(int attempt, String message) {
         if (destroyed || generation != attempt) return;
+        if (wallpaper()) {
+            wallpaperQr = null;
+            wallpaperError = message;
+            if (coverCode != null) coverCode.setImageDrawable(null);
+        }
         body.removeAllViews();
         label(message, 17);
         Button retry = button("重新生成二维码", this::open);
+        if (coverUpload != null) return;
         button("返回", this::finish);
         focusWallpaperAction(retry);
     }
@@ -271,6 +345,7 @@ public class PhoneSetupActivity extends PosterSettingsActivity {
         super.onResume();
         visible = true;
         checkSession();
+        syncUploadLayout();
         if (!wallpaper() && server != null && server.active()) server.wizard.scanner(this, this::openWizard);
         main.removeCallbacks(refreshDraft);
         refreshDraft.run();

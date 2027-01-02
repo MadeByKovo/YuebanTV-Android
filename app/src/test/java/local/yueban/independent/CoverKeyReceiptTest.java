@@ -21,7 +21,9 @@ public class CoverKeyReceiptTest {
           fi
         }
         cmd(){
-          if [ "$SCENARIO" != unplug ]; then echo 'Display id 12: test type EXTERNAL,'; fi
+          if [ "$SCENARIO" != unplug ]; then echo 'Display id 0: type INTERNAL,
+        Display id 1: type INTERNAL,
+        Display id 12: type EXTERNAL,'; fi
           tail_data display
         }
         dumpsys(){
@@ -31,8 +33,8 @@ public class CoverKeyReceiptTest {
               tail_data window ;;
             device_state)
               echo 'mBaseState=Optional[DeviceState{identifier=0, name=CLOSED}]'
-              echo 'mCommittedState=Optional[DeviceState{identifier=4, name=CONCURRENT}]'
-              echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT}]' ;;
+              echo 'mCommittedState=Optional[DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}]'
+              echo 'mOverrideState=Optional[DeviceState{identifier=4, name=CONCURRENT_INNER_DEFAULT}]' ;;
             "window displays")
               echo 'Display: mDisplayId=1 (organized)'
               echo 'mFocusedApp=ActivityRecord{123 u0 local.yueban.android/local.yueban.independent.CoverRemoteActivity t10}'
@@ -51,7 +53,7 @@ public class CoverKeyReceiptTest {
     private String back(String scenario,boolean sent)throws Exception{
         Path events=Files.createTempFile("cover-events",".txt");
         try {
-            return CoverSession.command(12,6,cmd->{
+            return SamsungDisplayProtocol.command(12,6,cmd->{
                 ProcessBuilder pb=new ProcessBuilder("/bin/sh","-c",SERVICES+PermissionShellOutput.command(cmd));
                 pb.environment().put("SCENARIO",scenario);
                 pb.environment().put("EVENTS",events.toString());
